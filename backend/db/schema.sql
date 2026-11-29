@@ -236,3 +236,32 @@ CREATE TABLE IF NOT EXISTS ai_db_query_log (
   created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
   KEY idx_ai_db_query_log_created (created_at)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+-- Background jobs from other programs (Nucleo), one row per request, refused
+-- ones included. Never the text, the images or the answer.
+CREATE TABLE IF NOT EXISTS ai_job_log (
+  id BIGINT NOT NULL AUTO_INCREMENT PRIMARY KEY,
+  job_id CHAR(36) NOT NULL,
+  service VARCHAR(32) NOT NULL,
+  purpose VARCHAR(120) NULL,
+  username VARCHAR(64) NULL,
+  user_id BIGINT NULL,
+  job_ref VARCHAR(200) NULL,
+  request_id VARCHAR(200) NULL,
+  level VARCHAR(16) NULL,
+  kind VARCHAR(16) NULL,
+  keyword VARCHAR(32) NULL,
+  status VARCHAR(16) NOT NULL,
+  code VARCHAR(32) NULL,
+  images INT NULL,
+  prompt_tokens INT NULL,
+  completion_tokens INT NULL,
+  guard VARCHAR(300) NULL,
+  redactions INT NULL,
+  queue_ms INT NULL,
+  first_token_ms INT NULL,
+  duration_ms INT NULL,
+  created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+  KEY idx_ai_job_log_created (created_at),
+  KEY idx_ai_job_log_user (user_id, created_at)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;

@@ -1,7 +1,7 @@
 {
   "id": "ai",
   "label": "AI",
-  "version": "0.1.35",
+  "version": "0.1.36",
   "tablePrefix": "ai_",
   "mountPath": "/ai",
   "backendEntry": "backend/index.js",
@@ -10,6 +10,13 @@
     "slurm"
   ],
   "actsAsUsers": true,
+  "serviceRoutes": [
+    {
+      "path": "/internal",
+      "service": "nucleo",
+      "maxBodyMb": 40
+    }
+  ],
   "pages": [
     {
       "key": "setup",

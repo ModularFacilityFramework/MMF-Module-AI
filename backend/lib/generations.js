@@ -2,6 +2,12 @@
 // the browser tab that asked: the tab can reload or close, and come back to
 // the same answer. One object per answer, in memory, until shortly after it
 // has been saved.
+//
+// Two lanes share the queue: 'chat' (people asking in the chat) and 'job'
+// (background jobs, for example from Nucleo). Chats always go first: a job
+// starts only when no chat is waiting, and at most limits.maxJobs jobs run at
+// once, so a job never holds a chat back by more than the answers already
+// running.
 const { randomUUID } = require('crypto');
 
 const KEEP_FINISHED_MS = 120000;
@@ -9,6 +15,7 @@ const KEEP_FINISHED_MS = 120000;
 const all = new Map();      // generation id -> generation
 const waiting = [];         // FIFO of generations not started yet
 let running = 0;
+let jobsRunning = 0;
 let holdReason = null;      // set while the model is being switched
 const questionTimes = new Map(); // user id -> timestamps of recent questions
 
@@ -16,8 +23,11 @@ const isActive = g => g.state === 'queued' || g.state === 'running';
 const activeForUser = userId => [...all.values()].filter(g => g.userId === userId && isActive(g));
 const activeForChat = chatId => [...all.values()].find(g => g.chatId === chatId && isActive(g)) || null;
 
+const isJob = g => g.lane === 'job';
+
 function counts() {
-  return { running, waiting: waiting.length };
+  const jobsWaiting = waiting.filter(isJob).length;
+  return { running, waiting: waiting.length - jobsWaiting, jobsRunning, jobsWaiting };
 }
 
 // Counts a question against the per-person limit. Returns null when allowed,
@@ -41,8 +51,9 @@ function emit(g, event) {
   }
 }
 
+// Chats are numbered first, then jobs: the order they will start in.
 function positions() {
-  waiting.forEach((g, i) => {
+  [...waiting.filter(g => !isJob(g)), ...waiting.filter(isJob)].forEach((g, i) => {
     if (g.position !== i + 1) {
       g.position = i + 1;
       emit(g, { type: 'queued', position: g.position });
@@ -50,15 +61,26 @@ function positions() {
   });
 }
 
+// The next one to start: the first chat, else the first job if a job may run.
+function nextIndex() {
+  const chat = waiting.findIndex(g => !isJob(g));
+  if (chat >= 0) return chat;
+  const job = waiting.findIndex(isJob);
+  return job >= 0 && jobsRunning < (waiting[job].limits.maxJobs ?? 1) ? job : -1;
+}
+
 function pump() {
-  while (!holdReason && waiting.length && running < waiting[0].limits.maxConcurrent) {
-    start(waiting.shift());
+  while (!holdReason) {
+    const i = nextIndex();
+    if (i < 0 || running >= waiting[i].limits.maxConcurrent) break;
+    start(waiting.splice(i, 1)[0]);
   }
   positions();
 }
 
 function start(g) {
   running += 1;
+  if (isJob(g)) jobsRunning += 1;
   g.state = 'running';
   g.position = 0;
   emit(g, { type: 'start' });
@@ -67,6 +89,7 @@ function start(g) {
     .catch(() => { g.result = g.result || { status: 'error', error: 'The answer failed.' }; })
     .then(() => {
       running -= 1;
+      if (isJob(g)) jobsRunning -= 1;
       finish(g);
       pump();
     });
@@ -84,9 +107,9 @@ function finish(g) {
 
 // run(g) does the work: it calls add() as text arrives, honours g.abort.signal,
 // saves the answer, and sets g.result.
-function create({ userId, chatId, limits, meta, run, onCancelled }) {
+function create({ userId, chatId, limits, meta, run, onCancelled, lane = 'chat' }) {
   const g = {
-    id: randomUUID(), userId, chatId, limits, meta, run, onCancelled,
+    id: randomUUID(), userId, chatId, limits, meta, run, onCancelled, lane,
     state: 'queued', position: 0, content: '', reasoning: '', tools: [], files: [], notices: [], scan: null, pending: {},
     abort: new AbortController(), stopReason: null, listeners: new Set(), result: null, createdAt: Date.now()
   };

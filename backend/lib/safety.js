@@ -224,5 +224,5 @@ async function log(pool, row) {
 
 module.exports = {
   LEVELS, LEVEL_LABEL, norm, DEFAULTS, TEXT, ANSWER_CHECK_EVERY,
-  getSettings, saveSettings, levelFor, allowed, policy, guard, guardStatus, isSelfHarm, isUnsafe, scope, redactor, log
+  getSettings, saveSettings, levelFor, allowed, policy, guard, guardStatus, isSelfHarm, isUnsafe, scope, redactor, log, HIDDEN
 };

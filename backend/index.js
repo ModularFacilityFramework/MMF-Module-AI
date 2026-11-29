@@ -8,6 +8,7 @@ const createPool = require('./config/database');
 const buildPublicRouter = require('./routes/publicRoutes');
 const buildChatRouter = require('./routes/chatRoutes');
 const buildSetupRouter = require('./routes/setupRoutes');
+const buildInternalRouter = require('./routes/internalRoutes');
 const cleanup = require('./lib/cleanup');
 
 module.exports = function register(coreApi) {
@@ -15,6 +16,8 @@ module.exports = function register(coreApi) {
   // core's pool so no route can touch core's tables by accident.
   const moduleApi = { ...coreApi, pool: createPool(coreApi) };
   const router = express.Router();
+  // First: other programs' routes (service token only), before any user route.
+  router.use(buildInternalRouter(moduleApi));
   router.use(buildPublicRouter(moduleApi));
   router.use(buildChatRouter(moduleApi));
   router.use(buildSetupRouter(moduleApi));
