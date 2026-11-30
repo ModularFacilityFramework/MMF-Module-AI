@@ -18,7 +18,7 @@ function ToolCard({ tool, data, act }) {
     <div style={{ border: '1px solid #dee2e6', borderRadius: '4px', padding: '14px', marginBottom: '10px' }} data-testid={`tool-${tool.key}`}>
       <div style={{ fontSize: '14px', fontWeight: 600 }}>
         {tool.name}{' '}
-        {tool.mcp && <span style={S.chip('#17a2b8')} title={`MCP server ${tool.mcp.serverName}, tool ${tool.mcp.tool}`}>MCP</span>}
+        {tool.mcp && <span style={S.chip('#17a2b8')} title={`Tool servers ${tool.mcp.servers.map(x => x.name).join(', ')}: ${tool.mcp.operations} operations`}>MCP</span>}
         <span style={S.chip(RISK[tool.risk] || S.GREY)}>{tool.risk}</span>
         {tool.installed && <span style={S.chip(tool.enabled ? S.GREEN : S.GREY)}>{tool.enabled ? 'on' : 'off'}</span>}
       </div>
@@ -97,7 +97,7 @@ function ToolsPanel({ coreApi }) {
   const source = filter.source && (filter.source === 'builtin' || servers.some(sv => sv.key === filter.source)) ? filter.source : 'all';
   const match = t => (!q || `${t.name} ${t.what} ${t.example}`.toLowerCase().includes(q))
     && (filter.show === 'all' || (filter.show === 'installed') === t.installed)
-    && (source === 'all' || (source === 'builtin' ? !t.mcp : t.mcp && t.mcp.server === source));
+    && (source === 'all' || (source === 'builtin' ? !t.mcp : t.mcp && t.mcp.servers.some(x => x.key === source)));
 
   const installed = data.tools.filter(t => t.installed && match(t));
   const catalogue = data.tools.filter(t => !t.installed && match(t));

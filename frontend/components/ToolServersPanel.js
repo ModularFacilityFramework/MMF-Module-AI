@@ -1,17 +1,21 @@
 // Setup -> Tool servers: the separate programs (MCP servers) that give the AI
 // more tools, for example PDBe or BioMCP. Add one, switch it on or off, remove
-// it, and tick which of its tools the AI may use. Persisted per user: the
-// unsaved "add a server" form (ai.setup.toolServers.draft), which servers show
-// their tools (ai.setup.toolServers.open) and the sort of each table.
+// it. Servers form families (PDBe API + PDBe Search = PDBe): each family is ONE
+// tool of the AI, whose operations are the servers' tools; tick the family to
+// put its tool in use. Persisted per user: the unsaved "add a server" form
+// (ai.setup.toolServers.draft), which servers show their operations
+// (ai.setup.toolServers.open) and the sort of each table.
 import React, { useCallback, useEffect, useState } from 'react';
 import SortedTable from './SortedTable';
 import * as S from './styles';
 
 const text = err => err.response?.data?.error || 'That did not work. Try again.';
-const validDraft = v => v === null || (Boolean(v) && typeof v.name === 'string' && typeof v.url === 'string');
+const validDraft = v => v === null || (Boolean(v) && typeof v.name === 'string' && typeof v.url === 'string' && (v.group === undefined || typeof v.group === 'string'));
 const validOpen = v => Array.isArray(v) && v.every(x => typeof x === 'string');
 // "PDBe API" -> "pdbe_api": the short name the module uses inside
 const keyOf = name => String(name || '').toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_+|_+$/g, '').replace(/^(\d)/, 's$1').slice(0, 20);
+// the family a new server joins: typed, else the first word of its short name
+const groupOf = form => keyOf(form.group) || keyOf(form.name).split('_')[0];
 const LIGHT = {
   ok: { color: S.GREEN, text: 'answering' },
   error: { color: S.RED, text: 'not answering' },
@@ -28,35 +32,26 @@ function Light({ state }) {
   );
 }
 
-function ServerTools({ coreApi, server, canEdit, onChange }) {
+function ServerOperations({ coreApi, server }) {
   return (
     <div style={{ margin: '10px 0 18px' }} data-testid={`tools-of-${server.key}`}>
       <div style={{ fontSize: '13px', fontWeight: 600, margin: '0 0 6px' }}>
-        Tools of {server.name}: {server.inUse} of {server.toolCount} in use
+        {server.name}: {server.operations.length} operations of the tool "{server.family}"
       </div>
-      {server.tools.length ? (
+      {server.operations.length ? (
         <SortedTable
           coreApi={coreApi}
-          rows={server.tools}
+          rows={server.operations}
           rememberAs={`ai.setup.toolServers.tools.${server.key}`}
           wrapperStyle={{ maxHeight: '380px' }}
-          columns={{ inUse: { value: t => (t.inUse ? 1 : 0), type: 'number' }, name: t => t.name, about: t => t.about }}
-          head={[{ key: 'inUse', label: 'In use', style: { width: '80px' } }, { key: 'name', label: 'Tool' }, { key: 'about', label: 'What it does' }]}
-          rowKey={t => t.key}
-          renderRow={t => (
+          columns={{ name: o => o.name, tool: o => o.tool, about: o => o.about }}
+          head={[{ key: 'name', label: 'Operation' }, { key: 'tool', label: 'Server tool' }, { key: 'about', label: 'What it does' }]}
+          rowKey={o => o.key}
+          renderRow={o => (
             <tr>
-              <td style={S.td}>
-                <input
-                  type="checkbox"
-                  aria-label={`Use ${t.name}`}
-                  data-testid={`use-${t.key}`}
-                  disabled={!canEdit}
-                  checked={t.inUse}
-                  onChange={e => onChange(t, e.target.checked)}
-                />
-              </td>
-              <td style={{ ...S.td, fontFamily: 'monospace', fontSize: '12px' }}>{t.name}</td>
-              <td style={{ ...S.td, color: '#666' }}>{t.about || '-'}</td>
+              <td style={{ ...S.td, fontFamily: 'monospace', fontSize: '12px' }}>{o.name}</td>
+              <td style={{ ...S.td, fontFamily: 'monospace', fontSize: '11px', color: '#666' }}>{o.tool}</td>
+              <td style={{ ...S.td, color: '#666' }}>{o.about || '-'}</td>
             </tr>
           )}
         />
@@ -86,20 +81,24 @@ function ToolServersPanel({ coreApi }) {
 
   if (!data) return error ? <div style={S.errorBanner}>{error}</div> : <div style={S.loading}>Loading...</div>;
   const canEdit = data.canEdit;
-  const form = draft || { name: '', url: '' };
+  const form = { group: '', ...(draft || { name: '', url: '' }) };
   const add = async () => {
-    const ok = await act(() => api.post('/ai/setup/mcp-servers', { key: keyOf(form.name), name: form.name.trim(), url: form.url.trim() }));
+    const ok = await act(() => api.post('/ai/setup/mcp-servers', { key: keyOf(form.name), name: form.name.trim(), url: form.url.trim(), group: groupOf(form) }));
     if (ok) resetDraft();
   };
   const toggleOpen = key => setOpen(o => (o.includes(key) ? o.filter(k => k !== key) : [...o, key]));
   const shown = data.servers.filter(s => open.includes(s.key)); // a removed server's open state is simply ignored
+  const families = data.families || [];
+  const famInUse = key => Boolean((families.find(f => f.key === key) || {}).inUse);
+  const setFamilyUse = (key, use) => act(() => api.post(`/ai/setup/tool-servers/families/${key}`, { use }));
 
   return (
     <div>
       <div style={{ backgroundColor: '#f8f9fa', border: '1px solid #dee2e6', borderRadius: '4px', padding: '12px 16px', marginBottom: '15px', fontSize: '13px' }}>
         <strong>What is a tool server?</strong> A separate program that gives the AI more tools, for example to look up protein
-        structures (PDBe) or scientific articles and genes (BioMCP). Add a server here, then tick the tools the AI may use: only ticked
-        tools are offered to it. Who may use each tool (Standard or Advanced level) is set on the Tools tab.
+        structures (PDBe) or scientific articles and genes (BioMCP). Servers of one family (for example PDBe API and PDBe Search) are
+        ONE tool of the AI: each tool of the servers is an operation of it, and the AI picks the operation it needs. Tick a family to
+        offer its tool to the AI. Who may use each tool (Standard or Advanced level) is set on the Tools tab.
       </div>
       {error && <div style={S.errorBanner}>{error}</div>}
 
@@ -108,9 +107,17 @@ function ToolServersPanel({ coreApi }) {
           <div style={{ fontWeight: 600, marginBottom: '6px' }}>Add a server</div>
           <input style={{ ...S.field, width: '200px' }} aria-label="Server name" placeholder="Name, for example PDBe API" value={form.name} onChange={e => setDraft({ ...form, name: e.target.value })} />{' '}
           <input style={{ ...S.field, width: '300px' }} aria-label="Server address" placeholder="Address, for example http://127.0.0.1:8901/api/" value={form.url} onChange={e => setDraft({ ...form, url: e.target.value })} />{' '}
+          <input style={{ ...S.field, width: '160px' }} aria-label="Tool family" placeholder="Family (optional)" value={form.group} onChange={e => setDraft({ ...form, group: e.target.value })} />{' '}
           <button type="button" style={S.button(S.GREEN, busy || !form.name.trim() || !form.url.trim())} disabled={busy || !form.name.trim() || !form.url.trim()} onClick={add}>Add server</button>
           {draft && <button type="button" style={S.button(S.GREY)} onClick={() => resetDraft()}>Clear</button>}
-          {form.name.trim() && <div style={{ ...S.small, marginTop: '4px' }}>Short name used inside the module: {keyOf(form.name) || '(type a name with letters)'}</div>}
+          {form.name.trim() && (
+            <div style={{ ...S.small, marginTop: '4px' }}>
+              Short name used inside the module: {keyOf(form.name) || '(type a name with letters)'}.
+              {' '}Its tools become operations of the tool family <strong>{groupOf(form) || '-'}</strong>
+              {families.some(f => f.key === groupOf(form)) ? ' (an existing family: they join its one tool)' : ' (a new tool)'}.
+              {' '}By default the family is the first word of the short name.
+            </div>
+          )}
         </div>
       )}
 
@@ -125,12 +132,12 @@ function ToolServersPanel({ coreApi }) {
           rememberAs="ai.setup.toolServers.servers"
           testId="tool-servers"
           columns={{
-            state: s => LIGHT[s.state].text, name: s => s.name, url: s => s.url,
-            tools: { value: s => s.toolCount, type: 'number' }, inUse: { value: s => s.inUse, type: 'number' }
+            state: s => LIGHT[s.state].text, name: s => s.name, url: s => s.url, family: s => s.family,
+            tools: { value: s => s.toolCount, type: 'number' }, inUse: { value: s => (famInUse(s.group) ? 1 : 0), type: 'number' }
           }}
           head={[
             { key: 'state', label: 'Status' }, { key: 'name', label: 'Name' }, { key: 'url', label: 'Address' },
-            { key: 'tools', label: 'Tools' }, { key: 'inUse', label: 'In use' }, { key: 'actions', label: '' }
+            { key: 'family', label: 'Tool (family)' }, { key: 'tools', label: 'Operations' }, { key: 'inUse', label: 'In use' }, { key: 'actions', label: '' }
           ]}
           rowKey={s => s.key}
           renderRow={s => (
@@ -138,10 +145,20 @@ function ToolServersPanel({ coreApi }) {
               <td style={S.td}><Light state={s.state} />{s.error && <div style={S.small}>{s.error}</div>}</td>
               <td style={S.td}>{s.name}</td>
               <td style={{ ...S.td, fontFamily: 'monospace', fontSize: '12px' }}>{s.url}</td>
+              <td style={S.td}>{s.family} <span style={{ ...S.small, fontFamily: 'monospace' }}>({s.group})</span></td>
               <td style={S.td}>{s.enabled ? s.toolCount : '-'}</td>
-              <td style={S.td}>{s.enabled ? s.inUse : '-'}</td>
+              <td style={S.td}>
+                <input
+                  type="checkbox"
+                  aria-label={`Use the tool ${s.family}`}
+                  data-testid={`use-${s.key}`}
+                  disabled={!canEdit || busy || !s.enabled || !families.some(f => f.key === s.group)}
+                  checked={famInUse(s.group)}
+                  onChange={e => setFamilyUse(s.group, e.target.checked)}
+                />
+              </td>
               <td style={{ ...S.td, whiteSpace: 'nowrap' }}>
-                <button type="button" style={S.button(S.BLUE)} onClick={() => toggleOpen(s.key)}>{open.includes(s.key) ? 'Hide tools' : 'Show tools'}</button>
+                <button type="button" style={S.button(S.BLUE)} onClick={() => toggleOpen(s.key)}>{open.includes(s.key) ? 'Hide operations' : 'Show operations'}</button>
                 {canEdit && (s.enabled
                   ? <button type="button" style={S.button(S.GREY, busy)} disabled={busy} onClick={() => act(() => api.post(`/ai/setup/mcp-servers/${s.key}/enabled`, { enabled: false }))}>Disable</button>
                   : <button type="button" style={S.button(S.GREEN, busy)} disabled={busy} onClick={() => act(() => api.post(`/ai/setup/mcp-servers/${s.key}/enabled`, { enabled: true }))}>Enable</button>)}
@@ -159,15 +176,7 @@ function ToolServersPanel({ coreApi }) {
         />
       ) : <div style={S.empty}>No tool servers yet.</div>}
 
-      {shown.map(s => (
-        <ServerTools
-          key={s.key}
-          coreApi={coreApi}
-          server={s}
-          canEdit={canEdit}
-          onChange={(t, use) => act(() => api.post(`/ai/setup/tool-servers/${s.key}/tools/${t.key}`, { use }))}
-        />
-      ))}
+      {shown.map(s => <ServerOperations key={s.key} coreApi={coreApi} server={s} />)}
     </div>
   );
 }

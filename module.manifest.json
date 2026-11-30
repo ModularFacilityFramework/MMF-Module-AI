@@ -1,7 +1,7 @@
 {
   "id": "ai",
   "label": "AI",
-  "version": "0.1.36",
+  "version": "0.1.37",
   "tablePrefix": "ai_",
   "mountPath": "/ai",
   "backendEntry": "backend/index.js",
@@ -92,7 +92,7 @@
     },
     {
       "key": "MCP_SERVERS",
-      "description": "Optional. Tool servers (MCP) to add at start-up: key=Name|address|tool,tool separated by ';' (the tool list is optional: those tools are put in use). Each server is added once; one the user removes on Setup -> Tool servers is never added again. Example: pdbe_api=PDBe API|http://127.0.0.1:8901/api/|get_ai_summary"
+      "description": "Optional. Tool servers (MCP) to add at start-up: key=Name|address|tools|family separated by ';'. A non-empty third field puts the server's family tool in use; the optional fourth field names the family (default: the first word of the key). Servers of one family are one tool of the AI, each server tool an operation of it. Each server is added once; one the user removes on Setup -> Tool servers is never added again. Example: pdbe_api=PDBe API|http://127.0.0.1:8901/api/|on;pdbe_search=PDBe Search|http://127.0.0.1:8901/search/"
     },
     {
       "key": "MARIADB_RO_HOST",

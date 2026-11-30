@@ -241,7 +241,7 @@ const kindOf = t => (t && t.kind === 'direct' ? 'direct' : 'service');
 // The level a tool is offered at: a direct tool is always advanced.
 const levelOf = (t, s) => (kindOf(t) === 'direct' ? 'advanced' : safety.norm((s && s.audience) || 'standard'));
 
-// The built-in tools and every tool of the switched-on MCP servers (mcp.js).
+// The built-in tools and one tool per family of switched-on MCP servers (mcp.js).
 async function catalogue(pool) {
   const extra = await mcp.entries(pool).catch(() => []);
   return [...CATALOGUE, ...extra];
@@ -253,6 +253,7 @@ async function catalogue(pool) {
 // asker's own, filtered data, or public data: standard or advanced, as set).
 // Present = installed.
 async function getState(pool) {
+  await mcp.migrateOnce(pool); // settings of single tool-server tools -> their family's tool
   const s = await getSetting(pool, 'tools', {});
   return s && typeof s === 'object' ? s : {};
 }
@@ -318,10 +319,12 @@ async function call(available, name, rawArgs, ctx) {
   }
   try {
     const text = String(await tool.run(args, ctx));
-    return { ok: true, text: text.slice(0, MAX_RESULT_CHARS), label: tool.name, args, target: tool.target ? tool.target(args) : null };
+    const label = tool.labelFor ? tool.labelFor(args) : tool.name;
+    return { ok: true, text: text.slice(0, MAX_RESULT_CHARS), label, args, target: tool.target ? tool.target(args) : null };
   } catch (err) {
     const message = err.syscall ? 'the file could not be read' : err.message;
-    return { ok: false, text: `Error: ${String(message).slice(0, 500)}`, label: tool.name, args };
+    const label = tool.labelFor ? tool.labelFor(args) : tool.name;
+    return { ok: false, text: `Error: ${String(message).slice(0, 2500)}`, label, args, target: tool.target ? tool.target(args) : null };
   }
 }
 

@@ -304,40 +304,48 @@ module.exports = function buildSetupRouter(coreApi) {
         id: Number(u.id), at: u.created_at, by: people.get(Number(u.user_id)) || 'a removed user', level: u.level,
         tool: u.tool, target: u.target, ok: Boolean(u.ok), answer: u.answer_id.slice(0, 8)
       })),
-      log: log.map(r => ({ id: r.id, tool: r.tool, action: r.action, at: r.created_at, by: people.get(Number(r.user_id)) || 'a removed user' }))
+      log: log.map(r => ({ id: r.id, tool: r.tool, action: r.action, at: r.created_at, by: r.user_id == null ? 'the module (automatic)' : people.get(Number(r.user_id)) || 'a removed user' }))
     });
   }));
 
-  // The "Tool servers" page: each MCP server, whether it answers, its tools and
-  // which of them are in use (installed and switched on).
+  // The "Tool servers" page: each MCP server, whether it answers, the family
+  // (one tool of the AI) it belongs to and the operations it gives that tool,
+  // and whether each family's tool is in use (installed and switched on).
   router.get('/setup/tool-servers', ...setupGate, wrap(async (req, res) => {
     const fresh = req.query.fresh === '1';
-    const [servers, state] = await Promise.all([mcp.getServers(coreApi.pool), tools.getState(coreApi.pool)]);
+    const [servers, state, fams] = await Promise.all([
+      mcp.getServers(coreApi.pool), tools.getState(coreApi.pool), mcp.families(coreApi.pool, { fresh })
+    ]);
+    const famOf = new Map(fams.map(f => [f.key, f]));
     const out = await Promise.all(servers.map(async (s) => {
       const list = s.enabled ? await mcp.listTools(s, { fresh }) : { tools: [], error: null };
-      const items = list.tools.map((t) => {
-        const key = mcp.toolKey(s.key, t.name);
-        const st = state[key];
-        return {
-          key, name: t.title || t.name, tool: t.name, inUse: Boolean(st && st.enabled),
-          about: String(t.description || '').replace(/\s+/g, ' ').trim().slice(0, 240)
-        };
-      });
+      const group = mcp.groupOf(s);
+      const f = famOf.get(group);
+      const ops = f ? f.ops.filter(op => op.server.key === s.key) : [];
+      const st = state[mcp.groupToolKey(group)];
       return {
-        key: s.key, name: s.name, url: s.url, enabled: s.enabled,
+        key: s.key, name: s.name, url: s.url, enabled: s.enabled, group, family: f ? f.name : group,
         state: !s.enabled ? 'off' : list.error ? 'error' : 'ok', error: list.error || null,
-        tools: items, toolCount: items.length, inUse: items.filter(i => i.inUse).length
+        operations: ops.map(op => ({
+          key: `${s.key}:${op.tool.name}`, name: op.name, tool: op.tool.name,
+          about: String(op.tool.description || '').replace(/\s+/g, ' ').trim().slice(0, 240)
+        })),
+        toolCount: list.tools.length, inUse: Boolean(st && st.enabled)
       };
     }));
-    res.json({ servers: out, canEdit: await perms.isPolicyUser(coreApi, req.user) });
+    const families = fams.map((f) => {
+      const st = state[mcp.groupToolKey(f.key)];
+      return { key: f.key, tool: mcp.groupToolKey(f.key), name: f.name, servers: f.servers.map(s => s.name), operations: f.ops.length, inUse: Boolean(st && st.enabled) };
+    });
+    res.json({ servers: out, families, canEdit: await perms.isPolicyUser(coreApi, req.user) });
   }));
 
-  // Put one tool of a server in use (install, or switch on) or out of use (switch off).
-  router.post('/setup/tool-servers/:server/tools/:tool', ...policyGate, wrap(async (req, res) => {
+  // Put a family's one tool in use (install, or switch on) or out of use (switch off).
+  router.post('/setup/tool-servers/families/:group', ...policyGate, wrap(async (req, res) => {
     const use = Boolean(req.body && req.body.use);
+    if (!(await mcp.getServers(coreApi.pool)).some(s => mcp.groupOf(s) === req.params.group)) return res.status(404).json({ error: 'There is no such tool family.' });
+    const key = mcp.groupToolKey(req.params.group);
     const state = await tools.getState(coreApi.pool);
-    const key = req.params.tool;
-    if (!key.startsWith(`mcp_${req.params.server}_`)) return res.status(400).json({ error: 'This tool is not one of that server\'s.' });
     if (use) await tools.change(coreApi, key, { action: state[key] ? 'enable' : 'install' }, req.user.id);
     else if (state[key] && state[key].enabled) await tools.change(coreApi, key, { action: 'disable' }, req.user.id);
     return res.json({ success: true });
