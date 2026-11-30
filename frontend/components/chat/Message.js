@@ -2,19 +2,18 @@
 import React, { Suspense, useEffect, useState } from 'react';
 import copyText from './copyText';
 import css from './chat.module.css';
+import { formatDate, formatDateTime, formatTime } from '../dates';
 
 // The Markdown renderer is large: load it only when an answer is shown.
 const Markdown = React.lazy(() => import('./Markdown'));
 
 const seconds = ms => (ms < 1000 ? 'less than a second' : `${Math.round(ms / 1000)} s`);
 
-// "10:32" today, else "26 Nov 2026, 10:32" (the viewer's own clock).
+// "10:32" today, else "26/11/2026 10:32" (the viewer's own clock; day month year).
 function when(at) {
   const d = new Date(at);
   if (!at || Number.isNaN(d.getTime())) return '';
-  const today = new Date().toDateString() === d.toDateString();
-  return today ? d.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' })
-    : d.toLocaleString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' });
+  return formatDate(d) === formatDate(new Date()) ? formatTime(d) : formatDateTime(d);
 }
 
 export function fileSize(bytes) {
@@ -67,7 +66,7 @@ export function Question({ message, canEdit, onEdit, onDownload }) {
             </div>
           )}
           <div className={css.messageTools}>
-            {message.at && <span className={css.muted} title={new Date(message.at).toLocaleString()} data-testid="message-time">{when(message.at)}</span>}
+            {message.at && <span className={css.muted} title={formatDateTime(message.at, { seconds: true })} data-testid="message-time">{when(message.at)}</span>}
             <CopyButton text={message.text} />
             {canEdit && <button type="button" className={css.linkButton} onClick={() => setDraft(message.text)}>Edit</button>}
           </div>

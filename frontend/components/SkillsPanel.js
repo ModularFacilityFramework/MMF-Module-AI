@@ -7,6 +7,7 @@ import React, { useCallback, useEffect, useState } from 'react';
 import Overview from './Overview';
 import SortedTable from './SortedTable';
 import * as S from './styles';
+import { formatDateTime } from './dates';
 
 const text = err => err.response?.data?.error || 'That did not work. Try again.';
 const SHOW = [['all', 'All'], ['on', 'On'], ['off', 'Off']];
@@ -24,7 +25,7 @@ const AUDIENCE = { standard: 'standard (everyone)', advanced: 'advanced (develop
 const levelOf = a => (['staff', 'developer', 'developer-admin', 'advanced'].includes(a) ? 'advanced' : 'standard');
 const PAGE_STATE_MAX = 60000; // core keeps at most 64 KB per value
 const mono = { fontFamily: 'SFMono-Regular, Consolas, monospace', fontSize: '12px' };
-const when = at => new Date(at).toLocaleString();
+const when = at => formatDateTime(at);
 
 // The skill name and description, read from the frontmatter as the server does.
 function frontmatter(content) {

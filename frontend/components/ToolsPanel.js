@@ -4,6 +4,7 @@ import React, { useCallback, useEffect, useState } from 'react';
 import Overview from './Overview';
 import SortedTable from './SortedTable';
 import * as S from './styles';
+import { formatDateTime } from './dates';
 
 const text = err => err.response?.data?.error || 'That did not work. Try again.';
 const SHOW = [['all', 'All'], ['installed', 'Installed'], ['catalogue', 'Not installed']];
@@ -184,7 +185,7 @@ function ToolsPanel({ coreApi }) {
           rowKey={u => u.id}
           renderRow={u => (
                 <tr>
-                  <td style={S.td}>{new Date(u.at).toLocaleString()}</td><td style={S.td}>{u.by}</td><td style={S.td}>{nameOf(u.tool)}</td>
+                  <td style={S.td}>{formatDateTime(u.at)}</td><td style={S.td}>{u.by}</td><td style={S.td}>{nameOf(u.tool)}</td>
                   <td style={{ ...S.td, fontFamily: 'monospace', fontSize: '12px' }}>{u.target || '-'}</td>
                   <td style={S.td}><span style={S.chip(u.ok ? S.GREEN : S.RED)}>{u.ok ? 'worked' : 'failed'}</span></td>
                   <td style={{ ...S.td, fontFamily: 'monospace' }}>{u.answer}</td>
@@ -194,7 +195,7 @@ function ToolsPanel({ coreApi }) {
       ) : <div style={S.empty}>No tool has been used yet.</div>)}
       <div style={{ ...S.heading, cursor: 'pointer' }} onClick={() => setLogOpen(o => !o)}>{logOpen ? '▾' : '▸'} History of changes</div>
       {logOpen && (data.log.length
-        ? data.log.map(l => <div key={l.id} style={S.small}>{new Date(l.at).toLocaleString()}: {l.by}, {l.action}, {nameOf(l.tool)}</div>)
+        ? data.log.map(l => <div key={l.id} style={S.small}>{formatDateTime(l.at)}: {l.by}, {l.action}, {nameOf(l.tool)}</div>)
         : <div style={S.empty}>No changes yet.</div>)}
     </div>
   );

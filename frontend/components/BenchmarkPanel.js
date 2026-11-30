@@ -4,6 +4,7 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import SortedTable from './SortedTable';
 import * as S from './styles';
+import { formatDateTime } from './dates';
 
 const text = err => err.response?.data?.error || 'That did not work. Try again.';
 const STATUS = { done: S.GREEN, failed: S.RED, cancelled: S.GREY, interrupted: 'warning', running: 'warning' };
@@ -274,7 +275,7 @@ function BenchmarkPanel({ coreApi }) {
         <>
           <div style={S.heading}>Results</div>
           <select style={{ ...S.field, marginBottom: '10px' }} aria-label="Benchmark run" value={runId || ''} onChange={e => set({ runId: Number(e.target.value) })}>
-            {data.runs.map(r => <option key={r.id} value={r.id}>{new Date(r.startedAt).toLocaleString()}: {r.models.join(', ')}{r.think ? ' (thinking)' : ''}</option>)}
+            {data.runs.map(r => <option key={r.id} value={r.id}>{formatDateTime(r.startedAt)}: {r.models.join(', ')}{r.think ? ' (thinking)' : ''}</option>)}
           </select>
           {info && <div style={{ marginBottom: '10px' }}><span style={S.chip(STATUS[info.status] || S.GREY)}>{info.status}</span> <span style={S.small}>{info.message} {info.by && `Started by ${info.by}.`}</span></div>}
           {run && run.id === runId && !run.empty && <Results coreApi={coreApi} run={run} runId={runId} view={view} set={set} canScore={data.canRun} reload={loadRun} />}

@@ -13,6 +13,7 @@ const skills = require('./skills');
 const safety = require('./safety');
 const docs = require('./docs');
 const webTools = require('./webTools');
+const { formatDate } = require('./dates');
 
 const { HttpError } = storage;
 const MAX_CALL_CHARS = 2000;
@@ -28,10 +29,10 @@ function dateLine(sentAt, now = new Date()) {
   const long = d => new Intl.DateTimeFormat('en-GB', {
     timeZone: TZ, weekday: 'long', day: 'numeric', month: 'long', year: 'numeric', hour: '2-digit', minute: '2-digit', timeZoneName: 'short'
   }).format(d);
-  const iso = new Intl.DateTimeFormat('en-CA', { timeZone: TZ, year: 'numeric', month: '2-digit', day: '2-digit' }).format(now);
   const sent = sentAt && !Number.isNaN(new Date(sentAt).getTime()) ? ` The user's message was sent on ${long(new Date(sentAt))}.` : '';
-  return `Current date and time: ${long(now)} (time zone ${TZ}; today is ${iso}).${sent} `
-    + 'Use these whenever the date or time matters, for example for "today", "tomorrow" or "how many days until"; never say that you do not know the date or time.';
+  return `Current date and time: ${long(now)} (time zone ${TZ}; today is ${formatDate(now)}).${sent} `
+    + 'Use these whenever the date or time matters, for example for "today", "tomorrow" or "how many days until"; never say that you do not know the date or time. '
+    + 'Write every date in an answer day month year, as 30/11/2026, 30/11/2026 14:05 or 30 Nov 2026: never year first (2026-11-30) and never month first (11/30/2026), also when a tool or document gives it another way.';
 }
 
 // Who may be answered right now? Throws a clear error otherwise.

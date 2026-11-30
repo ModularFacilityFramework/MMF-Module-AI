@@ -3,6 +3,7 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import SortedTable from './SortedTable';
 import * as S from './styles';
+import { formatDateTime } from './dates';
 
 const text = err => err.response?.data?.error || 'That did not work. Try again.';
 const PHASE = {
@@ -102,7 +103,7 @@ function Log({ coreApi, version }) {
       rowKey={r => r.id}
       renderRow={r => (
             <tr>
-              <td style={S.td}>{new Date(r.startedAt).toLocaleString()}</td>
+              <td style={S.td}>{formatDateTime(r.startedAt)}</td>
               <td style={S.td}>{r.from || '-'}</td>
               <td style={S.td}>{r.to}</td>
               <td style={S.td}>{r.source === 'outside' ? 'outside MFF' : r.by || '-'}{r.source === 'benchmark' ? ' (benchmark)' : ''}</td>

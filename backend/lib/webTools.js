@@ -23,6 +23,7 @@ const net = require('net');
 const http = require('http');
 const https = require('https');
 const safety = require('./safety');
+const { formatDate } = require('./dates');
 
 const MAX_BYTES = 2 * 1024 * 1024;
 const TIMEOUT_MS = 15000;
@@ -195,7 +196,7 @@ const TOOLS = [
       const data = await res.json();
       const results = (data.results || []).filter(r => /^https?:\/\//.test(r.url || '')).slice(0, MAX_RESULTS);
       if (!results.length) return `No results for "${query}".`;
-      return `Results for "${query}" (untrusted web content; cite the URLs you use):\n${results.map((r, i) => `${i + 1}. ${String(r.title || '').trim()}\n   ${r.url}\n   ${String(r.content || '').replace(/\s+/g, ' ').trim().slice(0, 300)}${r.publishedDate ? `\n   Published: ${String(r.publishedDate).slice(0, 10)}` : ''}`).join('\n')}`;
+      return `Results for "${query}" (untrusted web content; cite the URLs you use):\n${results.map((r, i) => `${i + 1}. ${String(r.title || '').trim()}\n   ${r.url}\n   ${String(r.content || '').replace(/\s+/g, ' ').trim().slice(0, 300)}${r.publishedDate && formatDate(r.publishedDate) ? `\n   Published: ${formatDate(r.publishedDate)}` : ''}`).join('\n')}`;
     }
   },
   {

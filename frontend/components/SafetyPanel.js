@@ -5,6 +5,7 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import SortedTable from './SortedTable';
 import * as S from './styles';
+import { formatDateTime } from './dates';
 
 const text = err => err.response?.data?.error || 'That did not work. Try again.';
 const validDraft = v => v === null || (Boolean(v) && typeof v === 'object' && Array.isArray(v.hosts));
@@ -147,7 +148,7 @@ function SafetyPanel({ coreApi }) {
           rowKey={e => e.id}
           renderRow={e => (
                 <tr>
-                  <td style={S.td}>{new Date(e.at).toLocaleString()}</td><td style={S.td}>{e.by}</td><td style={S.td}>{STAGE_TEXT[e.stage] || e.stage}</td>
+                  <td style={S.td}>{formatDateTime(e.at)}</td><td style={S.td}>{e.by}</td><td style={S.td}>{STAGE_TEXT[e.stage] || e.stage}</td>
                   <td style={S.td}><span style={S.chip(RESULT[e.result] || S.GREY)}>{RESULT_TEXT[e.result] || e.result}</span></td>
                   <td style={S.td}>{e.categories || '-'}</td><td style={{ ...S.td, fontFamily: 'monospace' }}>{e.answer}</td>
                 </tr>

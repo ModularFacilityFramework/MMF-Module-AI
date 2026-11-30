@@ -3,6 +3,7 @@
 import React, { useEffect, useState } from 'react';
 import SortedTable from './SortedTable';
 import * as S from './styles';
+import { formatDate, formatDateTime } from './dates';
 
 const RANGES = [[1, 'Today and yesterday'], [7, '7 days'], [30, '30 days'], [90, '90 days'], [365, '1 year']];
 const COLUMNS = [
@@ -33,7 +34,7 @@ function UsagePanel({ coreApi }) {
 
   const total = key => data.rows.reduce((n, r) => n + (r[key] || 0), 0);
   const rows = data ? data.rows : [];
-  const cell = (r, key) => (key.endsWith('_ms') ? sec(r[key]) : typeof r[key] === 'number' ? int(r[key]) : r[key]);
+  const cell = (r, key) => (key === 'day' ? formatDate(r.day) : key.endsWith('_ms') ? sec(r[key]) : typeof r[key] === 'number' ? int(r[key]) : r[key]);
 
   return (
     <div>
@@ -48,11 +49,11 @@ function UsagePanel({ coreApi }) {
             {int(total('answers'))} answers for {int(data.people)} people, {int(total('completion_tokens'))} tokens written.
             {' '}Right now: {data.now.running} running, {data.now.waiting} waiting.
             {' '}Chats and uploads use {size(data.storage.bytes)} for {int(data.storage.people)} people
-            {data.storage.checkedAt ? ` (checked ${new Date(data.storage.checkedAt).toLocaleString()})` : ' (not checked yet)'}.
+            {data.storage.checkedAt ? ` (checked ${formatDateTime(data.storage.checkedAt)})` : ' (not checked yet)'}.
           </p>
           {data.server && (
             <p style={S.paragraph}>
-              Since the model started ({new Date(data.server.since).toLocaleString()}), the AI server has written {int(data.server.written)} tokens,
+              Since the model started ({formatDateTime(data.server.since)}), the AI server has written {int(data.server.written)} tokens,
               of which {int(data.server.mffWritten)} through MFF chats. The difference ({int(Math.max(0, data.server.written - data.server.mffWritten))}) is
               benchmarks, other MFF installations, and people who use the server directly.
             </p>

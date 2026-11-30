@@ -3,6 +3,8 @@
 // done (built, not yet tried in real answers), planned (not built). The
 // planned list comes from the user's goal for this module. Keep it honest:
 // change a status only when the work is really built or tested.
+const { formatDate } = require('./dates');
+
 const TOOLS = [
   { name: 'Date and time, calculator, unit converter', status: 'tested', note: 'Tools below; tested 24/11/2026.' },
   { name: 'Read uploaded files and images', status: 'tested', note: 'PDF, Word, Excel, PowerPoint, text and code; images with models that see images (Qwen, Mistral).' },
@@ -49,7 +51,7 @@ async function skills(pool) {
   const made = rows.map(r => ({
     name: r.name,
     status: Number(r.loads) > 0 ? 'tested' : 'done',
-    note: `${r.enabled ? 'On' : 'Off'}; ${Number(r.loads) > 0 ? `loaded in ${Number(r.loads)} answers, last ${new Date(r.last_used).toLocaleDateString('en-GB')}` : 'not loaded in a real answer yet'}.`
+    note: `${r.enabled ? 'On' : 'Off'}; ${Number(r.loads) > 0 ? `loaded in ${Number(r.loads)} answers, last ${formatDate(r.last_used)}` : 'not loaded in a real answer yet'}.`
   }));
   return [...made, ...PLANNED_SKILLS];
 }

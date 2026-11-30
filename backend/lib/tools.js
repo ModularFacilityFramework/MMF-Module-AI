@@ -6,6 +6,7 @@ const fsp = require('fs').promises;
 const storage = require('./storage');
 const { getSetting, setSetting } = require('./settings');
 const calc = require('./calculator');
+const { formatDate, formatDateTime } = require('./dates');
 const fileTools = require('./fileTools');
 const safety = require('./safety');
 const docs = require('./docs');
@@ -32,18 +33,21 @@ const CATALOGUE = [
       description: 'Current date and time at the facility, and the number of days from today to another date.',
       parameters: {
         type: 'object',
-        properties: { date: { type: 'string', description: 'Optional date as YYYY-MM-DD, to get the number of days from today to it.' } }
+        properties: { date: { type: 'string', description: 'Optional date as DD/MM/YYYY (day first) or YYYY-MM-DD, to get the number of days from today to it.' } }
       }
     },
     run: (args) => {
       const now = new Date();
-      let out = `Now: ${now.toLocaleString('en-GB', { dateStyle: 'full', timeStyle: 'short', timeZone: 'Europe/London' })} (UK time).`;
+      let out = `Now: ${now.toLocaleString('en-GB', { dateStyle: 'full', timeStyle: 'short', timeZone: 'Europe/London' })} (UK time; ${formatDateTime(now)}).`;
       if (args.date !== undefined) {
-        const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(args.date));
-        const target = m ? Date.UTC(+m[1], +m[2] - 1, +m[3]) : NaN;
-        if (!m || !Number.isFinite(target) || new Date(target).getUTCDate() !== +m[3]) throw new Error('the date must be a real date as YYYY-MM-DD');
-        const uk = new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/London' }).format(now).split('-').map(Number);
-        out += ` Days from today to ${args.date}: ${Math.round((target - Date.UTC(uk[0], uk[1] - 1, uk[2])) / 86400000)}.`;
+        const text = String(args.date).trim();
+        const iso = /^(\d{4})-(\d{1,2})-(\d{1,2})$/.exec(text);
+        const dmy = /^(\d{1,2})[/.-](\d{1,2})[/.-](\d{4})$/.exec(text); // day first, never month first
+        const [y, mo, d] = iso ? [+iso[1], +iso[2], +iso[3]] : dmy ? [+dmy[3], +dmy[2], +dmy[1]] : [NaN, NaN, NaN];
+        const target = Date.UTC(y, mo - 1, d);
+        if (!Number.isFinite(target) || new Date(target).getUTCDate() !== d || new Date(target).getUTCMonth() !== mo - 1) throw new Error('the date must be a real date as DD/MM/YYYY (day first) or YYYY-MM-DD');
+        const uk = formatDate(now).split('/').map(Number);
+        out += ` Days from today to ${formatDate(target, 'UTC')}: ${Math.round((target - Date.UTC(uk[2], uk[1] - 1, uk[0])) / 86400000)}.`;
       }
       return out;
     }

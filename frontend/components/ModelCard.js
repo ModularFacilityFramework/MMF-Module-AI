@@ -6,6 +6,7 @@ import SwitchPanel from './SwitchPanel';
 import ModelSettings from './ModelSettings';
 import SortedTable from './SortedTable';
 import * as S from './styles';
+import { formatTime } from './dates';
 
 const REFRESH_MS = 10000;
 
@@ -92,7 +93,7 @@ function ModelCard({ coreApi }) {
           {data.keyword && <span style={{ color: '#999', fontSize: '12px' }}> ({data.controllerKeyword || data.keyword})</span>}
         </div>
         <span style={{ color: '#999', fontSize: '11px', marginRight: '8px' }}>
-          checked {new Date(data.checkedAt).toLocaleTimeString()}
+          checked {formatTime(data.checkedAt, { seconds: true })}
         </span>
         <button
           style={{ padding: '5px 10px', color: 'white', border: 'none', borderRadius: '4px', cursor: 'pointer', fontSize: '12px', backgroundColor: S.GREY }}
