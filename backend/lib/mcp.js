@@ -30,6 +30,7 @@ const { getSetting, setSetting } = require('./settings');
 const { HttpError } = require('./storage');
 const safety = require('./safety');
 const pdbAuthors = require('./pdbAuthors');
+const pubmedAuthors = require('./pubmedAuthors');
 
 const PROTOCOL = '2025-06-18';
 const LIST_CACHE_MS = 5 * 60000;
@@ -42,8 +43,11 @@ const MCP_RESULT_CHARS = 9000;    // what one server operation may return (as be
 const FAMILY_RESULT_CHARS = 40000; // what the family tool may return (an operation built in here may need more)
 
 // Operations written in this module and added to a family, first in its list:
-// the PDBe family gets entries_by_author (pdbAuthors.js), which the PDBe
-// servers cannot do well. Each: { name, tool: { name, description, inputSchema }, run(args, ctx) }.
+// the PDBe family gets entries_by_author (pdbAuthors.js) and the BioMCP family
+// publications_by_author (pubmedAuthors.js), which those servers cannot do
+// well. Each: { name, tool: { name, description, inputSchema }, run(args, ctx) }.
+// A family may also get a hint (in its description and in help), and
+// defaults(opName, args) to fill in arguments the model left out.
 const BUILT_IN = [
   {
     matches: items => items.some(it => /(^|-)pdbe-search$/.test(String(it.tool.name))),
@@ -53,6 +57,17 @@ const BUILT_IN = [
       + 'group=true, group_field="pdb_id", group_ngroups=true (the number of groups is the number of entries), and fl "pdb_id,title,release_year"; '
       + 'the id field is pdb_id (not id). Author fields: q_entry_authors (depositors) and q_all_authors (depositors and primary-paper authors) '
       + 'hold "surname initials" in lower case, for example q_entry_authors:("muller j" OR "müller j").'
+  },
+  {
+    matches: items => items.some(it => String(it.tool.name) === 'biomcp') && items.some(it => String(it.tool.name) === 'search'),
+    ops: [pubmedAuthors.OPERATION],
+    hint: 'Publications or papers of a person (any "publications/papers by <name>" question): use publications_by_author, first; it gives PubMed\'s '
+      + 'exact total and every PMID. For other article searches give source "pubmed" (fast); searching all sources waits on slow services and '
+      + 'can run out of time. An article search without a source is sent with source "pubmed".',
+    // BioMCP's article search without a source asks every source and, from here, waits
+    // on Europe PMC (10-40 s) and others: over the time limit. PubMed alone answers in about a second.
+    defaults: (op, args) => (op === 'search' && args.entity === 'article' && !args.source ? { ...args, source: 'pubmed' } : args),
+    timeout: 'For articles, use publications_by_author for a person, or search with source "pubmed".'
   }
 ];
 
@@ -309,9 +324,12 @@ async function families(pool, { fresh = false } = {}) {
     const ops = f.items.map((it, i) => ({ ...it, name: names[i] }));
     const own = BUILT_IN.filter(b => b.matches(f.items)).flatMap(b => b.ops)
       .filter(o => !ops.some(op => op.name === o.name))
-      .map(o => ({ server: null, tool: o.tool, run: o.run, name: o.name }));
-    const hints = BUILT_IN.filter(b => b.matches(f.items) && b.hint).map(b => b.hint);
-    return { key: f.key, name: familyName(f.key, f.servers), servers: f.servers, ops: [...own, ...ops], hints };
+      .map(o => ({ server: null, tool: o.tool, run: o.run, name: o.name, source: o.source }));
+    const mine = BUILT_IN.filter(b => b.matches(f.items));
+    const hints = mine.filter(b => b.hint).map(b => b.hint);
+    const defaults = (op, args) => mine.reduce((a, b) => (b.defaults ? b.defaults(op, a) : a), args);
+    const timeoutHint = mine.map(b => b.timeout).filter(Boolean).join(' ');
+    return { key: f.key, name: familyName(f.key, f.servers), servers: f.servers, ops: [...own, ...ops], hints, defaults, timeoutHint };
   });
 }
 
@@ -373,7 +391,7 @@ function entry(f) {
       }
       const op = byName.get(name);
       if (!op) throw new Error(`there is no operation "${name.slice(0, 80)}" in ${f.name}; operations: ${[...byName.keys()].join(', ')}`);
-      const callArgs = argumentsOf(args);
+      const callArgs = f.defaults ? f.defaults(op.name, argumentsOf(args)) : argumentsOf(args);
       const schema = schemaOf(op.tool);
       const missing = (Array.isArray(schema.required) ? schema.required : []).filter(p => callArgs[p] === undefined || callArgs[p] === '');
       if (missing.length) throw new Error(`the operation ${op.name} needs ${missing.join(', ')} in "arguments". ${operationHelp(op, f.hints)}`);
@@ -389,13 +407,15 @@ function entry(f) {
           const r = await safety.guard(cfg, [{ role: 'user', content: own.slice(0, 12000) }]);
           if (r.ok && r.label === 'Unsafe') return `The answer of ${op.name} was withheld by the safety check (${r.categories.join(', ')}).`;
         }
-        return `From ${f.name}, operation ${op.name} (public data from PDBe and RCSB):\n${own}`.slice(0, FAMILY_RESULT_CHARS);
+        return `From ${f.name}, operation ${op.name} (public data${op.source ? ` from ${op.source}` : ''}):\n${own}`.slice(0, FAMILY_RESULT_CHARS);
       }
       let result;
       try {
         result = await request(server, 'tools/call', { name: op.tool.name, arguments: callArgs }, CALL_TIMEOUT_MS);
       } catch (err) {
-        throw new Error(err.name === 'TimeoutError' ? `${server.name} did not answer in time` : `${server.name}: ${String(err.message).slice(0, 300)}`);
+        throw new Error(err.name === 'TimeoutError'
+          ? `${server.name} did not answer within ${CALL_TIMEOUT_MS / 1000} s.${f.timeoutHint ? ` ${f.timeoutHint}` : ''}`
+          : `${server.name}: ${String(err.message).slice(0, 300)}`);
       }
       const text = resultText(result) || '(no content)';
       if (ctx.guardOn) {

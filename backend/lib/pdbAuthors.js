@@ -45,7 +45,13 @@ function parseName(raw) {
   }
   surname = surname.replace(/\./g, '').trim();
   if (!surname) throw new Error('the name has no surname');
-  return { surname, initial: fold(given).replace(/[^a-z]/g, '').charAt(0) };
+  // initials: "SH", "S.H." and "S H" as written; else the first letter of each given name ("Jane Mary" -> "JM")
+  const g = given.replace(/\./g, ' ').trim();
+  const initials = /^(\p{Lu}\s*-?\s*){1,4}$/u.test(g) || /^\p{L}$/u.test(g)
+    ? fold(g).replace(/[^a-z]/g, '').toUpperCase()
+    : g.split(/[\s-]+/).filter(Boolean).map(w => fold(w).replace(/[^a-z]/g, '').charAt(0)).join('').toUpperCase();
+  const first = /^(\p{Lu}\s*-?\s*){1,4}$/u.test(g) || /^\p{L}$/u.test(g) ? '' : g.split(/\s+/)[0];
+  return { surname, initial: fold(given).replace(/[^a-z]/g, '').charAt(0), initials, given: first };
 }
 
 async function solr(params) {
@@ -185,6 +191,7 @@ async function run(args) {
 
 // The operation, as mcp.js adds it to the PDBe tool.
 const OPERATION = {
+  source: 'PDBe and RCSB',
   name: 'entries_by_author',
   tool: {
     name: 'entries_by_author (built into this module)',
@@ -207,4 +214,4 @@ const OPERATION = {
   run
 };
 
-module.exports = { OPERATION, parseName, nameForms, run };
+module.exports = { OPERATION, parseName, nameForms, run, fold };
