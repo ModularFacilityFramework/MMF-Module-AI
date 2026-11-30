@@ -90,7 +90,8 @@ async function reduceImage(src, dest) {
 
 function safeName(name) {
   const base = String(name || 'file').split(/[\\/]/).pop().replace(/\p{Cc}/gu, '').trim();
-  return (base || 'file').slice(-200);
+  // "." and ".." are folder names, never a file name (the sandbox joins this name into a path)
+  return (base && !/^\.+$/.test(base) ? base : 'file').slice(-200);
 }
 
 // tmpPath: where multer put the upload. Returns the stored file's meta.
