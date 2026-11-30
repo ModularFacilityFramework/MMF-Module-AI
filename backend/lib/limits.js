@@ -17,6 +17,8 @@ const LIMITS = {
   jobWaitS: { def: 600, min: 10, max: 7200, unit: 'seconds', label: 'Longest wait for a background job', help: 'A job still waiting after this, or after the wait it asks for if shorter, is refused (busy, try later).' },
   maxTokens: { def: 4096, min: 128, max: 16384, unit: 'tokens', label: 'Answer length', help: 'About three quarters of a word per token.' },
   maxTokensThinking: { def: 8192, min: 512, max: 16384, unit: 'tokens', label: 'Answer length when thinking', help: 'Thinking and answer together.' },
+  maxToolRounds: { def: 10, min: 1, max: 30, unit: 'rounds', label: 'Tool rounds per answer', help: 'How many times one answer may use tools and read their results before it must answer (several tools in one round count once).' },
+  maxToolCalls: { def: 30, min: 1, max: 100, unit: 'calls', label: 'Tool uses per answer', help: 'All tool uses of one answer together. When either tool limit is reached the AI answers from what it has, says what is left, and the person can ask it to go on.' },
   firstTokenTimeoutS: { def: 120, min: 10, max: 900, unit: 'seconds', label: 'Wait for the first word', help: '' },
   idleTimeoutS: { def: 120, min: 10, max: 900, unit: 'seconds', label: 'Longest pause inside an answer', help: '' },
   totalTimeoutS: { def: 900, min: 60, max: 7200, unit: 'seconds', label: 'Longest answer', help: '' },

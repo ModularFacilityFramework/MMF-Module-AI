@@ -321,7 +321,7 @@ module.exports = function buildSetupRouter(coreApi) {
       const list = s.enabled ? await mcp.listTools(s, { fresh }) : { tools: [], error: null };
       const group = mcp.groupOf(s);
       const f = famOf.get(group);
-      const ops = f ? f.ops.filter(op => op.server.key === s.key) : [];
+      const ops = f ? f.ops.filter(op => op.server && op.server.key === s.key) : [];
       const st = state[mcp.groupToolKey(group)];
       return {
         key: s.key, name: s.name, url: s.url, enabled: s.enabled, group, family: f ? f.name : group,

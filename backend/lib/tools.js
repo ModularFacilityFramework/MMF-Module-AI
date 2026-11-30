@@ -320,7 +320,7 @@ async function call(available, name, rawArgs, ctx) {
   try {
     const text = String(await tool.run(args, ctx));
     const label = tool.labelFor ? tool.labelFor(args) : tool.name;
-    return { ok: true, text: text.slice(0, MAX_RESULT_CHARS), label, args, target: tool.target ? tool.target(args) : null };
+    return { ok: true, text: text.slice(0, tool.maxResultChars || MAX_RESULT_CHARS), label, args, target: tool.target ? tool.target(args) : null };
   } catch (err) {
     const message = err.syscall ? 'the file could not be read' : err.message;
     const label = tool.labelFor ? tool.labelFor(args) : tool.name;

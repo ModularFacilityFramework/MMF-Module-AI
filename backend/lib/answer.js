@@ -15,8 +15,6 @@ const docs = require('./docs');
 const webTools = require('./webTools');
 
 const { HttpError } = storage;
-const MAX_TOOL_ROUNDS = 5;
-const MAX_TOOL_CALLS = 12;
 const MAX_CALL_CHARS = 2000;
 const TOOL_PROMPT_OVERHEAD = 500;  // what the chat template adds around tool descriptions
 const TOOL_RESULT_RESERVE = 5000;  // room kept for tool answers
@@ -257,8 +255,8 @@ function startAnswer(coreApi, { user, root, chatId, think, limits }) {
         let room = maxModelLen - last.prompt_tokens - last.completion_tokens - 1200;
         for (const c of wanted) {
           calls += 1;
-          const res = calls > MAX_TOOL_CALLS
-            ? { ok: false, text: 'Error: too many tool calls for one answer.' }
+          const res = calls > limits.maxToolCalls
+            ? { ok: false, text: `Error: the limit of ${limits.maxToolCalls} tool uses for one answer is reached.` }
             : await tools.call(available, c.name, c.arguments, {
               root, chatId, history, limits, created: g.files, pool: coreApi.pool, userId: user.id, answerId: assistantId, keyword,
               coreApi, cfg: o.cfg, level, guardOn: pol.guard, guardDown: sset.guardDown, user
@@ -281,13 +279,14 @@ function startAnswer(coreApi, { user, root, chatId, think, limits }) {
         if (g.abort.signal.aborted) throw new Error('aborted');
         body.max_tokens = Math.max(256, Math.min(maxTokens, room));
         // Last round, or hardly any room left: no more tools, just answer.
-        if (round + 1 >= MAX_TOOL_ROUNDS || room < 2500) {
+        if (round + 1 >= limits.maxToolRounds || calls >= limits.maxToolCalls || room < 2500) {
           delete body.tools;
           // Without this the model may try one more tool call, and write nothing.
           body.messages.push({
             role: 'user',
             content: '(System note: no more tool calls are possible for this answer. Answer the question now from what the tools have returned, '
-              + 'say what is still unknown, and cite the sources you used.)'
+              + 'say what is still unknown, and cite the sources you used. If the work is not finished, say what is left and that the person '
+              + 'can ask you to continue: in the next question you can use the tools again.)'
           });
         }
       }
