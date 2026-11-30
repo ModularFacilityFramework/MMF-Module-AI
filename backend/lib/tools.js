@@ -6,7 +6,7 @@ const fsp = require('fs').promises;
 const storage = require('./storage');
 const { getSetting, setSetting } = require('./settings');
 const calc = require('./calculator');
-const { formatDate, formatDateTime } = require('./dates');
+const dates = require('./dates');
 const fileTools = require('./fileTools');
 const safety = require('./safety');
 const docs = require('./docs');
@@ -38,7 +38,7 @@ const CATALOGUE = [
     },
     run: (args) => {
       const now = new Date();
-      let out = `Now: ${now.toLocaleString('en-GB', { dateStyle: 'full', timeStyle: 'short', timeZone: 'Europe/London' })} (UK time; ${formatDateTime(now)}).`;
+      let out = `Now: ${now.toLocaleString('en-GB', { dateStyle: 'full', timeStyle: 'short', timeZone: 'Europe/London' })} (UK time; ${dates.formatDateTime(now)}).`;
       if (args.date !== undefined) {
         const text = String(args.date).trim();
         const iso = /^(\d{4})-(\d{1,2})-(\d{1,2})$/.exec(text);
@@ -46,8 +46,9 @@ const CATALOGUE = [
         const [y, mo, d] = iso ? [+iso[1], +iso[2], +iso[3]] : dmy ? [+dmy[3], +dmy[2], +dmy[1]] : [NaN, NaN, NaN];
         const target = Date.UTC(y, mo - 1, d);
         if (!Number.isFinite(target) || new Date(target).getUTCDate() !== d || new Date(target).getUTCMonth() !== mo - 1) throw new Error('the date must be a real date as DD/MM/YYYY (day first) or YYYY-MM-DD');
-        const uk = formatDate(now).split('/').map(Number);
-        out += ` Days from today to ${formatDate(target, 'UTC')}: ${Math.round((target - Date.UTC(uk[2], uk[1] - 1, uk[0])) / 86400000)}.`;
+        const [ty, tm, td] = dates.today(now);
+        const pad = n => String(n).padStart(2, '0');
+        out += ` Days from today to ${pad(d)}/${pad(mo)}/${y}: ${Math.round((target - Date.UTC(ty, tm - 1, td)) / 86400000)}.`;
       }
       return out;
     }

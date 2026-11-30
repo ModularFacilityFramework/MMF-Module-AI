@@ -9,8 +9,11 @@
 // "setup" and is shown only to users core grants it (see Dashboard.js).
 import Dashboard from './components/Dashboard';
 import manifest from '../module.manifest.json';
+import { setCoreDates } from './components/dates';
 
 export function register(coreApi) {
+  // Day month year dates from core's shared formatter (core >= 0.1.247); older core: our own.
+  setCoreDates(coreApi.dates);
   coreApi.registerDashboardTab(manifest.id, {
     key: manifest.id,
     label: manifest.label,

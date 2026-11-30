@@ -10,8 +10,11 @@ const buildChatRouter = require('./routes/chatRoutes');
 const buildSetupRouter = require('./routes/setupRoutes');
 const buildInternalRouter = require('./routes/internalRoutes');
 const cleanup = require('./lib/cleanup');
+const dates = require('./lib/dates');
 
 module.exports = function register(coreApi) {
+  // Day month year dates from core's shared formatter (core >= 0.1.247); older core: our own.
+  dates.setCoreDates(coreApi.dates);
   // This module's own database (credentials from core's .env), shadowing
   // core's pool so no route can touch core's tables by accident.
   const moduleApi = { ...coreApi, pool: createPool(coreApi) };

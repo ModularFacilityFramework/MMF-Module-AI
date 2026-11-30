@@ -1,10 +1,18 @@
 // Every date this module shows is day month year (the user's rule, 30/11/2026):
 // dd/MM/yyyy, or dd/MM/yyyy HH:mm with a time, in the viewer's own clock.
 // Never the browser's locale default. Storage and APIs keep ISO; only the
-// text on screen goes through these. Local until core ships its shared
-// formatter; then these become thin wrappers around it.
+// text on screen goes through these. Dates go through core's shared formatter
+// (coreApi.dates, core >= 0.1.247), set once by index.js; on an older core the
+// same formats are made here. Core has no time-only format, so formatTime
+// stays here.
 
 const pad = n => String(n).padStart(2, '0');
+let core = null;
+
+// Called once from register(coreApi); ignored when core has no shared formatter.
+export function setCoreDates(dates) {
+  core = dates && typeof dates.formatDate === 'function' && typeof dates.formatDateTime === 'function' ? dates : null;
+}
 
 // A Date, a timestamp, ISO text, or a plain "YYYY-MM-DD" day (read as that
 // calendar day, not as midnight UTC). Anything else gives null.
@@ -20,6 +28,7 @@ function toDate(value) {
 
 // "30/11/2026"; '' for no date.
 export function formatDate(value) {
+  if (core) return core.formatDate(value, '');
   const d = toDate(value);
   return d ? `${pad(d.getDate())}/${pad(d.getMonth() + 1)}/${d.getFullYear()}` : '';
 }
@@ -30,8 +39,9 @@ export function formatTime(value, { seconds = false } = {}) {
   return d ? `${pad(d.getHours())}:${pad(d.getMinutes())}${seconds ? `:${pad(d.getSeconds())}` : ''}` : '';
 }
 
-// "30/11/2026 14:05"; '' for no date.
+// "30/11/2026 14:05" ("14:05:09" with seconds: true); '' for no date.
 export function formatDateTime(value, options) {
   const d = toDate(value);
+  if (core && !(options && options.seconds)) return core.formatDateTime(value, '');
   return d ? `${formatDate(d)} ${formatTime(d, options)}` : '';
 }
