@@ -3,15 +3,17 @@
 // padding, so this starts directly with the module's own sub-tab bar
 // (docs/MFF-Core_module-ui-guide.md, "Sub-tab bar").
 //
-// Tabs: Chat (everyone with module access) and Setup (the manifest page
-// "setup"; shown only when the backend's requirePage('setup') lets this user
-// through). The selected tab is remembered per user with usePageState.
+// Tabs: Chat (everyone with module access), Training data (the manifest page
+// "training") and Setup (the manifest page "setup"); a page tab is shown only
+// when the backend's requirePage lets this user through. The selected tab is
+// remembered per user with usePageState.
 import React, { useEffect, useState } from 'react';
 import ChatTab from './ChatTab';
 import SetupTab from './SetupTab';
+import TrainingTab from './TrainingTab';
 import * as S from './styles';
 
-const TAB_KEYS = ['chat', 'setup'];
+const TAB_KEYS = ['chat', 'training', 'setup'];
 
 function Dashboard({ coreApi }) {
   const { api, usePageState } = coreApi;
@@ -19,6 +21,7 @@ function Dashboard({ coreApi }) {
   // null = still checking, true/false = may this user open Setup?
   const [canSetup, setCanSetup] = useState(null);
   const [setupStatus, setSetupStatus] = useState(null);
+  const [canTraining, setCanTraining] = useState(null);
 
   useEffect(() => {
     let cancelled = false;
@@ -29,16 +32,20 @@ function Dashboard({ coreApi }) {
         setCanSetup(true);
       })
       .catch(() => { if (!cancelled) setCanSetup(false); });
+    api.get('/ai/training/status')
+      .then(() => { if (!cancelled) setCanTraining(true); })
+      .catch(() => { if (!cancelled) setCanTraining(false); });
     return () => { cancelled = true; };
   }, [api]);
 
   const tabs = [{ key: 'chat', label: 'Chat' }];
+  if (canTraining) tabs.push({ key: 'training', label: 'Training data' });
   if (canSetup) tabs.push({ key: 'setup', label: 'Setup' });
 
   // A saved tab this user can no longer see (Setup access removed) falls back
   // to Chat for display, without overwriting the saved choice.
   const shown = tabs.some(t => t.key === activeTab) ? activeTab : 'chat';
-  if (canSetup === null && activeTab === 'setup') return <div style={S.loading}>Loading...</div>;
+  if ((canSetup === null && activeTab === 'setup') || (canTraining === null && activeTab === 'training')) return <div style={S.loading}>Loading...</div>;
 
   return (
     <div>
@@ -50,9 +57,9 @@ function Dashboard({ coreApi }) {
         ))}
       </div>
       <div style={S.contentPanel}>
-        {shown === 'setup'
-          ? <SetupTab coreApi={coreApi} initialStatus={setupStatus} />
-          : <ChatTab coreApi={coreApi} />}
+        {shown === 'setup' && <SetupTab coreApi={coreApi} initialStatus={setupStatus} />}
+        {shown === 'training' && <TrainingTab coreApi={coreApi} />}
+        {shown === 'chat' && <ChatTab coreApi={coreApi} />}
       </div>
     </div>
   );

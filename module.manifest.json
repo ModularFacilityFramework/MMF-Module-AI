@@ -1,7 +1,7 @@
 {
   "id": "ai",
   "label": "AI",
-  "version": "0.1.43",
+  "version": "0.1.44",
   "tablePrefix": "ai_",
   "mountPath": "/ai",
   "backendEntry": "backend/index.js",
@@ -17,10 +17,18 @@
       "maxBodyMb": 40
     }
   ],
+  "nucleoTraining": {
+    "read": true,
+    "review": true
+  },
   "pages": [
     {
       "key": "setup",
       "label": "Setup"
+    },
+    {
+      "key": "training",
+      "label": "Training data"
     }
   ],
   "config": [

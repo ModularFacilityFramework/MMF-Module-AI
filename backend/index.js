@@ -9,6 +9,7 @@ const buildPublicRouter = require('./routes/publicRoutes');
 const buildChatRouter = require('./routes/chatRoutes');
 const buildSetupRouter = require('./routes/setupRoutes');
 const buildInternalRouter = require('./routes/internalRoutes');
+const buildTrainingRouter = require('./routes/trainingRoutes');
 const cleanup = require('./lib/cleanup');
 const dates = require('./lib/dates');
 
@@ -24,6 +25,7 @@ module.exports = function register(coreApi) {
   router.use(buildPublicRouter(moduleApi));
   router.use(buildChatRouter(moduleApi));
   router.use(buildSetupRouter(moduleApi));
+  router.use(buildTrainingRouter(moduleApi));
   cleanup.schedule(moduleApi);
   // Tool servers named in MODULE_AI_MCP_SERVERS: added once, after start-up,
   // then tried again every 10 minutes until their default tools are in use.
