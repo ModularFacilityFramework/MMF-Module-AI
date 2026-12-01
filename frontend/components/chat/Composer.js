@@ -2,6 +2,7 @@
 // remembered per chat, so leaving the page or reloading loses nothing.
 import React, { useEffect, useRef, useState } from 'react';
 import { fileSize } from './Message';
+import useHold from '../holdReload';
 import css from './chat.module.css';
 
 export const draftKey = chatId => `ai.chat.draft:${chatId || 'new'}`;
@@ -15,11 +16,12 @@ const DRAFT_MAX = 50000;
 // from Whisper on the AI server and is added to the question to check and send.
 const MAX_RECORDING_S = 300;
 
-function Microphone({ api, disabled, onText, onError }) {
+function Microphone({ coreApi, api, disabled, onText, onError }) {
   const [state, setState] = useState('idle'); // idle | recording | working
   const [seconds, setSeconds] = useState(0);
   const rec = useRef(null);
   const timer = useRef(null);
+  useHold(coreApi, state !== 'idle', 'A spoken question is being recorded or written out.');
   useEffect(() => () => { clearInterval(timer.current); if (rec.current && rec.current.state !== 'inactive') rec.current.stop(); }, []);
   const start = async () => {
     if (!navigator.mediaDevices || !window.MediaRecorder) { onError('This browser cannot record sound here (it needs a secure https page).'); return; }
@@ -72,6 +74,9 @@ function Composer({ coreApi, chatId, limits, speech, level, model, think, setThi
   const textArea = useRef(null);
   const latest = useRef(draft);
   const mounted = useRef(true);
+  // A reload would lose files still being attached, and a question too long for page state.
+  useHold(coreApi, uploads.length > 0, 'Files are being attached to your question.');
+  useHold(coreApi, draft.text.length > DRAFT_MAX, 'Your question is too long to keep over a reload: send it first.');
 
   const setDraft = (change) => {
     const next = { ...latest.current, ...change };
@@ -232,6 +237,7 @@ function Composer({ coreApi, chatId, limits, speech, level, model, think, setThi
         <button type="button" className={css.secondary} disabled={answering} onClick={() => fileInput.current.click()}>Attach files</button>
         {speech && (
           <Microphone
+            coreApi={coreApi}
             api={api}
             disabled={answering}
             onError={onError}

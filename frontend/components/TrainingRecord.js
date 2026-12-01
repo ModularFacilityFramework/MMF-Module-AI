@@ -5,11 +5,14 @@
 // ("fraction" of the width and height, or "px"); marks added here are fractions.
 // Page state kept per user: the unsaved edit (ai.training.draft, while under
 // core's size limit), the tool and label (ai.training.tool), the open sections
-// (ai.training.recordSections), the image shown (ai.training.image).
+// (ai.training.recordSections), the image shown (ai.training.image), the review
+// note (ai.training.note). An edit too large for page state holds core's
+// automatic reload after an update until it is saved or undone.
 // Tables: ai.training.marks, ai.training.history, ai.training.events.
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import SortedTable from './SortedTable';
 import { formatDateTime } from './dates';
+import useHold from './holdReload';
 import * as S from './styles';
 
 export const STATUS_COLOUR = { unchecked: S.GREY, validated: S.GREEN, edited: S.BLUE, rejected: S.RED };
@@ -21,6 +24,7 @@ const MANY_MARKS = 300; // above this the editable table waits for a click
 const validDraft = v => v === null || (Boolean(v) && typeof v.id === 'string' && Number.isInteger(v.revision) && Array.isArray(v.marks));
 const validTool = v => Boolean(v) && TOOLS.includes(v.tool) && typeof v.label === 'string';
 const validSections = v => Boolean(v) && Object.keys(SECTIONS).every(k => typeof v[k] === 'boolean');
+const validNote = v => Boolean(v) && typeof v.id === 'string' && typeof v.text === 'string' && v.text.length <= 2000;
 const validImage = v => Boolean(v) && typeof v.id === 'string' && Number.isInteger(v.index);
 const text = err => err.response?.data?.error || 'Something went wrong.';
 const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
@@ -119,7 +123,9 @@ function TrainingRecord({ coreApi, id, cases, onClose, onChanged, onGone }) {
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
   const [busy, setBusy] = useState(false);
-  const [note, setNote] = useState('');
+  const [noteState, setNoteState, resetNote] = usePageState('ai.training.note', { id: '', text: '' }, validNote);
+  const note = noteState.id === id ? noteState.text : '';
+  const setNote = t => (t ? setNoteState({ id, text: t.slice(0, 2000) }) : resetNote());
   const [newKey, setNewKey] = useState('');
   const [showAll, setShowAll] = useState(false);
 
@@ -157,6 +163,7 @@ function TrainingRecord({ coreApi, id, cases, onClose, onChanged, onGone }) {
     const next = { ...fields, id, revision: stored ? stored.revision : current.revision };
     if (JSON.stringify(next).length > PAGE_STATE_MAX) { setBigDraft(next); resetSavedDraft(); } else { setBigDraft(null); setSavedDraft(next); }
   };
+  useHold(coreApi, Boolean(bigDraft), 'An unsaved edit of a training record is too large to keep over a reload: save it first.');
   const drop = () => { setBigDraft(null); resetSavedDraft(); setSelectedMark(null); };
 
   if (error && !current) return <div style={S.errorBanner}>{error}</div>;

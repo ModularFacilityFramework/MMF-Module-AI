@@ -8,6 +8,7 @@ import Overview from './Overview';
 import SortedTable from './SortedTable';
 import * as S from './styles';
 import { formatDateTime } from './dates';
+import useHold from './holdReload';
 
 const text = err => err.response?.data?.error || 'That did not work. Try again.';
 const SHOW = [['all', 'All'], ['on', 'On'], ['off', 'Off']];
@@ -172,6 +173,7 @@ function SkillsPanel({ coreApi }) {
   const [deleting, setDeleting] = useState(null);
 
   const draft = bigDraft || savedDraft;
+  useHold(coreApi, Boolean(bigDraft), 'An unsaved skill is too large to keep over a reload: save it first.');
   const setDraft = (next) => {
     const v = typeof next === 'function' ? next(draft) : next;
     if (v && JSON.stringify(v).length > PAGE_STATE_MAX) setBigDraft(v);
