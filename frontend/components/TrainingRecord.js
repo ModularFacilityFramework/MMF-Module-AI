@@ -17,6 +17,7 @@ const PAGE_STATE_MAX = 60000; // core keeps at most 64 KB per value
 const TOOLS = ['select', 'point', 'box'];
 const SECTIONS = { marks: true, subject: true, history: false, events: false, data: false };
 const LABEL_RE = /^[a-z0-9_]{1,32}$/;
+const MANY_MARKS = 300; // above this the editable table waits for a click
 const validDraft = v => v === null || (Boolean(v) && typeof v.id === 'string' && Number.isInteger(v.revision) && Array.isArray(v.marks));
 const validTool = v => Boolean(v) && TOOLS.includes(v.tool) && typeof v.label === 'string';
 const validSections = v => Boolean(v) && Object.keys(SECTIONS).every(k => typeof v[k] === 'boolean');
@@ -120,6 +121,7 @@ function TrainingRecord({ coreApi, id, cases, onClose, onChanged, onGone }) {
   const [busy, setBusy] = useState(false);
   const [note, setNote] = useState('');
   const [newKey, setNewKey] = useState('');
+  const [showAll, setShowAll] = useState(false);
 
   const load = () => api.get(`/ai/training/records/${id}`).then((r) => { setCurrent(r.data.record); setHistory(r.data.history); setError(''); })
     .catch((err) => { if (err.response?.status === 404) onGone(); else setError(text(err)); });
@@ -182,9 +184,20 @@ function TrainingRecord({ coreApi, id, cases, onClose, onChanged, onGone }) {
     setBusy(true); setNotice('');
     try { await fn(); drop(); setNote(''); setError(''); setNotice(done); await load(); onChanged(); } catch (err) { setError(text(err)); } finally { setBusy(false); }
   };
-  const saveEdit = () => after(() => api.patch(`/ai/training/records/${id}`, {
-    revision: stored ? stored.revision : current.revision, note, marks: draft.marks, score: draft.score, class: draft.class, subject: draft.subject
-  }), 'Saved as edited.');
+  // Only what changed is sent. A mark kept as it was goes as its index in the
+  // record, so even a record of megabytes is saved with a small request.
+  const saveEdit = () => {
+    const body = { revision: stored ? stored.revision : current.revision, note };
+    if (!same(draft.marks, base.marks)) {
+      const at = new Map();
+      base.marks.forEach((m, i) => { const k = JSON.stringify(m); if (!at.has(k)) at.set(k, []); at.get(k).push(i); });
+      body.marks = draft.marks.map((m) => { const free = at.get(JSON.stringify(m)); return free && free.length ? free.shift() : m; });
+    }
+    for (const k of ['score', 'class', 'subject']) if (!same(draft[k], base[k])) body[k] = draft[k];
+    // the score's text (e.g. CrystalEye's "Needles") belonged to the old score; MFF does not know the new one's
+    if ('score' in body) body.score_label = null;
+    return after(() => api.patch(`/ai/training/records/${id}`, body), 'Saved as edited.');
+  };
   const validate = st => after(() => api.post(`/ai/training/records/${id}/validation`, { revision: current.revision, status: st, note }),
     { validated: 'Validated.', rejected: 'Rejected.', unchecked: 'Set back to unchecked.' }[st]);
   const showRevision = n => (n === current.revision ? setRevision(null)
@@ -261,7 +274,13 @@ function TrainingRecord({ coreApi, id, cases, onClose, onChanged, onGone }) {
       )}
 
       <div style={{ ...S.heading, cursor: 'pointer' }} onClick={() => toggle('marks')}>{sections.marks ? '▾' : '▸'} Marks on this image ({marksHere.length}{draft.marks.length !== marksHere.length ? ` of ${draft.marks.length}` : ''})</div>
-      {sections.marks && (marksHere.length ? (
+      {sections.marks && marksHere.length > MANY_MARKS && !showAll && (
+        <div style={S.small}>
+          {marksHere.length} marks are drawn on the image; click one there to select it.{' '}
+          <button type="button" style={S.button(S.GREY)} onClick={() => setShowAll(true)}>Show the table of all {marksHere.length} marks (slow)</button>
+        </div>
+      )}
+      {sections.marks && (marksHere.length <= MANY_MARKS || showAll) && (marksHere.length ? (
         <SortedTable
           coreApi={coreApi}
           rows={marksHere.map(({ m, i }) => ({ ...m, n: i + 1, i }))}

@@ -107,10 +107,25 @@ module.exports = function buildTrainingRouter(coreApi) {
   router.patch('/training/records/:id', ...gate, wrap(async (req, res) => {
     const b = req.body || {};
     if (!Number.isInteger(b.revision) || b.revision < 1) throw new HttpError(400, 'bad_revision', 'The revision of the record being edited is missing.');
+    const id = recordId(req.params.id);
     const body = { revision: b.revision };
     for (const k of PATCH_KEYS) if (b[k] !== undefined) body[k] = b[k];
     if (typeof b.note === 'string' && b.note.trim()) body.note = b.note.trim().slice(0, 1000);
-    res.json(await ask(req, 'PATCH', `/records/${recordId(req.params.id)}`, { body }));
+    // Large records (thousands of marks, megabytes) would not fit in a browser
+    // request (core reads at most 1 MB), so the page sends a mark it did not
+    // change as its index in the record at that revision; the full list is
+    // rebuilt here from Nucleo's copy and sent on (core allows 4 MiB to Nucleo).
+    if (Array.isArray(body.marks) && body.marks.some(m => typeof m === 'number')) {
+      const current = await ask(req, 'GET', `/records/${id}`);
+      if (current.revision !== b.revision) throw new HttpError(409, 'revision_conflict', 'Someone changed this record meanwhile. Reload it, then make your change again.');
+      const old = current.marks || [];
+      body.marks = body.marks.map((m) => {
+        if (typeof m !== 'number') return m;
+        if (!Number.isInteger(m) || m < 0 || m >= old.length) throw new HttpError(400, 'bad_marks', 'A mark refers to one that is not in this record.');
+        return old[m];
+      });
+    }
+    res.json(await ask(req, 'PATCH', `/records/${id}`, { body }));
   }));
 
   router.post('/training/records/:id/validation', ...gate, wrap(async (req, res) => {
