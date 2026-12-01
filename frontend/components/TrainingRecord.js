@@ -25,15 +25,15 @@ const text = err => err.response?.data?.error || 'Something went wrong.';
 const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 const r4 = v => Math.round(v * 10000) / 10000;
 
-// A case from Nucleo's /cases, read leniently: key, label, score range, classes, mark labels.
+// A case from Nucleo's GET /cases (format 1): { name, title, score: [min, max] | null,
+// classes: [...], labels: [...] (empty: free labels), subject_required, images_min, links }.
 export function caseInfo(cases, c) {
-  const raw = typeof c === 'string' ? (cases || []).find(x => (x.case || x.key || x.name) === c) || { case: c } : c;
-  const key = raw.case || raw.key || raw.name;
-  const score = raw.score && typeof raw.score === 'object' ? raw.score : Array.isArray(raw.score_range) ? { min: raw.score_range[0], max: raw.score_range[1] } : null;
-  const labels = raw.labels || raw.mark_labels || null;
+  const raw = typeof c === 'string' ? (cases || []).find(x => x.name === c) || { name: c } : c;
+  const s = Array.isArray(raw.score) && raw.score.length === 2 && raw.score.every(Number.isInteger) ? { min: raw.score[0], max: raw.score[1] } : null;
   return {
-    key, label: raw.label || raw.title || raw.description || key, score: score && Number.isInteger(score.min) && Number.isInteger(score.max) ? score : null,
-    classes: Array.isArray(raw.classes) && raw.classes.length ? raw.classes : null, labels: Array.isArray(labels) && labels.length ? labels : null
+    key: raw.name, label: raw.title || raw.name, score: s,
+    classes: Array.isArray(raw.classes) && raw.classes.length ? raw.classes : null,
+    labels: Array.isArray(raw.labels) && raw.labels.length ? raw.labels : null
   };
 }
 const editable = r => ({ marks: r.marks || [], score: r.score ?? null, class: r.class ?? null, subject: r.subject || {} });
@@ -192,7 +192,7 @@ function TrainingRecord({ coreApi, id, cases, onClose, onChanged, onGone }) {
 
   const metaLine = [
     c.label, record.key ? `key ${record.key}` : null,
-    record.source ? `from ${record.source.app || '-'}${record.source.instrument ? ` on ${record.source.instrument}` : ''}${record.source.via ? ` (${record.source.via})` : ''}` : null,
+    record.source ? `from ${record.source.app || record.source.client || '-'}${record.source.instrument ? ` on ${record.source.instrument}` : ''}${record.source.via ? ` (${record.source.via})` : ''}` : null,
     record.marked_by ? `marked by ${record.marked_by}` : null, record.time ? `taken ${formatDateTime(record.time)}` : null,
     `revision ${record.revision}`, record.complete === false ? 'still being uploaded' : null
   ].filter(Boolean).join(' · ');

@@ -17,6 +17,7 @@ const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
 const text = err => err.response?.data?.error || 'Something went wrong.';
 const statusOf = r => (r.validation && r.validation.status) || r.status || 'unchecked';
 const countOf = (r, list, count) => (Number.isInteger(r[count]) ? r[count] : Array.isArray(r[list]) ? r[list].length : null);
+const appOf = r => (r.source && (r.source.app || r.source.client)) || r.app;
 const subjectText = r => (r.subject && typeof r.subject === 'object' ? Object.entries(r.subject).slice(0, 4).map(([k, v]) => `${k}: ${v}`).join(', ') : '');
 
 function TrainingTab({ coreApi }) {
@@ -96,7 +97,7 @@ function TrainingTab({ coreApi }) {
           testId="training-records"
           columns={{
             updated: { value: r => r.updated, type: 'date' }, case: r => caseLabel(r.case), subject: r => subjectText(r) || r.key,
-            app: r => (r.source && r.source.app) || r.app, by: r => r.marked_by,
+            app: r => appOf(r), by: r => r.marked_by,
             images: { value: r => countOf(r, 'images', 'image_count'), type: 'number' }, marks: { value: r => countOf(r, 'marks', 'mark_count'), type: 'number' },
             score: { value: r => r.score, type: 'number' }, class: r => r.class, status: r => statusOf(r)
           }}
@@ -107,7 +108,7 @@ function TrainingTab({ coreApi }) {
           renderRow={r => (
             <tr onClick={() => setSelected(r.id)} style={{ cursor: 'pointer', backgroundColor: r.id === selected ? '#e8f1ff' : undefined }}>
               <td style={S.td}>{formatDateTime(r.updated)}</td><td style={S.td}>{caseLabel(r.case)}{r.complete === false ? ' (in progress)' : ''}</td>
-              <td style={S.td}>{subjectText(r) || r.key || '-'}</td><td style={S.td}>{(r.source && r.source.app) || r.app || '-'}</td>
+              <td style={S.td}>{subjectText(r) || r.key || '-'}</td><td style={S.td}>{appOf(r) || '-'}</td>
               <td style={S.td}>{r.marked_by || '-'}</td><td style={S.td}>{countOf(r, 'images', 'image_count') ?? '-'}</td>
               <td style={S.td}>{countOf(r, 'marks', 'mark_count') ?? '-'}</td><td style={S.td}>{r.score ?? '-'}</td><td style={S.td}>{r.class || '-'}</td>
               <td style={S.td}><span style={S.chip(STATUS_COLOUR[statusOf(r)] || S.GREY)}>{statusOf(r)}</span></td>
