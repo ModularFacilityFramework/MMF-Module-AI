@@ -36,6 +36,10 @@ module.exports = function buildTrainingRouter(coreApi) {
     if (!s) throw new HttpError(503, 'not_connected', 'The training-data store is not connected: this needs a newer MFF core (coreApi.nucleo.training).');
     const r = await s.request({ method, path, query, body, requestedBy: req.user });
     if (r && r.ok) return r.data;
+    // Nucleo took the change but core could not read its answer (core >= 0.1.263):
+    // the change is saved; the page reloads the record.
+    if (r && method !== 'GET' && r.status >= 200 && r.status < 300) return { saved: true, reload: true };
+    if (r && r.status === 413) throw new HttpError(413, 'too_large', 'This record is too large for Nucleo to take in one change. Ask an administrator.');
     const reason = (r && (r.code || r.reason)) || 'error';
     const text = {
       not_configured: 'MFF is not set up to reach Nucleo.',
