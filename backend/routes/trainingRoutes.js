@@ -135,9 +135,21 @@ module.exports = function buildTrainingRouter(coreApi) {
   router.post('/training/records/:id/validation', ...gate, wrap(async (req, res) => {
     const b = req.body || {};
     if (!Number.isInteger(b.revision) || b.revision < 1) throw new HttpError(400, 'bad_revision', 'The revision of the record being checked is missing.');
-    if (!VALIDATION.includes(b.status)) throw new HttpError(400, 'bad_status', `The status must be one of: ${VALIDATION.join(', ')}.`);
-    const body = { revision: b.revision, status: b.status };
+    // Nucleo >= 0.20.0 takes a status, verdicts per image, or both.
+    const viewsOnly = b.status === undefined && Array.isArray(b.images) && b.images.length > 0;
+    if (!viewsOnly && !VALIDATION.includes(b.status)) throw new HttpError(400, 'bad_status', `The status must be one of: ${VALIDATION.join(', ')}.`);
+    const body = { revision: b.revision, ...(viewsOnly ? {} : { status: b.status }) };
     if (typeof b.note === 'string' && b.note.trim()) body.note = b.note.trim().slice(0, 1000);
+    // A verdict per image (per view of a multi-view episode): [{ index, status }].
+    if (b.images !== undefined) {
+      const ok = Array.isArray(b.images) && b.images.length <= 5000 && b.images.every(v => v && Number.isInteger(v.index) && v.index >= 0 && v.index < 5000
+        && VALIDATION.includes(v.status) && (v.note === undefined || typeof v.note === 'string') && Object.keys(v).every(k => ['index', 'status', 'note'].includes(k)))
+        && new Set(b.images.map(v => v.index)).size === b.images.length;
+      if (!ok) throw new HttpError(400, 'bad_images', `Each view verdict needs an image index and a status (${VALIDATION.join(', ')}), once per image.`);
+      if (b.images.length) {
+        body.images = b.images.map(v => ({ index: v.index, status: v.status, ...(v.note && v.note.trim() ? { note: v.note.trim().slice(0, 500) } : {}) }));
+      }
+    }
     res.json(await ask(req, 'POST', `/records/${recordId(req.params.id)}/validation`, { body }));
   }));
 

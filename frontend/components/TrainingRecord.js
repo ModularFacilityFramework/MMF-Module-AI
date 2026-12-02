@@ -6,29 +6,33 @@
 // Page state kept per user: the unsaved edit (ai.training.draft, while under
 // core's size limit), the tool and label (ai.training.tool), the open sections
 // (ai.training.recordSections), the image shown (ai.training.image), the review
-// note (ai.training.note). An edit too large for page state holds core's
+// note (ai.training.note), the verdicts per view not sent yet (ai.training.verdicts),
+// the zoom (ai.training.zoom). A multi-view episode (a rotation) is reviewed view
+// by view with keyboard shortcuts (TrainingViews.js). An edit too large for page state holds core's
 // automatic reload after an update until it is saved or undone.
 // Tables: ai.training.marks, ai.training.history, ai.training.events.
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import SortedTable from './SortedTable';
 import { formatDateTime } from './dates';
 import useHold from './holdReload';
+import Overlay, { TOOLS, TOOL_LABEL, TOOL_HELP } from './TrainingOverlay';
+import { isRotation, contourOf, viewRows, verdictColour, RotationResult, ScoreStrip, ViewTable, SHORTCUTS } from './TrainingViews';
 import * as S from './styles';
 
 export const STATUS_COLOUR = { unchecked: S.GREY, validated: S.GREEN, edited: S.BLUE, rejected: S.RED };
 const PAGE_STATE_MAX = 60000; // core keeps at most 64 KB per value
-const TOOLS = ['select', 'point', 'box'];
-const SECTIONS = { marks: true, subject: true, history: false, events: false, data: false };
+const SECTIONS = { views: true, keys: false, marks: true, subject: true, history: false, events: false, data: false };
 const LABEL_RE = /^[a-z0-9_]{1,32}$/;
 const MANY_MARKS = 300; // above this the editable table waits for a click
 const validDraft = v => v === null || (Boolean(v) && typeof v.id === 'string' && Number.isInteger(v.revision) && Array.isArray(v.marks));
 const validTool = v => Boolean(v) && TOOLS.includes(v.tool) && typeof v.label === 'string';
-const validSections = v => Boolean(v) && Object.keys(SECTIONS).every(k => typeof v[k] === 'boolean');
+const validSections = v => Boolean(v) && typeof v === 'object' && Object.values(v).every(x => typeof x === 'boolean');
+const validVerdicts = v => Boolean(v) && typeof v.id === 'string' && Boolean(v.v) && typeof v.v === 'object'
+  && Object.entries(v.v).every(([k, st]) => /^\d{1,4}$/.test(k) && ['validated', 'rejected', 'unchecked'].includes(st));
 const validNote = v => Boolean(v) && typeof v.id === 'string' && typeof v.text === 'string' && v.text.length <= 2000;
 const validImage = v => Boolean(v) && typeof v.id === 'string' && Number.isInteger(v.index);
 const text = err => err.response?.data?.error || 'Something went wrong.';
 const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
-const r4 = v => Math.round(v * 10000) / 10000;
 
 // A case from Nucleo's GET /cases (format 1): { name, title, score: [min, max] | null,
 // classes: [...], labels: [...] (empty: free labels), subject_required, images_min, links }.
@@ -43,75 +47,16 @@ export function caseInfo(cases, c) {
 }
 const editable = r => ({ marks: r.marks || [], score: r.score ?? null, class: r.class ?? null, subject: r.subject || {} });
 
-// Marks of one image drawn over it. A mark's units decide how it scales.
-function Overlay({ image, marks, selected, tool, onAdd, onSelect, readOnly }) {
-  const svg = useRef(null);
-  const [drag, setDrag] = useState(null);
-  const W = image.width || 1000; const H = image.height || 1000;
-  const unit = Math.max(W, H);
-  const px = (m, k, v) => (m.units === 'px' ? v : v * (k === 'x' ? W : H));
-  const at = (e) => {
-    const p = svg.current.createSVGPoint(); p.x = e.clientX; p.y = e.clientY;
-    const q = p.matrixTransform(svg.current.getScreenCTM().inverse());
-    return { x: Math.min(W, Math.max(0, q.x)), y: Math.min(H, Math.max(0, q.y)) };
-  };
-  const down = (e) => {
-    if (readOnly) return;
-    if (tool === 'select') { onSelect(null); return; }
-    const p = at(e);
-    if (tool === 'point') { onAdd({ kind: 'point', x: r4(p.x / W), y: r4(p.y / H) }); return; }
-    try { svg.current.setPointerCapture(e.pointerId); } catch (err) { /* no capture: the drag still works inside the image */ }
-    setDrag({ x0: p.x, y0: p.y, x1: p.x, y1: p.y });
-  };
-  const move = (e) => { if (drag) { const p = at(e); setDrag(d => ({ ...d, x1: p.x, y1: p.y })); } };
-  const up = () => {
-    if (!drag) return;
-    const x = Math.min(drag.x0, drag.x1); const y = Math.min(drag.y0, drag.y1);
-    const w = Math.abs(drag.x1 - drag.x0); const h = Math.abs(drag.y1 - drag.y0);
-    setDrag(null);
-    if (w >= 2 && h >= 2) onAdd({ kind: 'box', x: r4(x / W), y: r4(y / H), w: r4(w / W), h: r4(h / H) });
-  };
-  const colour = i => (i === selected ? '#ff9800' : '#00e5ff');
-  const stroke = { fill: 'none', strokeWidth: 2, vectorEffect: 'non-scaling-stroke' };
-  return (
-    <svg ref={svg} viewBox={`0 0 ${W} ${H}`} preserveAspectRatio="none" data-testid="training-overlay"
-      style={{ position: 'absolute', inset: 0, width: '100%', height: '100%', cursor: readOnly || tool === 'select' ? 'default' : 'crosshair', touchAction: 'none' }}
-      onPointerDown={down} onPointerMove={move} onPointerUp={up}>
-      {marks.map(({ m, i }) => {
-        const x = px(m, 'x', m.x || 0); const y = px(m, 'y', m.y || 0);
-        const name = `${i + 1}${m.label ? ` ${m.label}` : ''}${Number.isInteger(m.number) ? ` #${m.number}` : ''}`;
-        let shape;
-        if (m.kind === 'box') shape = <rect x={x} y={y} width={px(m, 'x', m.w || 0)} height={px(m, 'y', m.h || 0)} stroke={colour(i)} {...stroke} />;
-        else if (m.kind === 'polygon') shape = <polygon points={(m.points || []).map(p => `${px(m, 'x', p[0])},${px(m, 'y', p[1])}`).join(' ')} stroke={colour(i)} {...stroke} />;
-        else {
-          shape = (
-            <>
-              <circle cx={x} cy={y} r={unit / 120} stroke={colour(i)} {...stroke} />
-              <line x1={x - unit / 60} y1={y} x2={x + unit / 60} y2={y} stroke={colour(i)} strokeWidth="1" vectorEffect="non-scaling-stroke" />
-              <line x1={x} y1={y - unit / 60} x2={x} y2={y + unit / 60} stroke={colour(i)} strokeWidth="1" vectorEffect="non-scaling-stroke" />
-            </>
-          );
-        }
-        const lx = m.kind === 'polygon' && m.points && m.points[0] ? px(m, 'x', m.points[0][0]) : x + (m.kind === 'point' ? unit / 90 : 0);
-        const ly = m.kind === 'polygon' && m.points && m.points[0] ? px(m, 'y', m.points[0][1]) : y;
-        return (
-          <g key={i} onPointerDown={(e) => { if (!readOnly && tool === 'select') { e.stopPropagation(); onSelect(i); } }} style={{ cursor: !readOnly && tool === 'select' ? 'pointer' : undefined }}>
-            {shape}
-            <text x={lx} y={ly - unit / 150} fontSize={unit / 45} fill={colour(i)} stroke="black" strokeWidth={unit / 900} paintOrder="stroke">{name}</text>
-          </g>
-        );
-      })}
-      {drag && <rect x={Math.min(drag.x0, drag.x1)} y={Math.min(drag.y0, drag.y1)} width={Math.abs(drag.x1 - drag.x0)} height={Math.abs(drag.y1 - drag.y0)}
-        fill="rgba(255,152,0,0.15)" stroke="#ff9800" strokeDasharray="6 4" strokeWidth="2" vectorEffect="non-scaling-stroke" />}
-    </svg>
-  );
-}
-
 function TrainingRecord({ coreApi, id, cases, onClose, onChanged, onGone }) {
   const { api, usePageState } = coreApi;
   const [savedDraft, setSavedDraft, resetSavedDraft] = usePageState('ai.training.draft', null, validDraft);
   const [toolState, setToolState] = usePageState('ai.training.tool', { tool: 'select', label: '' }, validTool);
-  const [sections, setSections] = usePageState('ai.training.recordSections', SECTIONS, validSections);
+  const [sectionsSaved, setSections] = usePageState('ai.training.recordSections', SECTIONS, validSections);
+  const sections = { ...SECTIONS, ...sectionsSaved };
+  const [verdictState, setVerdictState, resetVerdicts] = usePageState('ai.training.verdicts', { id: '', v: {} }, validVerdicts);
+  const [zoom, setZoom] = usePageState('ai.training.zoom', 1, [1, 2, 4]);
+  const cache = useRef(new Map()); // image sha256 -> Promise of an object URL
+  const keys = useRef(null);
   const [imageState, setImageState] = usePageState('ai.training.image', { id: '', index: 0 }, validImage);
   const [current, setCurrent] = useState(null);
   const [history, setHistory] = useState([]);
@@ -137,14 +82,29 @@ function TrainingRecord({ coreApi, id, cases, onClose, onChanged, onGone }) {
   const images = (record && record.images) || [];
   const index = imageState.id === id && imageState.index < images.length ? imageState.index : 0;
   const image = images[index];
+  // Images come through a cache, and the next views are fetched ahead, so stepping through a rotation is quick.
+  const fetchImage = (sha) => {
+    const c = cache.current;
+    if (!c.has(sha)) {
+      const p = api.get(`/ai/training/images/${sha}`, { params: { max: 1024 }, responseType: 'blob' }).then(r => URL.createObjectURL(r.data));
+      c.set(sha, p);
+      p.catch(() => c.delete(sha));
+    }
+    return c.get(sha);
+  };
+  useEffect(() => () => { for (const p of cache.current.values()) p.then(u => URL.revokeObjectURL(u)).catch(() => {}); cache.current.clear(); }, []);
   useEffect(() => {
-    if (!image || !image.sha256) { setImageUrl(null); return undefined; }
-    let url = null; let alive = true;
-    api.get(`/ai/training/images/${image.sha256}`, { params: { max: 1024 }, responseType: 'blob' })
-      .then((r) => { if (alive) { url = URL.createObjectURL(r.data); setImageUrl(url); } })
-      .catch(() => alive && setError('The image could not be loaded from Nucleo.'));
-    return () => { alive = false; if (url) URL.revokeObjectURL(url); };
+    if (!image || !image.sha256) return undefined;
+    let alive = true;
+    fetchImage(image.sha256).then(url => alive && setImageUrl({ sha: image.sha256, url })).catch(() => alive && setError('The image could not be loaded from Nucleo.'));
+    for (const k of [index + 1, index + 2, index - 1]) if (images[k] && images[k].sha256) fetchImage(images[k].sha256).catch(() => {});
+    return () => { alive = false; };
   }, [api, image && image.sha256]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => {
+    const f = e => keys.current && keys.current(e);
+    window.addEventListener('keydown', f);
+    return () => window.removeEventListener('keydown', f);
+  }, []);
   useEffect(() => {
     if (!sections.events || !current || events) return;
     api.get(`/ai/training/records/${id}/events`).then(r => setEvents(r.data.events || [])).catch(e => setError(text(e)));
@@ -173,11 +133,45 @@ function TrainingRecord({ coreApi, id, cases, onClose, onChanged, onGone }) {
   const marksHere = draft.marks.map((m, i) => ({ m, i })).filter(({ m }) => (m.image || 0) === index);
   const labelOk = l => (c.labels ? c.labels.includes(l) : l === '' || LABEL_RE.test(l));
   const newLabel = toolState.label && labelOk(toolState.label) ? toolState.label : (c.labels ? c.labels[0] : '');
+  const rotation = isRotation(record);
+  const pending = !revision && verdictState.id === id ? verdictState.v : {};
+  const rows = rotation ? viewRows(record, draft.marks, pending) : null;
+  const row = rows ? rows[index] : null;
+  const go = (i) => { if (i >= 0 && i < images.length && i !== index) { setImageState({ id, index: i }); setSelectedMark(null); } };
+  const setVerdict = (i, st) => {
+    const v = { ...pending };
+    const saved = rows[i].saved;
+    if (st && st !== saved) v[i] = st; else if (!st && saved) v[i] = 'unchecked'; else delete v[i];
+    if (Object.keys(v).length) setVerdictState({ id, v }); else resetVerdicts();
+  };
+  const judge = (st) => { setVerdict(index, st); if (st) go(index + 1); };
+  const nextWhere = (test) => {
+    for (let k = 1; k <= rows.length; k++) { const r = rows[(index + k) % rows.length]; if (test(r)) return r.i; }
+    return -1;
+  };
   const addMark = (m) => {
-    setDraft(d => ({ ...d, marks: [...d.marks, { image: index, ...m, units: 'fraction', ...(newLabel ? { label: newLabel } : {}) }] }));
+    const mark = { image: index, ...m, units: 'fraction', ...(newLabel ? { label: newLabel } : {}) };
+    if (rotation && m.kind === 'polygon') {
+      // On a rotation a drawn outline replaces the view's outline, and the view counts as approved.
+      const old = contourOf(draft.marks, index);
+      mark.data = { source: 'human' };
+      if (old) {
+        if (old.m.label) mark.label = old.m.label;
+        setDraft(d => ({ ...d, marks: d.marks.map((x, j) => (j === old.k ? mark : x)) }));
+        setSelectedMark(old.k);
+      } else {
+        setDraft(d => ({ ...d, marks: [...d.marks, mark] }));
+        setSelectedMark(draft.marks.length);
+      }
+      setVerdict(index, 'validated');
+      setToolState(s => ({ ...s, tool: 'select' }));
+      return;
+    }
+    setDraft(d => ({ ...d, marks: [...d.marks, mark] }));
     setSelectedMark(draft.marks.length);
   };
   const setMark = (i, k, v) => setDraft(d => ({ ...d, marks: d.marks.map((m, j) => (j !== i ? m : v === undefined ? Object.fromEntries(Object.entries(m).filter(([key]) => key !== k)) : { ...m, [k]: v })) }));
+  const replaceMark = (i, m) => setDraft(d => ({ ...d, marks: d.marks.map((x, j) => (j === i ? m : x)) }));
   const removeMark = i => { setDraft(d => ({ ...d, marks: d.marks.filter((m, j) => j !== i) })); setSelectedMark(null); };
   const setSubject = (k, v) => setDraft(d => {
     const subject = { ...d.subject };
@@ -187,9 +181,13 @@ function TrainingRecord({ coreApi, id, cases, onClose, onChanged, onGone }) {
   const toggle = k => setSections(s => ({ ...s, [k]: !s[k] }));
   const num = v => (v === '' ? 0 : Number(v));
 
-  const after = async (fn, done) => {
+  const after = async (fn, done, clearVerdicts) => {
     setBusy(true); setNotice('');
-    try { await fn(); drop(); setNote(''); setError(''); setNotice(done); await load(); onChanged(); } catch (err) { setError(text(err)); } finally { setBusy(false); }
+    try {
+      await fn(); drop(); setNote(''); setError(''); setNotice(done);
+      if (clearVerdicts) resetVerdicts();
+      await load(); onChanged();
+    } catch (err) { setError(text(err)); } finally { setBusy(false); }
   };
   // Only what changed is sent. A mark kept as it was goes as its index in the
   // record, so even a record of megabytes is saved with a small request.
@@ -205,8 +203,56 @@ function TrainingRecord({ coreApi, id, cases, onClose, onChanged, onGone }) {
     if ('score' in body) body.score_label = null;
     return after(() => api.patch(`/ai/training/records/${id}`, body), 'Saved as edited.');
   };
-  const validate = st => after(() => api.post(`/ai/training/records/${id}/validation`, { revision: current.revision, status: st, note }),
-    { validated: 'Validated.', rejected: 'Rejected.', unchecked: 'Set back to unchecked.' }[st]);
+  const validate = (st, views) => after(() => api.post(`/ai/training/records/${id}/validation`, { revision: current.revision, ...(st ? { status: st } : {}), note, ...(views ? { images: views } : {}) }),
+    { validated: 'Validated.', rejected: 'Rejected.', unchecked: 'Set back to unchecked.' }[st] || 'View verdicts saved.', Boolean(views) || st === 'unchecked');
+  // A whole episode: approving it approves every view not rejected; rejecting it keeps the verdicts given.
+  const counts = rows ? { ok: rows.filter(r => r.verdict === 'validated').length, bad: rows.filter(r => r.verdict === 'rejected').length } : null;
+  const approveEpisode = () => {
+    if (dirty) { setError('Save or undo the changed outlines first.'); return; }
+    validate('validated', rows.map(r => ({ index: r.i, status: r.verdict === 'rejected' ? 'rejected' : 'validated' })));
+  };
+  const rejectEpisode = () => {
+    if (dirty) { setError('Save or undo the changed outlines first.'); return; }
+    validate('rejected', pendingList());
+  };
+  // The verdicts not sent yet (including "unchecked", which clears a saved one).
+  const pendingList = () => (rows || []).filter(r => r.pending).map(r => ({ index: r.i, status: pending[r.i] }));
+  const saveVerdicts = () => validate(null, pendingList());
+  // Back to unchecked clears the views' verdicts too.
+  const uncheck = () => validate('unchecked', rows ? rows.filter(r => r.saved).map(r => ({ index: r.i, status: 'unchecked' })) : undefined);
+  // Where to zoom: the middle of the view's outline (on a rotation) or of the selected contour.
+  const savedContour = rotation ? contourOf(revision ? revision.marks || [] : current.marks || [], index) : null;
+  const focusMark = rotation ? (savedContour || row.contour || {}).m : (selectedMark !== null && draft.marks[selectedMark] && draft.marks[selectedMark].kind === 'polygon' ? draft.marks[selectedMark] : null);
+  let focus = { x: 0.5, y: 0.5 };
+  if (focusMark && focusMark.points && focusMark.points.length && image) {
+    const f = focusMark.units === 'px' ? focusMark.points.map(q => [q[0] / (image.width || 1), q[1] / (image.height || 1)]) : focusMark.points;
+    const xs = f.map(q => q[0]); const ys = f.map(q => q[1]);
+    focus = { x: (Math.min(...xs) + Math.max(...xs)) / 2, y: (Math.min(...ys) + Math.max(...ys)) / 2 };
+  }
+  const shown = imageUrl && image && imageUrl.sha === image.sha256 ? imageUrl.url : null;
+
+  // Keyboard shortcuts (not while typing in a field).
+  keys.current = (e) => {
+    const t = e.target;
+    if (revision || (t && (['INPUT', 'TEXTAREA', 'SELECT'].includes(t.tagName) || t.isContentEditable))) return;
+    const k = e.key.length === 1 ? e.key.toLowerCase() : e.key;
+    if ((e.ctrlKey || e.metaKey) && k === 's') { e.preventDefault(); if (dirty && !stale && !busy) saveEdit(); return; }
+    if (e.ctrlKey || e.metaKey || e.altKey) return;
+    const act = (fn) => { e.preventDefault(); fn(); };
+    if (k === 'Escape') act(() => setToolState(s => ({ ...s, tool: 'select' })));
+    else if (k === 'z') act(() => setZoom(z => (z === 1 ? 2 : z === 2 ? 4 : 1)));
+    else if (k === 'ArrowLeft' && images.length > 1) act(() => go(index - 1));
+    else if (k === 'ArrowRight' && images.length > 1) act(() => go(index + 1));
+    else if (!rotation) return;
+    else if (k === 'a' && e.shiftKey) act(() => !busy && approveEpisode());
+    else if (k === 'r' && e.shiftKey) act(() => !busy && rejectEpisode());
+    else if (k === 'a') act(() => judge('validated'));
+    else if (k === 'r') act(() => judge('rejected'));
+    else if (k === 'u') act(() => judge(null));
+    else if (k === 'f') act(() => { const i = nextWhere(r => r.flagged); if (i >= 0) go(i); });
+    else if (k === 'n') act(() => { const i = nextWhere(r => !r.verdict); if (i >= 0) go(i); });
+    else if (k === 'e') act(() => setToolState(s => ({ ...s, tool: 'trace' })));
+  };
   const showRevision = n => (n === current.revision ? setRevision(null)
     : api.get(`/ai/training/records/${id}/revisions/${n}`).then(r => { setRevision(r.data); setSelectedMark(null); }).catch(e => setError(text(e))));
 
@@ -237,11 +283,31 @@ function TrainingRecord({ coreApi, id, cases, onClose, onChanged, onGone }) {
       {error && <div style={{ ...S.errorBanner, padding: '8px' }}>{error}</div>}
       {notice && !error && <div style={S.successBanner}>{notice}</div>}
 
+      {rotation && <RotationResult record={record} rows={rows} />}
+      {rotation && <ScoreStrip rows={rows} index={index} onGo={go} />}
       {images.length > 1 && (
-        <div style={{ display: 'flex', gap: '6px', alignItems: 'center', margin: '8px 0' }}>
-          <button type="button" style={S.button(S.GREY, index === 0)} disabled={index === 0} onClick={() => setImageState({ id, index: index - 1 })}>Previous</button>
-          <span style={S.small}>Image {index + 1} of {images.length}{image.role ? ` (${image.role})` : ''}{image.name ? `: ${image.name}` : ''}</span>
-          <button type="button" style={S.button(S.GREY, index >= images.length - 1)} disabled={index >= images.length - 1} onClick={() => setImageState({ id, index: index + 1 })}>Next</button>
+        <div style={{ display: 'flex', gap: '6px', alignItems: 'center', margin: '8px 0', flexWrap: 'wrap' }}>
+          <button type="button" style={S.button(S.GREY, index === 0)} disabled={index === 0} onClick={() => go(index - 1)} title="←">Previous</button>
+          {rotation ? (
+            <span style={{ fontSize: '13px' }} data-testid="view-line">
+              <b>View {index + 1} of {images.length}</b> · {row.angle}° · agreement {row.score === null ? '-' : row.score.toFixed(2)}
+              {row.flagged && <span style={{ color: '#d32f2f', fontWeight: 600 }}> · flagged</span>}
+              {row.verdict && ' '}
+              {row.verdict && <span style={S.chip(row.verdict === 'validated' ? S.GREEN : S.RED)}>{row.verdict === 'validated' ? 'approved' : 'rejected'}{row.pending ? ' (not sent yet)' : ''}</span>}
+              {!row.contour && <span style={S.small}> · no outline</span>}
+            </span>
+          ) : <span style={S.small}>Image {index + 1} of {images.length}{image.role ? ` (${image.role})` : ''}{image.name ? `: ${image.name}` : ''}</span>}
+          <button type="button" style={S.button(S.GREY, index >= images.length - 1)} disabled={index >= images.length - 1} onClick={() => go(index + 1)} title="→">Next</button>
+          {rotation && !revision && (
+            <>
+              <span style={{ width: '10px' }} />
+              <button type="button" style={S.button(S.GREEN)} onClick={() => judge('validated')} title="A">Approve view</button>
+              <button type="button" style={S.button(S.RED)} onClick={() => judge('rejected')} title="R">Reject view</button>
+              {row.pending && <button type="button" style={S.button(S.GREY)} onClick={() => judge(null)} title="U">Clear</button>}
+              <button type="button" style={S.button(S.GREY)} onClick={() => { const i = nextWhere(r => r.flagged); if (i >= 0) go(i); }} title="F">Next flagged</button>
+              <button type="button" style={S.button(S.GREY)} onClick={() => { const i = nextWhere(r => !r.verdict); if (i >= 0) go(i); }} title="N">Next without verdict</button>
+            </>
+          )}
         </div>
       )}
       {!revision && image && (
@@ -249,37 +315,72 @@ function TrainingRecord({ coreApi, id, cases, onClose, onChanged, onGone }) {
           <span style={S.small}>Tool:</span>
           {TOOLS.map(t => (
             <button key={t} type="button" aria-pressed={toolState.tool === t} style={S.button(toolState.tool === t ? S.BLUE : S.GREY)}
-              onClick={() => setToolState(s => ({ ...s, tool: t }))}>{{ select: 'Select', point: 'Add point', box: 'Add box' }[t]}</button>
+              onClick={() => setToolState(s => ({ ...s, tool: t }))}>{TOOL_LABEL[t]}</button>
           ))}
           <label htmlFor="ai-tr-label" style={S.small}>Label of new marks</label>
           {c.labels
             ? <select id="ai-tr-label" style={S.field} value={newLabel} onChange={e => setToolState(s => ({ ...s, label: e.target.value }))}>{c.labels.map(l => <option key={l} value={l}>{l}</option>)}</select>
             : <input id="ai-tr-label" style={{ ...S.field, width: '140px' }} value={toolState.label} placeholder="none" onChange={e => setToolState(s => ({ ...s, label: e.target.value.toLowerCase() }))} />}
-          <span style={S.small}>{toolState.tool === 'point' ? 'Click on the image.' : toolState.tool === 'box' ? 'Drag on the image.' : 'Click a mark to select it.'}</span>
+          <button type="button" style={S.button(zoom > 1 ? S.BLUE : S.GREY)} onClick={() => setZoom(z => (z === 1 ? 2 : z === 2 ? 4 : 1))} title="Z">Zoom {zoom}x</button>
         </div>
       )}
+      {!revision && image && (
+        <div style={{ ...S.small, minHeight: '2.6em', marginTop: '-4px' }}>{TOOL_HELP[toolState.tool]}{rotation && (toolState.tool === 'polygon' || toolState.tool === 'trace') ? ' The new outline replaces this view\'s outline.' : ''}</div>
+      )}
       {image ? (
-        <div style={{ position: 'relative', display: 'inline-block', maxWidth: '100%', lineHeight: 0, background: '#222' }}>
-          {imageUrl
-            ? <img src={imageUrl} alt={image.name || c.label} draggable={false} style={{ maxWidth: '100%', maxHeight: '70vh', display: 'block', userSelect: 'none' }} />
-            : <div style={{ width: '400px', height: '300px' }} />}
-          {imageUrl && <Overlay image={image} marks={marksHere} selected={selectedMark} tool={toolState.tool} onAdd={addMark} onSelect={setSelectedMark} readOnly={Boolean(revision)} />}
+        <div style={{ position: 'relative', display: 'inline-block', maxWidth: '100%', lineHeight: 0, background: '#222', overflow: 'hidden' }}>
+          <div style={{ position: 'relative', transformOrigin: `${focus.x * 100}% ${focus.y * 100}%`,
+            transform: zoom > 1 ? `translate(${(0.5 - focus.x) * 100}%, ${(0.5 - focus.y) * 100}%) scale(${zoom})` : undefined }}>
+            {shown
+              ? <img src={shown} alt={image.name || c.label} draggable={false} style={{ maxWidth: '100%', maxHeight: '70vh', display: 'block', userSelect: 'none' }} />
+              : <div style={{ width: '400px', height: '300px' }} />}
+            {shown && <Overlay image={image} marks={marksHere} selected={selectedMark} tool={toolState.tool} onAdd={addMark} onSelect={setSelectedMark} onChange={replaceMark} readOnly={Boolean(revision)}
+              zoom={zoom} colourOf={rotation ? (m, i) => (row.contour && row.contour.k === i ? verdictColour(row) : null) : undefined} />}
+          </div>
         </div>
       ) : <div style={S.empty}>This record has no image{record.complete === false ? ' yet' : ''}.</div>}
 
       {!revision && (
         <div style={{ margin: '12px 0' }}>
           <input style={{ ...S.field, width: 'min(100%, 460px)', marginBottom: '6px' }} aria-label="Note for the review" placeholder="Note (optional): why it was corrected or rejected" value={note} onChange={e => setNote(e.target.value)} />
+          {rotation && (
+            <div style={{ ...S.small, marginBottom: '6px' }} data-testid="episode-counts">
+              {counts.ok} view{counts.ok === 1 ? '' : 's'} approved, {counts.bad} rejected, {rows.length - counts.ok - counts.bad} without a verdict
+              {rows.length - counts.ok - counts.bad > 0 ? ' (approved too when you approve the episode)' : ''}.
+              {Object.keys(pending).length > 0 ? ` ${Object.keys(pending).length} verdict${Object.keys(pending).length === 1 ? '' : 's'} not sent yet: they are sent with the episode's approval or rejection, or with Save view verdicts.` : ''}
+            </div>
+          )}
           <div style={{ display: 'flex', flexWrap: 'wrap', gap: '4px' }}>
-            <button type="button" style={S.button(S.GREEN, busy || dirty)} disabled={busy || dirty} title={dirty ? 'There are unsaved changes' : ''} onClick={() => validate('validated')}>Validate as it is</button>
-            <button type="button" style={S.button(S.BLUE, busy || !dirty || stale)} disabled={busy || !dirty || stale} onClick={saveEdit}>Save as edited</button>
+            {rotation ? (
+              <>
+                <button type="button" style={S.button(S.GREEN, busy || dirty)} disabled={busy || dirty} title={dirty ? 'There are unsaved changes' : 'Shift+A'} onClick={approveEpisode}>Approve episode</button>
+                <button type="button" style={S.button(S.RED, busy || dirty)} disabled={busy || dirty} title={dirty ? 'There are unsaved changes' : 'Shift+R'} onClick={rejectEpisode}>Reject episode</button>
+                <button type="button" style={S.button(S.BLUE, busy || !Object.keys(pending).length)} disabled={busy || !Object.keys(pending).length}
+                  title="Send the view verdicts given so far, without approving or rejecting the episode" onClick={saveVerdicts}>Save view verdicts</button>
+              </>
+            ) : (
+              <button type="button" style={S.button(S.GREEN, busy || dirty)} disabled={busy || dirty} title={dirty ? 'There are unsaved changes' : ''} onClick={() => validate('validated')}>Validate as it is</button>
+            )}
+            <button type="button" style={S.button(S.BLUE, busy || !dirty || stale)} disabled={busy || !dirty || stale} onClick={saveEdit} title="Ctrl+S">Save as edited</button>
             <button type="button" style={S.button(S.GREY, !dirty)} disabled={!dirty} onClick={drop}>Undo changes</button>
-            <button type="button" style={S.button(S.RED, busy || dirty)} disabled={busy || dirty} onClick={() => validate('rejected')}>Reject</button>
-            {status !== 'unchecked' && <button type="button" style={S.button(S.GREY, busy || dirty)} disabled={busy || dirty} onClick={() => validate('unchecked')}>Back to unchecked</button>}
+            {!rotation && <button type="button" style={S.button(S.RED, busy || dirty)} disabled={busy || dirty} onClick={() => validate('rejected')}>Reject</button>}
+            {status !== 'unchecked' && <button type="button" style={S.button(S.GREY, busy || dirty)} disabled={busy || dirty} onClick={uncheck}>Back to unchecked</button>}
           </div>
         </div>
       )}
 
+      {rotation && (
+        <>
+          <div style={{ ...S.heading, cursor: 'pointer' }} onClick={() => toggle('views')}>{sections.views ? '▾' : '▸'} Views ({rows.length})</div>
+          {sections.views && <ViewTable coreApi={coreApi} rows={rows} index={index} onGo={go} />}
+          <div style={{ ...S.heading, cursor: 'pointer' }} onClick={() => toggle('keys')}>{sections.keys ? '▾' : '▸'} Keyboard shortcuts</div>
+          {sections.keys && (
+            <div style={{ display: 'grid', gridTemplateColumns: '90px 1fr', gap: '2px 10px', fontSize: '13px' }} data-testid="shortcuts">
+              {SHORTCUTS.map(([k, what]) => <React.Fragment key={k}><kbd style={{ fontFamily: 'monospace' }}>{k}</kbd><span>{what}</span></React.Fragment>)}
+            </div>
+          )}
+        </>
+      )}
       <div style={{ ...S.heading, cursor: 'pointer' }} onClick={() => toggle('marks')}>{sections.marks ? '▾' : '▸'} Marks on this image ({marksHere.length}{draft.marks.length !== marksHere.length ? ` of ${draft.marks.length}` : ''})</div>
       {sections.marks && marksHere.length > MANY_MARKS && !showAll && (
         <div style={S.small}>
