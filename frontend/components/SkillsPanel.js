@@ -217,6 +217,17 @@ function SkillsPanel({ coreApi }) {
         <div style={S.warningBanner}>{onCount} skills are on; the AI is shown only the first {data.max.listed} (by name).</div>
       )}
       {error && <div style={S.errorBanner}>{error}</div>}
+      {data.canEdit && Array.isArray(data.ready) && data.ready.some(r => !r.added) && (
+        <div style={{ ...S.successBanner, marginBottom: '10px' }} data-testid="ready-skills">
+          <b>Ready-made skills</b> that come with the module:
+          {data.ready.filter(r => !r.added).map(r => (
+            <div key={r.name} style={{ marginTop: '4px' }}>
+              <button type="button" style={S.button(S.GREEN)} onClick={() => act(() => api.post(`/ai/setup/skills/ready/${r.name}`))}>Add</button>{' '}
+              <b>{r.name}</b>: <span style={S.small}>{r.description}</span>
+            </div>
+          ))}
+        </div>
+      )}
       {draft && <EditorLoader api={api} data={data} draft={draft} setDraft={setDraft} resetDraft={resetDraft} tooBig={Boolean(bigDraft)} readOnly={!data.canEdit} reload={load} usePageState={usePageState} />}
       <div style={{ marginBottom: '12px' }}>
         <input type="search" style={S.field} placeholder="Search skills" aria-label="Search skills" value={filter.search} onChange={e => setFilter(f => ({ ...f, search: e.target.value }))} />{' '}

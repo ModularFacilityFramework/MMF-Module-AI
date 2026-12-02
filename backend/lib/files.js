@@ -17,18 +17,20 @@ const EXTRACT_TIMEOUT_MS = 60000;
 const MAX_EXTRACTORS = 2;
 
 const MIME = {
-  '.png': 'image/png', '.jpg': 'image/jpeg', '.webp': 'image/webp', '.pdf': 'application/pdf',
+  '.png': 'image/png', '.jpg': 'image/jpeg', '.webp': 'image/webp', '.gif': 'image/gif', '.pdf': 'application/pdf',
   '.docx': 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
   '.xlsx': 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
   '.pptx': 'application/vnd.openxmlformats-officedocument.presentationml.presentation'
 };
 
-const REFUSED = 'This type of file cannot be read. Supported: PDF, Word (.docx), Excel (.xlsx), PowerPoint (.pptx), PNG, JPEG and WebP images, MTZ reflection files, and text files (code, CSV, JSON, mmCIF, PDB, ...).';
+const REFUSED = 'This type of file cannot be read. Supported: PDF, Word (.docx), Excel (.xlsx), PowerPoint (.pptx), PNG, JPEG, WebP and GIF images, MTZ reflection files, and text files (code, CSV, JSON, mmCIF, PDB, ...).';
 
 function imageExt(b) {
   if (b.length > 8 && b.subarray(0, 8).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 13, 10, 26, 10]))) return '.png';
   if (b.length > 3 && b[0] === 0xff && b[1] === 0xd8 && b[2] === 0xff) return '.jpg';
   if (b.length > 12 && b.toString('latin1', 0, 4) === 'RIFF' && b.toString('latin1', 8, 12) === 'WEBP') return '.webp';
+  // a GIF, also animated (the model sees its first image; the person gets the whole GIF)
+  if (b.length > 6 && ['GIF87a', 'GIF89a'].includes(b.toString('latin1', 0, 6))) return '.gif';
   return null;
 }
 

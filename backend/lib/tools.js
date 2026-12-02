@@ -15,6 +15,7 @@ const webTools = require('./webTools');
 const mcp = require('./mcp');
 const sandboxTools = require('./sandboxTools');
 const dbTools = require('./dbTools');
+const structureTools = require('./structureTools');
 
 const MAX_RESULT_CHARS = 9000;
 
@@ -197,6 +198,7 @@ const CATALOGUE = [
   ...slurmTools.TOOLS,
   ...webTools.TOOLS,
   ...sandboxTools.TOOLS,
+  ...structureTools.TOOLS,
   ...dbTools.TOOLS,
   // not a tool of the model: the switch for the chat's microphone (speech.js)
   {

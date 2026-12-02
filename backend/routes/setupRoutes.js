@@ -13,6 +13,7 @@ const vllm = require('../lib/vllm');
 const gens = require('../lib/generations');
 const tools = require('../lib/tools');
 const skills = require('../lib/skills');
+const { HttpError } = require('../lib/storage');
 const precision = require('../lib/precision');
 const safety = require('../lib/safety');
 const capabilities = require('../lib/capabilities');
@@ -387,6 +388,7 @@ module.exports = function buildSetupRouter(coreApi) {
       overview: await capabilities.skills(coreApi.pool),
       max: skills.MAX,
       template: skills.TEMPLATE,
+      ready: skills.ready().map(r => ({ name: r.name, description: r.description, added: list.some(s => s.name === r.name) })),
       capableModels: cfg.models.filter(m => m.capabilities.includes('tools')).map(m => m.label),
       loadedModel: o.model ? o.model.label : null,
       loadedCanUse: Boolean(o.model && o.model.capabilities.includes('tools')),
@@ -400,6 +402,12 @@ module.exports = function buildSetupRouter(coreApi) {
 
   router.get('/setup/skills/:id', ...setupGate, wrap(async (req, res) => {
     res.json({ skill: await skills.get(coreApi.pool, intId(req.params.id) || -1) });
+  }));
+  // Adds a ready-made skill that comes with the module.
+  router.post('/setup/skills/ready/:name', ...policyGate, wrap(async (req, res) => {
+    const r = skills.ready().find(x => x.name === req.params.name);
+    if (!r) throw new HttpError(404, 'no_skill', 'There is no such ready-made skill.');
+    res.status(201).json({ id: await skills.save(coreApi.pool, 0, { content: r.content, tag: 'mx', audience: 'standard' }, req.user.id) });
   }));
   router.post('/setup/skills', ...policyGate, wrap(async (req, res) => {
     res.status(201).json({ id: await skills.save(coreApi.pool, 0, req.body, req.user.id) });

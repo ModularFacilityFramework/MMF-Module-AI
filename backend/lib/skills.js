@@ -260,4 +260,16 @@ async function forAnswer(pool, level = 'standard') {
   return { prompt, tools: rows.some(r => Number(r.files) > 0) ? [loadSkill, readSkillFile] : [loadSkill] };
 }
 
-module.exports = { MAX, TEMPLATE, parse, check, list, get, save, setEnabled, remove, forAnswer };
+// Ready-made skills that come with the module (backend/skills/*.md): an
+// administrator adds one on Setup -> Skills; after that it is an ordinary skill.
+const READY_DIR = require('path').join(__dirname, '..', 'skills');
+function ready() {
+  const fs = require('fs');
+  return fs.readdirSync(READY_DIR).filter(f => f.endsWith('.md')).sort().map((f) => {
+    const content = fs.readFileSync(require('path').join(READY_DIR, f), 'utf8');
+    const p = parse(content);
+    return { name: p.name, description: p.description, content };
+  });
+}
+
+module.exports = { MAX, TEMPLATE, parse, check, list, get, save, setEnabled, remove, forAnswer, ready };
