@@ -131,7 +131,7 @@ const ENDINGS = {
   length: 'The answer reached the length limit and was cut off. Ask "continue" for more.'
 };
 
-export function Answer({ message, live, thinkingOpen, onToggleThinking, toolsOpen, onToggleTools, onDownload, loadImage, canRegenerate, onRegenerate }) {
+export function Answer({ message, live, thinkingOpen, onToggleThinking, toolsOpen, onToggleTools, onDownload, loadImage, canRegenerate, onRegenerate, choices, onChoose }) {
   const ending = message.error || ENDINGS[message.status];
   return (
     <div className={css.answer} data-testid="answer">
@@ -148,6 +148,12 @@ export function Answer({ message, live, thinkingOpen, onToggleThinking, toolsOpe
       {message.files && message.files.length > 0 && (
         <div className={css.chips}>
           {message.files.map(f => <FileChip key={f.id} file={f} title="Download this file" onDownload={onDownload} />)}
+        </div>
+      )}
+      {!live && choices && choices.length > 0 && (
+        <div className={css.choices} data-testid="answer-choices" role="group" aria-label="Answers you can click">
+          {choices.map(c => <button key={c} type="button" className={css.choice} disabled={!onChoose} onClick={() => onChoose(c)}>{c}</button>)}
+          <span className={css.muted}>or write your own answer below</span>
         </div>
       )}
       {(message.notices || []).map(n => <div key={n} className={css.notice}>{n}</div>)}

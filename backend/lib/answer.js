@@ -20,6 +20,39 @@ const MAX_CALL_CHARS = 2000;
 const TOOL_PROMPT_OVERHEAD = 500;  // what the chat template adds around tool descriptions
 const TOOL_RESULT_RESERVE = 5000;  // room kept for tool answers
 const TOOL_RULE = 'You have tools. To make or change a file you must call the tool in this answer; never say that a file was made or changed unless its tool call succeeded in this answer.';
+// The AI asks the person something (a choice, a missing detail) with this tool:
+// the question ends the answer, and the person's reply is the next message.
+const ASK_TOOL = {
+  type: 'function',
+  function: {
+    name: 'ask_user',
+    description: 'Ask the person a question and wait for the reply: use it when you need their choice or a missing detail before you can go on. '
+      + 'Your answer ends with this question; the reply comes as the next message. Give up to 6 short choices when there are a few clear options.',
+    parameters: {
+      type: 'object',
+      properties: {
+        question: { type: 'string', description: 'The question, in one or two sentences.' },
+        choices: { type: 'array', items: { type: 'string' }, description: 'Up to 6 short answers the person can click (optional; they can always write their own).' }
+      },
+      required: ['question']
+    }
+  }
+};
+const ASK_RULE = 'When you need the person to choose or to give a missing detail before you can go on, call the ask_user tool with your question '
+  + '(and a few short choices when there are clear options), and stop there. Never ask the person a question and then keep using other tools in the same answer.';
+// The question and choices of an ask_user call, cleaned; null when it has no question.
+function askOf(args) {
+  let a;
+  try { a = typeof args === 'string' ? JSON.parse(args || '{}') : args || {}; } catch (err) { return null; }
+  const question = typeof a.question === 'string' ? a.question.trim().slice(0, 1000) : '';
+  if (!question) return null;
+  const seen = new Set();
+  const choices = (Array.isArray(a.choices) ? a.choices : [])
+    .filter(c => typeof c === 'string').map(c => c.trim().slice(0, 120)).filter(c => c && !seen.has(c.toLowerCase()) && seen.add(c.toLowerCase())).slice(0, 8);
+  return { question, choices };
+}
+// The text of one round ends with a question to the person.
+const endsWithQuestion = text => /\?\s*(\*\*|_|\))?\s*$/.test(text.trim()) && text.trim().length > 0;
 const DEFAULT_SYSTEM = 'You are a helpful assistant for the members of a research facility. Answer clearly and say when you are not sure. Format answers in Markdown.';
 
 // The first line of every system prompt, for every model, made fresh for each
@@ -80,7 +113,8 @@ function startAnswer(coreApi, { user, root, chatId, think, limits }) {
   async function save(g, record) {
     const message = {
       id: assistantId, role: 'assistant', content: g.content, reasoning: g.reasoning,
-      notices: g.notices, ...(g.tools.length && { tools: g.tools }), ...(g.files.length && { files: g.files }), at: new Date().toISOString(), ...record
+      notices: g.notices, ...(g.tools.length && { tools: g.tools }), ...(g.files.length && { files: g.files }), ...(g.ask && { ask: g.ask }),
+      at: new Date().toISOString(), ...record
     };
     g.result = { status: record.status, error: record.error || null, message };
     try {
@@ -206,7 +240,7 @@ function startAnswer(coreApi, { user, root, chatId, think, limits }) {
         ? await context.countTokens(o.cfg, o.vllm.modelId, JSON.stringify(toolDefs)) + TOOL_PROMPT_OVERHEAD + TOOL_RESULT_RESERVE : 0;
       const docsPrompt = docsMissing ? docs.UNAVAILABLE : docs.PROMPT(available.filter(t => docs.TOOLS.includes(t)).map(t => t.key));
       const webPrompt = available.some(t => webTools.TOOLS.includes(t)) ? webTools.PROMPT : '';
-      const fullSystem = [dateLine(history[history.length - 1].at), system, available.length ? TOOL_RULE : '', docsPrompt, webPrompt, skillSet.prompt]
+      const fullSystem = [dateLine(history[history.length - 1].at), system, available.length ? `${TOOL_RULE} ${ASK_RULE}` : '', docsPrompt, webPrompt, skillSet.prompt]
         .filter(Boolean).join('\n\n').trim();
       const built = await context.build(
         { cfg: o.cfg, modelId: o.vllm.modelId, root, chatId, vision: caps.includes('vision'), maxModelLen, tools: available.length > 0 },
@@ -218,7 +252,7 @@ function startAnswer(coreApi, { user, root, chatId, think, limits }) {
       if (canToggle) body.chat_template_kwargs = { enable_thinking: thinking };
       for (const k of ['temperature', 'top_p', 'top_k']) if (typeof perModel[k] === 'number') body[k] = perModel[k];
 
-      if (available.length) body.tools = toolDefs;
+      if (available.length) body.tools = [...toolDefs, ASK_TOOL];
 
       // Usually one round. When the model asks for tools, they are run and the
       // model is asked again with their results, a limited number of times.
@@ -241,10 +275,26 @@ function startAnswer(coreApi, { user, root, chatId, think, limits }) {
       };
       for (let round = 0; ; round++) {
         arm(limits.firstTokenTimeoutS, 'The AI did not start answering in time.');
+        const roundFrom = g.content.length + (g.pending.content || '').length;
         const r = await vllm.streamChat(o.cfg, body, handlers);
         if (r.finishReason === 'length') status = 'length';
         if (!r.toolCalls.length || status === 'length') break;
         if (!body.tools) break; // a tool call although none were offered: ignore it
+        // The AI asks the person something: the answer ends here, and the reply is the next message.
+        const askCall = r.toolCalls.find(c => c.name === 'ask_user');
+        if (askCall) {
+          const ask = askOf(askCall.arguments);
+          if (ask) {
+            gens.flush(g);
+            if (!g.content.includes(ask.question)) gens.add(g, 'content', `${g.content.trim() ? '\n\n' : ''}${ask.question}`);
+            g.ask = ask;
+          }
+          break;
+        }
+        // It wrote a question to the person and also asked for tools: stop before the tools,
+        // or the person would see the question while the answer goes on without them.
+        gens.flush(g);
+        if (endsWithQuestion(g.content.slice(roundFrom))) { g.ask = { question: null, choices: [] }; break; }
         const last = r.usage || { prompt_tokens: built.promptTokens, completion_tokens: 0 };
         spent.completion_tokens += last.completion_tokens;
 
@@ -342,4 +392,4 @@ function startAnswer(coreApi, { user, root, chatId, think, limits }) {
   });
 }
 
-module.exports = { startAnswer, requireReady, DEFAULT_SYSTEM, dateLine };
+module.exports = { startAnswer, requireReady, DEFAULT_SYSTEM, dateLine, askOf, endsWithQuestion };

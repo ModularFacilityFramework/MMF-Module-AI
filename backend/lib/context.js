@@ -190,7 +190,8 @@ async function build(ctx, history, { system, answerReserve }) {
           // Chat templates expect question, answer, question, ...: a question
           // whose answer failed gets a placeholder.
           if (!turn.some(x => x.role === 'assistant' && x.text)) {
-            kept.unshift(turn[0], { role: 'assistant', text: '(This question was not answered.)', files: [], images: [] });
+            // It says plainly not to go back to it: a model otherwise answers the old question instead of the new one.
+            kept.unshift(turn[0], { role: 'assistant', text: '(No answer was given to this question: the answer was stopped or failed. It is closed; answer only the newest question, unless the person asks for this one again.)', files: [], images: [] });
           } else {
             kept.unshift(...turn.filter(x => x.role === 'user' || x.text));
           }

@@ -63,7 +63,7 @@ const LEVEL_HELP = {
   advanced: 'Advanced level (developers and administrators): every tool, including direct database and server tools.'
 };
 
-function Composer({ coreApi, chatId, limits, speech, level, model, think, setThink, answering, ready, onSend, onStop, ensureChat, handOver, takeHandOver, onError }) {
+function Composer({ coreApi, chatId, limits, speech, level, model, think, setThink, answering, ready, onSend, onStopAndSend, asking, onStop, ensureChat, handOver, takeHandOver, onError }) {
   const { api } = coreApi;
   const [saved, setSaved, resetSaved] = coreApi.usePageState(draftKey(chatId), EMPTY, validDraft);
   const [draft, setDraftState] = useState(saved);
@@ -170,12 +170,13 @@ function Composer({ coreApi, chatId, limits, speech, level, model, think, setThi
     if (chatId) api.delete(`/ai/chats/${chatId}/files/${f.id}`).catch(() => {});
   };
 
-  const canSend = ready && !answering && !sending && !uploads.length && (draft.text.trim() || draft.files.length);
+  // The box is always usable: while an answer is being written, sending stops it first.
+  const canSend = ready && !sending && !uploads.length && (draft.text.trim() || draft.files.length);
   const send = async () => {
     if (!canSend) return;
     setSending(true);
     const sent = latest.current;
-    const ok = await onSend(sent.text, sent.files.map(f => f.id));
+    const ok = await (answering ? onStopAndSend : onSend)(sent.text, sent.files.map(f => f.id));
     if (ok) {
       latest.current = EMPTY;
       resetSaved();
@@ -185,6 +186,15 @@ function Composer({ coreApi, chatId, limits, speech, level, model, think, setThi
       setSending(false);
     }
   };
+
+  // When an answer ends, the box gets the focus again (unless the person is typing elsewhere).
+  const wasAnswering = useRef(answering);
+  useEffect(() => {
+    const el = textArea.current;
+    const active = document.activeElement;
+    if (wasAnswering.current && !answering && el && (!active || active === document.body || active.tagName === 'BUTTON')) el.focus({ preventScroll: true });
+    wasAnswering.current = answering;
+  }, [answering]);
 
   const caps = model ? model.capabilities : [];
   const hasImage = draft.files.some(f => f.kind === 'image');
@@ -215,7 +225,7 @@ function Composer({ coreApi, chatId, limits, speech, level, model, think, setThi
         className={css.input}
         rows={1}
         value={draft.text}
-        placeholder="Ask the AI…"
+        placeholder={asking ? 'Type your answer…' : answering ? 'You can write while the AI answers: sending stops the answer first' : 'Ask the AI…'}
         aria-label="Your question"
         onChange={e => setDraft({ text: e.target.value })}
         onKeyDown={(e) => {
@@ -253,9 +263,12 @@ function Composer({ coreApi, chatId, limits, speech, level, model, think, setThi
         <span className={css.spacer} />
         {level && <span className={css.muted} data-testid="ai-level" title={LEVEL_HELP[level]}>{level === 'advanced' ? 'Advanced level' : 'Standard level'} ·</span>}
         <span className={css.muted}>{model ? model.label : ''}</span>
-        {answering
-          ? <button type="button" className={css.stop} onClick={onStop}>Stop</button>
-          : <button type="button" className={css.primary} disabled={!canSend} onClick={send}>{sending ? 'Sending…' : 'Send'}</button>}
+        {answering && <button type="button" className={css.stop} onClick={onStop}>Stop</button>}
+        {(!answering || draft.text.trim() || draft.files.length > 0) && (
+          <button type="button" className={css.primary} disabled={!canSend} onClick={send} data-testid="send">
+            {sending ? 'Sending…' : answering ? 'Stop and send' : 'Send'}
+          </button>
+        )}
       </div>
     </div>
   );

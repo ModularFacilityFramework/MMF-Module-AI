@@ -4,6 +4,7 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import Composer from './Composer';
 import { Answer, Question } from './Message';
 import follow from './stream';
+import choicesOf, { asksQuestion } from './choices';
 import css from './chat.module.css';
 
 const errorText = err => err.response?.data?.error || 'The AI module could not be reached. Try again.';
@@ -147,6 +148,19 @@ function Conversation({ coreApi, chatId, limits, speech, level, status, think, s
   const stop = () => {
     if (live) api.post(`/ai/generations/${live.id}/stop`).catch(() => {});
   };
+  // Sent while an answer is still being written: stop it, then send when it has ended.
+  const queued = useRef(null);
+  const stopAndSend = (text, fileIds) => new Promise((resolve) => {
+    if (queued.current) queued.current.resolve(false);
+    queued.current = { text, fileIds, resolve };
+    stop();
+  });
+  useEffect(() => {
+    if (live || busy || !queued.current) return;
+    const q = queued.current;
+    queued.current = null;
+    send(q.text, q.fileIds).then(q.resolve);
+  }, [live, busy]); // eslint-disable-line react-hooks/exhaustive-deps
   const ensureChat = async () => (await api.post('/ai/chats', {})).data.chat.id;
 
   const download = async (f) => {
@@ -180,6 +194,9 @@ function Conversation({ coreApi, chatId, limits, speech, level, status, think, s
     waiting: live.position > 0 ? `Waiting for other answers to finish (position ${live.position})…` : null
   };
   const last = messages && messages[messages.length - 1];
+  // The AI's last answer asks the person something: clickable answers, and the box says so.
+  const asking = Boolean(!answering && !busy && last && asksQuestion(last));
+  const choices = asking ? choicesOf(last) : [];
 
   return (
     <div className={css.conversation}>
@@ -212,6 +229,8 @@ function Conversation({ coreApi, chatId, limits, speech, level, status, think, s
             onToggleThinking={() => toggleThinking(m.id)}
             canRegenerate={!answering && !busy && ready && m === last}
             onRegenerate={regenerate}
+            choices={m === last ? choices : null}
+            onChoose={ready ? (c => send(c, [])) : null}
           />
         )))}
         {liveMessage && (
@@ -249,6 +268,8 @@ function Conversation({ coreApi, chatId, limits, speech, level, status, think, s
         answering={answering}
         ready={Boolean(ready) && messages !== null}
         onSend={send}
+        onStopAndSend={stopAndSend}
+        asking={asking}
         onStop={stop}
         ensureChat={ensureChat}
         handOver={handOver}

@@ -43,7 +43,9 @@ const COMPONENTS = {
   pre: ({ children }) => <CodeBlock>{children}</CodeBlock>,
   a: ({ href, children }) => <a href={href} target="_blank" rel="noopener noreferrer nofollow">{children}</a>,
   img: ({ src, alt }) => <a href={src} target="_blank" rel="noopener noreferrer nofollow">[image: {alt || src}]</a>,
-  table: ({ children }) => <div className={css.tableWrap}><table>{children}</table></div>
+  table: ({ children }) => <div className={css.tableWrap}><table>{children}</table></div>,
+  // A task list's box is a mark, not a form field: it cannot be ticked here (the choices under the answer can be clicked)
+  input: ({ type, checked }) => (type === 'checkbox' ? <span aria-hidden="true">{checked ? '☑ ' : '☐ '}</span> : null)
 };
 
 function Markdown({ text }) {

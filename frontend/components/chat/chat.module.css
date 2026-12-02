@@ -85,3 +85,8 @@ button.chip { cursor: pointer; }
   .messages { max-height: 60vh; min-height: 240px; }
   .question { max-width: 95%; }
 }
+
+.choices { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 8px 0 4px; }
+.choice { border: 1px solid #007bff; border-radius: 16px; background: #fff; color: #007bff; padding: 4px 12px; font-size: 13px; cursor: pointer; }
+.choice:hover:not(:disabled) { background: #e8f1ff; }
+.choice:disabled { opacity: 0.5; cursor: default; }
