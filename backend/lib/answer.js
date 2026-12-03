@@ -118,6 +118,8 @@ function startAnswer(coreApi, { user, root, chatId, think, limits }) {
     const message = {
       id: assistantId, role: 'assistant', content: g.content, reasoning: g.reasoning,
       notices: g.notices, ...(g.tools.length && { tools: g.tools }), ...(g.files.length && { files: g.files }), ...(g.ask && { ask: g.ask }), ...(used.size && { skills: [...used] }),
+      // the person turned a skill group on and no skill of it was used: the answer says so
+      ...(!used.size && g.skillGroups && !g.ask && { noSkill: g.skillGroups }),
       at: new Date().toISOString(), ...record
     };
     g.result = { status: record.status, error: record.error || null, message };
@@ -260,6 +262,7 @@ function startAnswer(coreApi, { user, root, chatId, think, limits }) {
           + `${slash[2] && slash[2].trim() ? ` and gave: ${slash[2].trim()}` : ' and gave nothing else'}. Its full text is below: follow it now, without load_skill. `
           + 'Use its Defaults for everything the person did not say; ask only for what you cannot find out, with ask_user and clickable choices. '
           + `Start your answer with "(Skill: ${started.name})".)\n\n${started.body}`
+          + skills.missingTools(started.body, { offered: available.map(t => t.definition.name), known: tools.CATALOGUE.filter(t => t.definition).map(t => t.definition.name) })
       }] : history, { system: fullSystem, answerReserve: maxTokens + toolReserve });
       built.notices.forEach(n => gens.notice(g, n));
       if (g.abort.signal.aborted) throw new Error('aborted');
@@ -269,6 +272,35 @@ function startAnswer(coreApi, { user, root, chatId, think, limits }) {
       for (const k of ['temperature', 'top_p', 'top_k']) if (typeof perModel[k] === 'number') body[k] = perModel[k];
 
       if (available.length) body.tools = [...toolDefs, ASK_TOOL];
+      const toolCtx = () => ({
+        root, chatId, history, limits, created: g.files, pool: coreApi.pool, userId: user.id, answerId: assistantId, keyword,
+        coreApi, cfg: o.cfg, level, guardOn: pol.guard, guardDown: sset.guardDown, user,
+        offered: available.map(t => t.definition.name), known: tools.CATALOGUE.filter(t => t.definition).map(t => t.definition.name)
+      });
+      const logTool = (name, res) => coreApi.pool.query('INSERT INTO ai_tool_use (answer_id, user_id, level, tool, target, ok, keyword) VALUES (?, ?, ?, ?, ?, ?, ?)',
+        [assistantId, user.id, level, tools.logName(name), res.target || null, res.ok ? 1 : 0, keyword]).catch(() => {});
+
+      // "Use cryoEM skills" on: the group's skill comes before any other tool. When the backend can tell
+      // which one fits (the only one, or a clear best match), it loads it now; otherwise the first round
+      // offers only the skill tools (load_skill, find_skill, no_skill) and ask_user, so the model must choose first.
+      const grp = body.tools && !started ? skillSet.group : null;
+      let gated = false;
+      if (grp) {
+        g.skillGroups = grp.names;
+        if (grp.pick) {
+          const res = await tools.call(available, 'load_skill', JSON.stringify({ name: grp.pick }), toolCtx());
+          logTool('load_skill', res);
+          const text = `${res.text}\n\n(Loaded by the system because the person turned on the ${grp.label} skills and this skill fits the question best. `
+            + 'Follow it and use the tools it names. Only if it does not cover the question: say so in one line, then you may use other tools.)';
+          gens.tool(g, { fn: 'load_skill', call: JSON.stringify({ name: grp.pick }), name: res.label || 'load_skill', args: JSON.stringify({ name: grp.pick }), ok: res.ok, result: text.slice(0, 600) });
+          body.messages = [...body.messages,
+            { role: 'assistant', content: '', tool_calls: [{ id: 'call_skill', type: 'function', function: { name: 'load_skill', arguments: JSON.stringify({ name: grp.pick }) } }] },
+            { role: 'tool', tool_call_id: 'call_skill', content: text }];
+        } else {
+          gated = true;
+          body.tools = [...toolDefs.filter(d => skills.SKILL_TOOLS.includes(d.function.name)), ASK_TOOL];
+        }
+      }
 
       // Usually one round. When the model asks for tools, they are run and the
       // model is asked again with their results, a limited number of times.
@@ -324,14 +356,12 @@ function startAnswer(coreApi, { user, root, chatId, think, limits }) {
           calls += 1;
           const res = calls > limits.maxToolCalls
             ? { ok: false, text: `Error: the limit of ${limits.maxToolCalls} tool uses for one answer is reached.` }
-            : await tools.call(available, c.name, c.arguments, {
-              root, chatId, history, limits, created: g.files, pool: coreApi.pool, userId: user.id, answerId: assistantId, keyword,
-              coreApi, cfg: o.cfg, level, guardOn: pol.guard, guardDown: sset.guardDown, user
-            });
+            : gated && !skills.SKILL_TOOLS.includes(c.name)
+              ? { ok: false, text: `Error: the person turned on the ${grp.label} skills: first read the one that fits with load_skill, or call no_skill if none fits.` }
+              : await tools.call(available, c.name, c.arguments, toolCtx());
           // Every tool use, per answer: the tool and what it was used on (a doc
           // or skill name), never the question, the arguments or the result.
-          coreApi.pool.query('INSERT INTO ai_tool_use (answer_id, user_id, level, tool, target, ok, keyword) VALUES (?, ?, ?, ?, ?, ?, ?)',
-            [assistantId, user.id, level, tools.logName(c.name), res.target || null, res.ok ? 1 : 0, keyword]).catch(() => {});
+          logTool(c.name, res);
           let text = res.text;
           const budget = Math.max(200, Math.floor(room * 2)); // characters; about 3 per token
           if (text.length > budget) text = `${text.slice(0, budget)}\n(cut: no more room)`;
@@ -344,6 +374,11 @@ function startAnswer(coreApi, { user, root, chatId, think, limits }) {
           body.messages.push({ role: 'tool', tool_call_id: c.id, content: text });
         }
         if (g.abort.signal.aborted) throw new Error('aborted');
+        // A skill was read, or the model said none fits: all the tools from now on.
+        if (gated && g.tools.some(t => t.ok && (t.fn === 'load_skill' || t.fn === 'no_skill'))) {
+          gated = false;
+          body.tools = [...toolDefs, ASK_TOOL];
+        }
         body.max_tokens = Math.max(256, Math.min(maxTokens, room));
         // Last round, or hardly any room left: no more tools, just answer.
         if (round + 1 >= limits.maxToolRounds || calls >= limits.maxToolCalls || room < 2500) {

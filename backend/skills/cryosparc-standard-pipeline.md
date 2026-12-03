@@ -3,7 +3,7 @@ name: cryosparc-standard-pipeline
 description: cryoSPARC at the facility - the person's projects, workspaces and jobs, and queueing the standard pre-processing of a raw data session (Import Movies, Patch Motion Correction, Patch CTF, Curate Exposures with a CTF-fit cut-off, Micrograph Denoiser), always after the person confirms.
 groups: cryoEM
 command: cryosparc
-when: The person wants the movies of a cryo-EM session (a dataset on the CryoEM module's Raw data tab) imported and pre-processed in cryoSPARC - motion correction, CTF, curation, denoising - or asks about their cryoSPARC projects, workspaces, jobs or an export's progress.
+when: The person wants the movies of a cryo-EM session (a dataset on the CryoEM module's Raw data tab) imported and pre-processed in cryoSPARC - motion correction, CTF, curation, denoising - or asks about their cryoSPARC projects, workspaces, jobs (for example "what is in P67?") or an export's progress.
 examples:
   - /cryosparc Demo_ABC_010126
   - Run the standard cryoSPARC pipeline on Demo_ABC_010126 into project P43, new workspace, cut-off 7 Å
@@ -12,6 +12,7 @@ examples:
   - Send dataset Demo_ABC_010126 to cryoSPARC
   - How is my cryoSPARC export going?
   - Which jobs are in P43 W33?
+  - What is in P67?
 ---
 # cryoSPARC: projects and the standard pre-processing
 
@@ -54,7 +55,16 @@ When the person gives only a dataset (for example "/cryosparc Demo_ABC_010126") 
 - no dataset or several matching: rawdata_datasets (an empty search lists the most recent), then ask_user with the names as choices;
 - a new project's folder, or a value that cannot be read: ask_user with choices.
 
-## Steps when the person asks
+## Questions about a project, workspace or job ("what is in P67?", "what is running in P43 W33?")
+Only these tools, in this order; they read cryoSPARC through the CryoEM module, with the person's rights:
+1. `cryosparc_projects`: the projects the person may see (P67 not listed: they may not see it; say so).
+2. `cryosparc_jobs` with the project: its workspaces (title, number of jobs); with a workspace too: its jobs and their states
+   (building, queued, launched, started, running, waiting = waits for a person, completed, failed, killed).
+3. Which raw data sessions went into it: `rawdata_datasets` (each dataset's latest export names its project and workspace).
+Answer with what they return, and the cryoSPARC link (`/browse/P67-W*`). Never look for projects, workspaces or jobs
+in a database (no queries on the CryoEM module's cryoem_* tables) or in the docs; if a tool above is not switched on, say so.
+
+## Steps when the person wants a session processed
 1. **Find the data.** `rawdata_datasets` with the session name (e.g. Demo_ABC_010126). If several match, ask with `ask_user` (the names as choices).
 2. **Find the project** if they name one: `cryosparc_projects` (check it exists and that they can add a workspace).
    "New workspace" means a workspace in that existing project; "new project" needs a folder (one of the offered folders).
@@ -73,7 +83,3 @@ When the person gives only a dataset (for example "/cryosparc Demo_ABC_010126") 
 - Never delete, clear, kill or re-queue anything, and never change sharing: the CryoEM module does not let the AI, and these tools cannot.
 - Never put a project in a home folder or on a scratch disk; the module proposes the right folder.
 
-## Reading jobs and projects
-- `cryosparc_projects`: the projects the person may see.
-- `cryosparc_jobs` with a project: its workspaces; with a workspace too: its jobs and their states
-  (building, queued, launched, started, running, waiting = waits for a person, completed, failed, killed).

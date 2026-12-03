@@ -340,13 +340,16 @@ function SkillsPanel({ coreApi }) {
         <div style={S.warningBanner}>{onCount} skills are on; the AI is shown only the first {data.max.listed} (by name).</div>
       )}
       {error && <div style={S.errorBanner}>{error}</div>}
-      {data.canEdit && Array.isArray(data.ready) && data.ready.some(r => !r.added) && (
+      {data.canEdit && Array.isArray(data.ready) && data.ready.some(r => !r.added || r.newer) && (
         <div style={{ ...S.successBanner, marginBottom: '10px' }} data-testid="ready-skills">
           <b>Ready-made skills</b> that come with the module:
-          {data.ready.filter(r => !r.added).map(r => (
+          {data.ready.filter(r => !r.added || r.newer).map(r => (
             <div key={r.name} style={{ marginTop: '4px' }}>
-              <button type="button" style={S.button(S.GREEN)} onClick={() => act(() => api.post(`/ai/setup/skills/ready/${r.name}`))}>Add</button>{' '}
-              <b>{r.name}</b>: <span style={S.small}>{r.description}</span>
+              {r.added
+                ? <button type="button" style={S.button(S.GREEN)} title="Replace this skill's text with the module's version; the current text stays in its History"
+                  onClick={() => { if (window.confirm(`Replace the text of ${r.name} with the version that comes with the module? The current text stays in its History and can be restored.`)) act(() => api.post(`/ai/setup/skills/ready/${r.name}`)); }}>Update</button>
+                : <button type="button" style={S.button(S.GREEN)} onClick={() => act(() => api.post(`/ai/setup/skills/ready/${r.name}`))}>Add</button>}{' '}
+              <b>{r.name}</b>{r.added && <span style={S.small}> (its text differs from the module's version)</span>}: <span style={S.small}>{r.description}</span>
             </div>
           ))}
         </div>

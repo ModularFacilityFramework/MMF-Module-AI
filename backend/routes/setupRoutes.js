@@ -377,18 +377,21 @@ module.exports = function buildSetupRouter(coreApi) {
     const o = await overview(coreApi);
     const people = new Map((await coreApi.listUsers()).map(u => [Number(u.id), personLabel(u)]));
     const label = kw => (cfg.models.find(m => m.keyword === kw) || { label: kw || '?' }).label;
-    const [list, uses, changes] = await Promise.all([
+    const [list, uses, changes, texts] = await Promise.all([
       skills.list(coreApi.pool),
       coreApi.pool.query('SELECT * FROM ai_skill_log ORDER BY id DESC LIMIT 50'),
-      coreApi.pool.query('SELECT * FROM ai_skill_audit ORDER BY id DESC LIMIT 30')
+      coreApi.pool.query('SELECT * FROM ai_skill_audit ORDER BY id DESC LIMIT 30'),
+      coreApi.pool.query('SELECT name, content FROM ai_skills')
     ]);
+    const textOf = new Map(texts.map(t => [t.name, t.content]));
     const who = id => (id === null || id === undefined ? 'unknown' : people.get(Number(id)) || 'a removed user');
     res.json({
       skills: list.map(s => ({ ...s, updatedBy: s.updatedBy === null ? null : who(s.updatedBy) })),
       overview: await capabilities.skills(coreApi.pool),
       max: skills.MAX,
       template: skills.TEMPLATE,
-      ready: skills.ready().map(r => ({ name: r.name, description: r.description, added: list.some(s => s.name === r.name) })),
+      // added: a skill of that name exists; newer: its text differs from the one that comes with this version of the module
+      ready: skills.ready().map(r => ({ name: r.name, description: r.description, added: textOf.has(r.name), newer: textOf.has(r.name) && textOf.get(r.name) !== r.content })),
       capableModels: cfg.models.filter(m => m.capabilities.includes('tools')).map(m => m.label),
       loadedModel: o.model ? o.model.label : null,
       loadedCanUse: Boolean(o.model && o.model.capabilities.includes('tools')),
@@ -419,6 +422,16 @@ module.exports = function buildSetupRouter(coreApi) {
   router.post('/setup/skills/ready/:name', ...policyGate, wrap(async (req, res) => {
     const r = skills.ready().find(x => x.name === req.params.name);
     if (!r) throw new HttpError(404, 'no_skill', 'There is no such ready-made skill.');
+    const [had] = await coreApi.pool.query('SELECT id FROM ai_skills WHERE name = ?', [r.name]);
+    if (had) {
+      // Already added: replaced by the module's text as a new version (History keeps the old one);
+      // its tag, audience, on/off and reference files stay as they are.
+      const cur = await skills.get(coreApi.pool, Number(had.id));
+      res.json({ id: await skills.save(coreApi.pool, cur.id, {
+        content: r.content, tag: cur.tag, audience: cur.audience, enabled: cur.enabled, files: cur.files, versionNote: 'updated to the module\'s version (ready-made)'
+      }, req.user.id) });
+      return;
+    }
     res.status(201).json({ id: await skills.save(coreApi.pool, 0, { content: r.content, tag: r.tag, audience: 'standard', versionNote: 'added (ready-made)' }, req.user.id) });
   }));
   router.post('/setup/skills', ...policyGate, wrap(async (req, res) => {

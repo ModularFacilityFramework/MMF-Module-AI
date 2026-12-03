@@ -158,6 +158,9 @@ export function Answer({ message, live, thinkingOpen, onToggleThinking, toolsOpe
           ))}
         </div>
       )}
+      {!live && !(Array.isArray(message.skills) && message.skills.length) && Array.isArray(message.noSkill) && message.noSkill.length > 0 && (
+        <div className={css.muted} data-testid="no-skill">No {message.noSkill.join(' or ')} skill matched this question.</div>
+      )}
       {!live && choices && choices.length > 0 && (
         <div className={css.choices} data-testid="answer-choices" role="group" aria-label="Answers you can click">
           {choices.map(c => <button key={c} type="button" className={css.choice} disabled={!onChoose} onClick={() => onChoose(c)}>{c}</button>)}

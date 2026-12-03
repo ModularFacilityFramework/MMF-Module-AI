@@ -50,8 +50,10 @@ function rankingText(rows, question) {
 
 // Keyword search through the whole text of skills (name, description, when, examples, steps), for find_skill.
 const WORD_RE = /[a-z0-9]+/g;
-const stem = w => (w.length > 5 ? w.slice(0, 5) : w);
-const STOP = new Set('the and for with from into this that what how can you your my our please want would like make run use get its are was'.split(' '));
+// cryoSPARC-style numbers (P67, W3, J12) match any number of the same kind in a skill's text.
+const stem = w => (/^[pwj]\d{1,5}$/.test(w) ? `${w[0]}#` : w.length > 5 ? w.slice(0, 5) : w);
+const STOP = new Set(('the and for with from into this that what how can you your my our please want would like make run use get its are was '
+  + 'is in of to on me it do be an at by or as about tell show give there which who when').split(' '));
 function score(query, r) {
   const words = [...new Set((String(query).toLowerCase().match(WORD_RE) || []).filter(w => w.length > 1 && !STOP.has(w)).map(stem))];
   if (!words.length) return 0;
@@ -62,6 +64,33 @@ function score(query, r) {
   for (const w of words) s += Math.max(0, ...parts.map(p => (p.set.has(w) ? p.weight : 0)));
   return s / (3 * words.length);
 } // read_skill_file returns this much at a time
+
+// The skill the backend loads by itself for a group: the only one, or a clear best match by
+// the words of the question. null: the model chooses (or asks) in a first round with only skill tools.
+function groupPick(chosen, question, groupNames) {
+  const ranked = chosen.map(r => ({ name: r.name, s: score(question, r) })).sort((a, b) => b.s - a.s);
+  const [a, b] = ranked;
+  const clear = a.s >= 0.2 && (!b || b.s < 0.12 || a.s - b.s >= 0.12);
+  return { names: groupNames, label: groupNames.join(' and '), ranked, pick: chosen.length === 1 || clear ? a.name : null };
+}
+const groupRule = label => `The ${label} skills come FIRST for this question: before any other tool (docs, databases, files, the web), `
+  + 'read the one that fits with load_skill, then follow its steps and use the tools it names. Use docs or database tools only after that, '
+  + 'and only for what the skill does not cover. Never guess at another module\'s database tables to find what a skill\'s tools give. '
+  + `If none of the ${label} skills fits, call no_skill first. If two or more could fit, ask with ask_user "Which do you mean?" with those skills as choices. `
+  + 'Start an answer that uses a skill with one line "(Skill: <name>)".';
+
+// Tools that a skill's steps name (`tool_name`) but that are not switched on for this person:
+// the model is told, so it says so instead of getting the same data another way.
+function missingTools(body, ctx) {
+  if (!ctx || !Array.isArray(ctx.offered) || !Array.isArray(ctx.known)) return '';
+  const named = [...new Set((String(body).match(/`([a-z][a-z0-9]*(?:_[a-z0-9]+)+)`/g) || []).map(x => x.slice(1, -1)))];
+  const off = named.filter(n => ctx.known.includes(n) && !ctx.offered.includes(n));
+  if (!off.length) return '';
+  return `\n\nNot switched on for this person: ${off.join(', ')}. Where the steps need one of these, tell the person it is not switched on `
+    + '(an administrator switches tools on in Setup -> Tools) and do not try to get the same data another way, for example with database queries.';
+}
+
+const SKILL_TOOLS = ['load_skill', 'find_skill', 'read_skill_file', 'no_skill'];
 
 const PROMPT_HEAD = 'Skills: written instructions from the facility for particular tasks. '
   + 'When the question matches the description of a skill below, first call load_skill with its name, then follow the steps it gives. '
@@ -334,10 +363,14 @@ async function forAnswer(pool, level = 'standard', groups = [], question = '') {
       + `${q.when ? `\n  When to use: ${q.when}` : ''}${q.examples.length ? `\n  Example requests: ${q.examples.map(e => `"${e}"`).join('; ')}` : ''}`;
   };
   const others = rows.filter(r => !chosen.includes(r));
+  // The person turned a group on: the backend picks the skill when the words make it plain
+  // (or the group has one skill) and loads it before the model starts; otherwise the model's
+  // first round offers only the skill tools, so it must pick one (or say none fits) first.
+  const group = chosen.length ? groupPick(chosen, question, groupNames) : null;
   const prompt = chosen.length
-    ? `${PROMPT_HEAD}\nFor this question the person turned on the ${groupNames.join(' and ')} skills:\n${chosen.map(detail).join('\n')}`
+    ? `${PROMPT_HEAD}\nFor this question the person turned on the ${group.label} skills:\n${chosen.map(detail).join('\n')}`
       + `${others.length ? `\nOther skills:\n${others.map(r => `- ${r.name}: ${short(r.description).replace(/\s+/g, ' ')}`).join('\n')}` : ''}\n`
-      + CHOOSE_RULE + rankingText(chosen, question)
+      + groupRule(group.label) + rankingText(chosen, question)
     : `${PROMPT_HEAD}\n${rows.map(r => `- ${r.name}: ${short(r.description).replace(/\s+/g, ' ')}`).join('\n')}\n${CHOOSE_RULE}`;
   const find = (wanted) => {
     const w = String(wanted || '').trim().toLowerCase();
@@ -366,7 +399,7 @@ async function forAnswer(pool, level = 'standard', groups = [], question = '') {
       const extra = files.length
         ? `\n\nReference files of this skill (read one with read_skill_file when the steps need it): ${files.map(f => `${f.name} (${f.chars} characters)`).join(', ')}.`
         : '';
-      return `Skill "${r.name}". Follow these steps:\n\n${body}${extra}`;
+      return `Skill "${r.name}". Follow these steps, with the tools they name:\n\n${body}${extra}${missingTools(body, ctx)}`;
     }
   };
 
@@ -421,8 +454,21 @@ async function forAnswer(pool, level = 'standard', groups = [], question = '') {
           : top >= 0.25 ? `Best: ${ranked[0].r.name}. Load it with load_skill if it fits the request.` : 'None fits well: answer without a skill, or ask the person.');
     }
   };
+  const noSkill = {
+    key: 'no_skill',
+    name: 'No skill fits',
+    labelFor: () => `No ${group.label} skill fits`,
+    definition: {
+      name: 'no_skill',
+      description: `Says that none of the ${group ? group.label : ''} skills the person turned on fits this question. Call it only after comparing the question with every one of them; after it you may use the other tools.`,
+      parameters: { type: 'object', properties: { reason: { type: 'string', description: 'In a few words, why none fits' } }, required: [] }
+    },
+    run: async () => `None of the ${group.label} skills fits this question. You may now use the other tools. `
+      + `Start your answer with the line "(No ${group.label} skill matched this question.)".`
+  };
   const withFiles = new Set((await pool.query('SELECT DISTINCT skill_id FROM ai_skill_files')).map(f => Number(f.skill_id)));
-  return { prompt, tools: rows.some(r => withFiles.has(Number(r.id))) ? [loadSkill, findSkill, readSkillFile] : [loadSkill, findSkill] };
+  const skillTools = rows.some(r => withFiles.has(Number(r.id))) ? [loadSkill, findSkill, readSkillFile] : [loadSkill, findSkill];
+  return { prompt, tools: group ? [...skillTools, noSkill] : skillTools, group };
 }
 
 // Ready-made skills that come with the module (backend/skills/*.md): an
@@ -438,4 +484,4 @@ function ready() {
   });
 }
 
-module.exports = { MAX, TEMPLATE, parse, check, list, get, save, setEnabled, remove, forAnswer, ready, versions, version, restore, quick, byCommand, view, score, COMMAND_RE };
+module.exports = { MAX, TEMPLATE, parse, check, list, get, save, setEnabled, remove, forAnswer, ready, versions, version, restore, quick, byCommand, view, score, groupPick, missingTools, SKILL_TOOLS, COMMAND_RE };
