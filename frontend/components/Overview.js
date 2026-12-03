@@ -34,7 +34,7 @@ function Overview({ title, items, coreApi, stateKey }) {
               <tr>
                 <td style={{ ...S.td, padding: '6px 12px' }}><span style={S.chip(STATUS[i.status].color)} title={STATUS[i.status].help}>{STATUS[i.status].text}</span></td>
                 <td style={{ ...S.td, padding: '6px 12px' }}>{i.name}</td>
-                <td style={{ ...S.td, padding: '6px 12px', color: '#666' }}>{i.note}</td>
+                <td style={{ ...S.td, padding: '6px 12px', ...S.muted }}>{i.note}</td>
               </tr>
             )}
           />

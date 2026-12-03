@@ -9,6 +9,13 @@
 // corner back, Escape cancels) and trace (draw the contour freehand).
 import React, { useEffect, useRef, useState } from 'react';
 
+// Core's theme colours. SVG attributes do not read CSS variables, so colours go in style.
+const HI = 'var(--accent)';
+const MARK = 'var(--brand-light)';
+const OUTLINE = 'var(--chrome)';
+const LIGHT = 'var(--on-chrome)';
+const wash = pct => `color-mix(in srgb, var(--accent) ${pct}%, transparent)`;
+
 export const TOOLS = ['select', 'point', 'box', 'polygon', 'trace'];
 export const TOOL_LABEL = { select: 'Select', point: 'Add point', box: 'Add box', polygon: 'Draw contour', trace: 'Trace contour' };
 export const TOOL_HELP = {
@@ -121,7 +128,7 @@ export default function Overlay({ image, marks, selected, tool, onAdd, onSelect,
     if (w >= 2 && h >= 2) onAdd({ kind: 'box', x: r4(x / W), y: r4(y / H), w: r4(w / W), h: r4(h / H) });
   };
 
-  const colour = (m, i) => (i === selected ? '#ff9800' : (colourOf && colourOf(m, i)) || '#00e5ff');
+  const colour = (m, i) => (i === selected ? HI : (colourOf && colourOf(m, i)) || MARK);
   const stroke = { fill: 'none', strokeWidth: 2 / zoom, vectorEffect: 'non-scaling-stroke' };
   const handle = unit / 160;
   const sel = !readOnly && tool === 'select' ? marks.find(x => x.i === selected && x.m.kind === 'polygon') : null;
@@ -151,14 +158,14 @@ export default function Overlay({ image, marks, selected, tool, onAdd, onSelect,
         const name = `${i + 1}${m.label ? ` ${m.label}` : ''}${Number.isInteger(m.number) ? ` #${m.number}` : ''}`;
         const pts = sel && sel.i === i ? selPoints : m.kind === 'polygon' ? (m.points || []).map(p => [px(m, 'x', p[0]), px(m, 'y', p[1])]) : null;
         let shape;
-        if (m.kind === 'box') shape = <rect x={x} y={y} width={px(m, 'x', m.w || 0)} height={px(m, 'y', m.h || 0)} stroke={colour(m, i)} {...stroke} />;
-        else if (m.kind === 'polygon') shape = <polygon points={pts.map(p => p.join(',')).join(' ')} stroke={colour(m, i)} {...stroke} fill={i === selected ? 'rgba(255,152,0,0.08)' : 'none'} />;
+        if (m.kind === 'box') shape = <rect x={x} y={y} width={px(m, 'x', m.w || 0)} height={px(m, 'y', m.h || 0)} {...stroke} style={{ stroke: colour(m, i) }} />;
+        else if (m.kind === 'polygon') shape = <polygon points={pts.map(p => p.join(',')).join(' ')} {...stroke} style={{ stroke: colour(m, i), fill: i === selected ? wash(8) : 'none' }} />;
         else {
           shape = (
             <>
-              <circle cx={x} cy={y} r={unit / 120} stroke={colour(m, i)} {...stroke} />
-              <line x1={x - unit / 60} y1={y} x2={x + unit / 60} y2={y} stroke={colour(m, i)} strokeWidth={1 / zoom} vectorEffect="non-scaling-stroke" />
-              <line x1={x} y1={y - unit / 60} x2={x} y2={y + unit / 60} stroke={colour(m, i)} strokeWidth={1 / zoom} vectorEffect="non-scaling-stroke" />
+              <circle cx={x} cy={y} r={unit / 120} {...stroke} style={{ stroke: colour(m, i) }} />
+              <line x1={x - unit / 60} y1={y} x2={x + unit / 60} y2={y} style={{ stroke: colour(m, i) }} strokeWidth={1 / zoom} vectorEffect="non-scaling-stroke" />
+              <line x1={x} y1={y - unit / 60} x2={x} y2={y + unit / 60} style={{ stroke: colour(m, i) }} strokeWidth={1 / zoom} vectorEffect="non-scaling-stroke" />
             </>
           );
         }
@@ -167,7 +174,7 @@ export default function Overlay({ image, marks, selected, tool, onAdd, onSelect,
         return (
           <g key={i} data-mark={i} onPointerDown={(e) => { if (!readOnly && tool === 'select') { e.stopPropagation(); onSelect(i); } }} style={{ cursor: !readOnly && tool === 'select' ? 'pointer' : undefined }}>
             {shape}
-            <text x={lx} y={ly - unit / 150} fontSize={unit / 45} fill={colour(m, i)} stroke="black" strokeWidth={unit / 900} paintOrder="stroke">{name}</text>
+            <text x={lx} y={ly - unit / 150} fontSize={unit / 45} style={{ fill: colour(m, i), stroke: OUTLINE }} strokeWidth={unit / 900} paintOrder="stroke">{name}</text>
           </g>
         );
       })}
@@ -176,23 +183,23 @@ export default function Overlay({ image, marks, selected, tool, onAdd, onSelect,
         const mid = [(p[0] + q[0]) / 2, (p[1] + q[1]) / 2];
         return (
           <React.Fragment key={k}>
-            <circle cx={mid[0]} cy={mid[1]} r={handle * 0.6} fill="white" fillOpacity="0.5" stroke="#ff9800" strokeWidth={1 / zoom} vectorEffect="non-scaling-stroke" style={{ cursor: 'copy' }}
+            <circle cx={mid[0]} cy={mid[1]} r={handle * 0.6} fillOpacity="0.5" strokeWidth={1 / zoom} vectorEffect="non-scaling-stroke" style={{ fill: LIGHT, stroke: HI, cursor: 'copy' }}
               data-testid="contour-midpoint" onPointerDown={(e) => { const pts = [...selPoints]; pts.splice(k + 1, 0, mid); startMove(e, k + 1, pts); }} />
-            <rect x={p[0] - handle} y={p[1] - handle} width={handle * 2} height={handle * 2} fill="#ff9800" stroke="black" strokeWidth={1 / zoom} vectorEffect="non-scaling-stroke" style={{ cursor: 'move' }}
+            <rect x={p[0] - handle} y={p[1] - handle} width={handle * 2} height={handle * 2} strokeWidth={1 / zoom} vectorEffect="non-scaling-stroke" style={{ fill: HI, stroke: OUTLINE, cursor: 'move' }}
               data-testid="contour-corner"
               onPointerDown={e => startMove(e, k, selPoints)} />
           </React.Fragment>
         );
       })}
       {drag && <rect x={Math.min(drag.x0, drag.x1)} y={Math.min(drag.y0, drag.y1)} width={Math.abs(drag.x1 - drag.x0)} height={Math.abs(drag.y1 - drag.y0)}
-        fill="rgba(255,152,0,0.15)" stroke="#ff9800" strokeDasharray="6 4" strokeWidth={2 / zoom} vectorEffect="non-scaling-stroke" />}
+        style={{ fill: wash(15), stroke: HI }} strokeDasharray="6 4" strokeWidth={2 / zoom} vectorEffect="non-scaling-stroke" />}
       {poly && (
         <>
-          <polyline points={poly.map(p => p.join(',')).join(' ')} fill="rgba(255,152,0,0.1)" stroke="#ff9800" strokeDasharray="6 4" strokeWidth={2 / zoom} vectorEffect="non-scaling-stroke" />
-          {poly.map((p, k) => <circle key={k} cx={p[0]} cy={p[1]} r={k === 0 ? near / 2 : handle * 0.8} fill={k === 0 ? 'rgba(255,152,0,0.4)' : '#ff9800'} stroke="black" strokeWidth={1 / zoom} vectorEffect="non-scaling-stroke" />)}
+          <polyline points={poly.map(p => p.join(',')).join(' ')} style={{ fill: wash(10), stroke: HI }} strokeDasharray="6 4" strokeWidth={2 / zoom} vectorEffect="non-scaling-stroke" />
+          {poly.map((p, k) => <circle key={k} cx={p[0]} cy={p[1]} r={k === 0 ? near / 2 : handle * 0.8} style={{ fill: k === 0 ? wash(40) : HI, stroke: OUTLINE }} strokeWidth={1 / zoom} vectorEffect="non-scaling-stroke" />)}
         </>
       )}
-      {trace && <polyline points={trace.map(p => p.join(',')).join(' ')} fill="none" stroke="#ff9800" strokeWidth={2 / zoom} vectorEffect="non-scaling-stroke" />}
+      {trace && <polyline points={trace.map(p => p.join(',')).join(' ')} style={{ fill: 'none', stroke: HI }} strokeWidth={2 / zoom} vectorEffect="non-scaling-stroke" />}
     </svg>
   );
 }

@@ -35,9 +35,9 @@ function ConfigPanel({ coreApi, initialStatus }) {
   return (
     <div>
       <div style={{ display: 'flex', alignItems: 'center', marginBottom: '10px' }}>
-        <h3 style={{ margin: 0, fontSize: '16px', flex: 1 }}>Configuration</h3>
+        <div style={{ ...S.heading, margin: 0, flex: 1 }}>Configuration</div>
         <button
-          style={{ padding: '5px 10px', color: 'white', border: 'none', borderRadius: '4px', cursor: 'pointer', fontSize: '12px', backgroundColor: S.GREY }}
+          style={S.button(S.GREY, refreshing)}
           onClick={refresh}
           disabled={refreshing}
         >
@@ -81,7 +81,7 @@ function ConfigPanel({ coreApi, initialStatus }) {
         )}
       />
 
-      <h3 style={{ fontSize: '16px', marginTop: '25px' }}>Models</h3>
+      <div style={S.heading}>Models</div>
       {config.models.length === 0 ? (
         <div style={S.empty}>No models configured.</div>
       ) : (

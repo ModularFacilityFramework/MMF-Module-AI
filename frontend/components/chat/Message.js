@@ -42,7 +42,7 @@ function AnswerImage({ file, loadImage }) {
     loadImage(file).then(u => alive && setSrc(u)).catch(() => {});
     return () => { alive = false; };
   }, [file, loadImage]);
-  return src ? <img src={src} alt={file.name} data-testid="answer-image" style={{ maxWidth: '100%', maxHeight: '480px', display: 'block', margin: '8px 0', border: '1px solid #eee' }} /> : null;
+  return src ? <img src={src} alt={file.name} data-testid="answer-image" style={{ maxWidth: '100%', maxHeight: '480px', display: 'block', margin: '8px 0', border: '1px solid var(--line)' }} /> : null;
 }
 
 function FileChip({ file, title, onDownload }) {

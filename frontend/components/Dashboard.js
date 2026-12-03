@@ -1,6 +1,6 @@
 // The module's top-level content (passed to registerDashboardTab in
 // frontend/index.js). Core's Dashboard wrapper already applies the page
-// padding, so this starts directly with the module's own sub-tab bar
+// padding (8 px), so this starts directly with the module's own sub-tab bar
 // (docs/MFF-Core_module-ui-guide.md, "Sub-tab bar").
 //
 // Tabs: Chat (everyone with module access), Training data (the manifest page
@@ -12,6 +12,7 @@ import ChatTab from './ChatTab';
 import SetupTab from './SetupTab';
 import TrainingTab from './TrainingTab';
 import * as S from './styles';
+import layout from './layout.module.css';
 
 const TAB_KEYS = ['chat', 'training', 'setup'];
 
@@ -48,7 +49,7 @@ function Dashboard({ coreApi }) {
   if ((canSetup === null && activeTab === 'setup') || (canTraining === null && activeTab === 'training')) return <div style={S.loading}>Loading...</div>;
 
   return (
-    <div>
+    <div className={layout.root}>
       <div style={S.subTabBar}>
         {tabs.map(tab => (
           <div key={tab.key} style={S.subTab(tab.key === shown)} onClick={() => setActiveTab(tab.key)}>

@@ -148,7 +148,7 @@ function History({ coreApi, id, readOnly, reload, onRestored }) {
       {open && shown && (
         <div style={{ marginTop: '8px' }} data-testid="skill-version">
           <div style={S.small}>Version {shown.version}, saved {when(shown.savedAt)} ({shown.action}){shown.files.length ? `, with ${shown.files.map(f => f.name).join(', ')}` : ''}. Read-only.</div>
-          <pre style={{ ...mono, whiteSpace: 'pre-wrap', background: '#f8f9fa', border: '1px solid #dee2e6', padding: '8px', maxHeight: '320px', overflow: 'auto' }}>{shown.content}</pre>
+          <pre style={{ ...S.pre, ...mono, whiteSpace: 'pre-wrap', maxHeight: '320px' }}>{shown.content}</pre>
         </div>
       )}
     </div>
@@ -226,7 +226,7 @@ function Editor({ coreApi, api, data, draft, setDraft, resetDraft, tooBig, readO
   const tags = [...new Set(data.skills.map(s => s.tag).filter(Boolean))].sort();
   const limit = shown === 'SKILL.md' ? data.max.skillChars : data.max.fileChars;
   return (
-    <div style={{ border: '1px solid #dee2e6', borderRadius: '4px', padding: '14px', marginBottom: '15px' }} data-testid="skill-editor">
+    <div style={{ ...S.panel, padding: '14px', marginBottom: '15px' }} data-testid="skill-editor">
       <div style={{ fontSize: '14px', fontWeight: 600, marginBottom: '8px' }}>
         {readOnly ? 'Skill' : draft.id ? 'Edit skill' : 'New skill'}: {front.name || '(no name yet)'}
       </div>
@@ -344,7 +344,7 @@ function SkillsPanel({ coreApi }) {
 
   return (
     <div>
-      <div style={{ backgroundColor: '#f8f9fa', border: '1px solid #dee2e6', borderRadius: '4px', padding: '12px 16px', marginBottom: '15px', fontSize: '13px' }}>
+      <div style={S.infoPanel}>
         <strong>What is a skill?</strong> A skill is a short set of written instructions for one kind of task, for example how this
         facility wants a buffer recipe or a booking request written. The AI always sees the name and description of every skill
         that is on. When a question matches a description, the AI loads that skill's steps (and, if the steps say so, its reference

@@ -44,7 +44,7 @@ export function viewRows(record, marks, pending) {
 }
 
 const VERDICT_COLOUR = { validated: S.GREEN, rejected: S.RED };
-export const verdictColour = (row) => (row.verdict ? VERDICT_COLOUR[row.verdict] : row.flagged ? '#ff5252' : null);
+export const verdictColour = (row) => (row.verdict ? VERDICT_COLOUR[row.verdict] : row.flagged ? S.C.warn : null);
 const fmt = (v, d = 0) => (v === null || v === undefined ? '-' : Number(v).toLocaleString('en-GB', { maximumFractionDigits: d, minimumFractionDigits: d }));
 
 // The result Scouteum worked out, from record.data.
@@ -63,7 +63,7 @@ export function RotationResult({ record, rows }) {
     ['Image centre', Array.isArray(cal.centre_px) ? `${fmt(cal.centre_px[0], 1)}, ${fmt(cal.centre_px[1], 1)} px` : '-', null]
   ];
   return (
-    <div style={{ display: 'flex', flexWrap: 'wrap', gap: '6px 18px', margin: '8px 0', padding: '8px 10px', background: '#f8f9fa', borderRadius: '4px' }} data-testid="rotation-result">
+    <div style={{ display: 'flex', flexWrap: 'wrap', gap: '6px 18px', margin: '8px 0', padding: '8px 10px', background: S.C.surfaceAlt, borderRadius: '4px' }} data-testid="rotation-result">
       {items.map(([k, v, hint]) => (
         <div key={k} style={{ minWidth: '120px' }}>
           <div style={S.small}>{k}</div>
@@ -82,14 +82,14 @@ export function ScoreStrip({ rows, index, onGo }) {
   return (
     <svg viewBox={`0 0 ${rows.length * w} ${h + 14}`} style={{ width: '100%', maxWidth: `${rows.length * 16}px`, height: '62px', display: 'block', margin: '6px 0' }} data-testid="score-strip" role="img"
       aria-label="Agreement score of every view">
-      <line x1="0" x2={rows.length * w} y1={h - VIEW_THRESHOLD * h} y2={h - VIEW_THRESHOLD * h} stroke="#adb5bd" strokeDasharray="2 2" strokeWidth="0.5" />
+      <line x1="0" x2={rows.length * w} y1={h - VIEW_THRESHOLD * h} y2={h - VIEW_THRESHOLD * h} style={{ stroke: S.C.line }} strokeDasharray="2 2" strokeWidth="0.5" />
       {rows.map((r) => {
         const s = r.score ?? 0;
         return (
           <g key={r.i} onClick={() => onGo(r.i)} style={{ cursor: 'pointer' }} data-view={r.i}>
-            <rect x={r.i * w} y="0" width={w} height={h + 14} fill={r.i === index ? '#e8f1ff' : 'transparent'} />
-            <rect x={r.i * w + 2} y={h - s * h} width={w - 4} height={Math.max(1, s * h)} fill={verdictColour(r) || '#90a4ae'} opacity={r.pending ? 0.6 : 1} />
-            {r.flagged && <text x={r.i * w + w / 2} y={h + 11} fontSize="9" textAnchor="middle" fill="#d32f2f">!</text>}
+            <rect x={r.i * w} y="0" width={w} height={h + 14} style={{ fill: r.i === index ? S.tint(S.C.brand) : 'transparent' }} />
+            <rect x={r.i * w + 2} y={h - s * h} width={w - 4} height={Math.max(1, s * h)} style={{ fill: verdictColour(r) || S.C.inkMuted }} opacity={r.pending ? 0.6 : 1} />
+            {r.flagged && <text x={r.i * w + w / 2} y={h + 11} fontSize="9" textAnchor="middle" style={{ fill: S.C.warn }}>!</text>}
             <title>{`View ${r.n}, ${r.angle}°: score ${r.score ?? '-'}${r.flagged ? ', flagged' : ''}${r.verdict ? `, ${r.verdict === 'validated' ? 'approved' : 'rejected'}${r.pending ? ' (not sent yet)' : ''}` : ''}`}</title>
           </g>
         );
@@ -113,9 +113,9 @@ export function ViewTable({ coreApi, rows, index, onGo }) {
         { key: 'verdict', label: 'Verdict' }, { key: 'source', label: 'Outline from' }]}
       rowKey={r => r.i}
       renderRow={r => (
-        <tr onClick={() => onGo(r.i)} style={{ cursor: 'pointer', backgroundColor: r.i === index ? '#e8f1ff' : undefined }}>
+        <tr onClick={() => onGo(r.i)} style={{ cursor: 'pointer', backgroundColor: r.i === index ? S.tint(S.C.brand) : undefined }}>
           <td style={S.td}>{r.n}</td><td style={S.td}>{fmt(r.angle, 1)}</td><td style={S.td}>{r.score === null ? '-' : fmt(r.score, 2)}</td>
-          <td style={{ ...S.td, color: '#d32f2f' }}>{r.flagged ? 'flagged' : ''}</td>
+          <td style={{ ...S.td, color: S.C.warn, fontWeight: 600 }}>{r.flagged ? 'flagged' : ''}</td>
           <td style={S.td}>{r.verdict ? <span style={S.chip(VERDICT_COLOUR[r.verdict])}>{r.verdict === 'validated' ? 'approved' : 'rejected'}{r.pending ? ' *' : ''}</span> : '-'}</td>
           <td style={S.td}>{r.contour ? r.source || '-' : 'no outline'}</td>
         </tr>

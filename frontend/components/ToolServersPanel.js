@@ -50,8 +50,8 @@ function ServerOperations({ coreApi, server }) {
           renderRow={o => (
             <tr>
               <td style={{ ...S.td, fontFamily: 'monospace', fontSize: '12px' }}>{o.name}</td>
-              <td style={{ ...S.td, fontFamily: 'monospace', fontSize: '11px', color: '#666' }}>{o.tool}</td>
-              <td style={{ ...S.td, color: '#666' }}>{o.about || '-'}</td>
+              <td style={{ ...S.td, fontFamily: 'monospace', fontSize: '11px', ...S.muted }}>{o.tool}</td>
+              <td style={{ ...S.td, ...S.muted }}>{o.about || '-'}</td>
             </tr>
           )}
         />
@@ -94,7 +94,7 @@ function ToolServersPanel({ coreApi }) {
 
   return (
     <div>
-      <div style={{ backgroundColor: '#f8f9fa', border: '1px solid #dee2e6', borderRadius: '4px', padding: '12px 16px', marginBottom: '15px', fontSize: '13px' }}>
+      <div style={S.infoPanel}>
         <strong>What is a tool server?</strong> A separate program that gives the AI more tools, for example to look up protein
         structures (PDBe) or scientific articles and genes (BioMCP). Servers of one family (for example PDBe API and PDBe Search) are
         ONE tool of the AI: each tool of the servers is an operation of it, and the AI picks the operation it needs. Tick a family to
@@ -103,7 +103,7 @@ function ToolServersPanel({ coreApi }) {
       {error && <div style={S.errorBanner}>{error}</div>}
 
       {canEdit && (
-        <div style={{ border: '1px solid #dee2e6', borderRadius: '4px', padding: '12px', marginBottom: '15px', fontSize: '13px' }} data-testid="add-server">
+        <div style={{ ...S.panel, marginBottom: '15px', fontSize: '13px' }} data-testid="add-server">
           <div style={{ fontWeight: 600, marginBottom: '6px' }}>Add a server</div>
           <input style={{ ...S.field, width: '200px' }} aria-label="Server name" placeholder="Name, for example PDBe API" value={form.name} onChange={e => setDraft({ ...form, name: e.target.value })} />{' '}
           <input style={{ ...S.field, width: '300px' }} aria-label="Server address" placeholder="Address, for example http://127.0.0.1:8901/api/" value={form.url} onChange={e => setDraft({ ...form, url: e.target.value })} />{' '}

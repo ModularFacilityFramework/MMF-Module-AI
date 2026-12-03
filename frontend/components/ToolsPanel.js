@@ -16,10 +16,10 @@ const RISK = { 'reads only': S.GREEN, 'makes new files': S.BLUE, 'reads your MFF
 
 function ToolCard({ tool, data, act }) {
   return (
-    <div style={{ border: '1px solid #dee2e6', borderRadius: '4px', padding: '14px', marginBottom: '10px' }} data-testid={`tool-${tool.key}`}>
+    <div style={{ ...S.panel, padding: '14px', marginBottom: '10px' }} data-testid={`tool-${tool.key}`}>
       <div style={{ fontSize: '14px', fontWeight: 600 }}>
         {tool.name}{' '}
-        {tool.mcp && <span style={S.chip('#17a2b8')} title={`Tool servers ${tool.mcp.servers.map(x => x.name).join(', ')}: ${tool.mcp.operations} operations`}>MCP</span>}
+        {tool.mcp && <span style={S.chip(S.INFO)} title={`Tool servers ${tool.mcp.servers.map(x => x.name).join(', ')}: ${tool.mcp.operations} operations`}>MCP</span>}
         <span style={S.chip(RISK[tool.risk] || S.GREY)}>{tool.risk}</span>
         {tool.installed && <span style={S.chip(tool.enabled ? S.GREEN : S.GREY)}>{tool.enabled ? 'on' : 'off'}</span>}
       </div>
@@ -106,7 +106,7 @@ function ToolsPanel({ coreApi }) {
 
   return (
     <div>
-      <div style={{ backgroundColor: '#f8f9fa', border: '1px solid #dee2e6', borderRadius: '4px', padding: '12px 16px', marginBottom: '15px', fontSize: '13px' }}>
+      <div style={S.infoPanel}>
         <strong>What is a tool?</strong> A tool lets the AI do something it cannot do by just writing text: look up today's date,
         read the rest of a long file, work out a sum exactly. The AI asks to use the tool, MFF runs it, and the result goes back to
         the AI. Tools run only inside MFF, as the person asking, with that person's permissions. The chat shows every time a tool is used.
@@ -167,7 +167,7 @@ function ToolsPanel({ coreApi }) {
           renderRow={d => (
                 <tr>
                   <td style={{ ...S.td, fontFamily: 'monospace', fontSize: '12px' }}>{d.name}</td><td style={S.td}>{d.area}</td>
-                  <td style={S.td}>{levelOf(d.audience) === 'advanced' ? 'advanced' : 'standard (everyone)'}{!d.indexed && <div style={S.small}>not in INDEX.json: default</div>}</td><td style={{ ...S.td, color: '#666' }}>{d.summary}</td>
+                  <td style={S.td}>{levelOf(d.audience) === 'advanced' ? 'advanced' : 'standard (everyone)'}{!d.indexed && <div style={S.small}>not in INDEX.json: default</div>}</td><td style={{ ...S.td, ...S.muted }}>{d.summary}</td>
                 </tr>
           )}
         />

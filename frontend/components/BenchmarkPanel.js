@@ -25,7 +25,7 @@ function Bars({ rows, unit }) {
   return rows.map(r => (
     <div key={r.label} style={{ display: 'flex', alignItems: 'center', fontSize: '12px', marginBottom: '4px' }}>
       <span style={{ width: '200px' }}>{r.label}</span>
-      <span style={{ flex: 1, backgroundColor: '#f8f9fa' }}>
+      <span style={{ flex: 1, backgroundColor: S.C.surfaceAlt }}>
         <span style={{ display: 'block', height: '14px', width: `${(100 * (r.value || 0)) / max}%`, backgroundColor: S.BLUE, borderRadius: '2px' }} />
       </span>
       <span style={{ width: '110px', textAlign: 'right' }}>{r.value === null ? '-' : `${r.value.toFixed(1)} ${unit}`}</span>
@@ -116,17 +116,17 @@ function Results({ coreApi, run, runId, view, set, canScore, reload }) {
       <div style={{ margin: '12px 0', fontSize: '13px' }}>
         <label style={{ marginRight: '16px' }}><input type="checkbox" checked={view.showAnswers} onChange={e => set({ showAnswers: e.target.checked })} /> Show the answers</label>
         {canScore && <label style={{ marginRight: '16px' }}><input type="checkbox" checked={view.blind} onChange={e => set({ blind: e.target.checked })} /> Hide model names until all answers are scored</label>}
-        <button type="button" style={S.button('#17a2b8')} onClick={download}>Download CSV</button>
+        <button type="button" style={S.button(S.GREY)} onClick={download}>Download CSV</button>
       </div>
       {error && <div style={S.errorBanner}>{error}</div>}
       {view.showAnswers && questions.map(q => (
-        <div key={q.promptId} style={{ border: '1px solid #dee2e6', borderRadius: '4px', padding: '12px', marginBottom: '10px' }}>
+        <div key={q.promptId} style={{ ...S.panel, marginBottom: '10px' }}>
           <div style={{ fontWeight: 600, fontSize: '13px' }}>{q.title}</div>
           <div style={{ ...S.small, whiteSpace: 'pre-wrap', maxHeight: '90px', overflow: 'auto' }}>{q.prompt}</div>
           {mix(run.results.filter(r => r.promptId === q.promptId), q.promptId).map((r, i) => {
             const masked = hide && r.pass === null;
             return (
-              <div key={r.id} style={{ borderTop: '1px solid #eee', marginTop: '8px', paddingTop: '8px' }}>
+              <div key={r.id} style={{ borderTop: `1px solid ${S.C.line}`, marginTop: '8px', paddingTop: '8px' }}>
                 <div style={{ fontSize: '12px' }}>
                   <strong>{masked ? `Answer ${'ABCDEFGH'[i]}` : label(r.keyword)}</strong>{' '}
                   {r.pass !== null && <span style={S.chip(r.pass ? S.GREEN : S.RED)}>{r.pass ? 'correct' : 'wrong'}</span>}
@@ -138,7 +138,7 @@ function Results({ coreApi, run, runId, view, set, canScore, reload }) {
                   <div style={S.small}>
                     Score:{' '}
                     {[1, 2, 3, 4, 5].map(n => (
-                      <button key={n} type="button" aria-label={`Score ${n}`} style={S.button(r.score === n ? S.BLUE : '#adb5bd')} onClick={() => score(r, n)}>{n}</button>
+                      <button key={n} type="button" aria-label={`Score ${n}`} style={S.button(r.score === n ? S.BLUE : S.GREY)} onClick={() => score(r, n)}>{n}</button>
                     ))}
                     1 = poor, 5 = excellent
                   </div>
@@ -165,7 +165,7 @@ function Prompts({ api, data, reload, usePageState }) {
   return (
     <div>
       {data.prompts.map(p => (
-        <div key={p.id} style={{ display: 'flex', alignItems: 'center', fontSize: '13px', borderBottom: '1px solid #eee', padding: '6px 0' }}>
+        <div key={p.id} style={{ display: 'flex', alignItems: 'center', fontSize: '13px', borderBottom: `1px solid ${S.C.line}`, padding: '6px 0' }}>
           <input type="checkbox" aria-label={`Use ${p.title}`} disabled={!data.canEdit} checked={p.enabled} onChange={e => act(() => api.put(`/ai/setup/benchmark/prompts/${p.id}`, { ...p, enabled: e.target.checked }))} />
           <span style={{ flex: 1, margin: '0 8px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}><strong>{p.title}</strong> <span style={S.small}>{p.prompt}</span></span>
           <span style={{ ...S.small, marginRight: '8px' }}>{p.check ? 'checked automatically' : 'scored by hand'}</span>
@@ -178,7 +178,7 @@ function Prompts({ api, data, reload, usePageState }) {
       )}
       {error && <div style={S.errorBanner}>{error}</div>}
       {data.canEdit && draft && (
-        <div style={{ border: '1px solid #dee2e6', borderRadius: '4px', padding: '12px', marginTop: '10px' }}>
+        <div style={{ ...S.panel, marginTop: '10px' }}>
           <input style={{ ...S.field, width: '260px' }} placeholder="Title" aria-label="Title" maxLength={100} value={draft.title} onChange={e => setDraft(d => ({ ...d, title: e.target.value }))} />{' '}
           <select style={S.field} aria-label="Kind" value={draft.kind} onChange={e => setDraft(d => ({ ...d, kind: e.target.value }))}>
             {Object.entries(KIND).map(([k, l]) => <option key={k} value={k}>{l}</option>)}

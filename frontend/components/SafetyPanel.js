@@ -53,7 +53,7 @@ function SafetyPanel({ coreApi }) {
 
   return (
     <div>
-      <div style={{ backgroundColor: '#f8f9fa', border: '1px solid #dee2e6', borderRadius: '4px', padding: '12px 16px', marginBottom: '15px', fontSize: '13px' }}>
+      <div style={S.infoPanel}>
         <strong>How the AI is kept safe.</strong> Every question and every answer is read by a small guard model (Qwen3Guard) on the
         AI server, which blocks requests about weapons, hacking, terrorism and the like. A question about self-harm gets a kind answer
         with where to find help, never a bare refusal. The scope check keeps the AI to MFF, the facility and its servers, structural

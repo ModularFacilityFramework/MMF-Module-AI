@@ -264,7 +264,7 @@ function TrainingRecord({ coreApi, id, cases, onClose, onChanged, onGone }) {
   ].filter(Boolean).join(' · ');
 
   return (
-    <div style={{ border: '1px solid #dee2e6', borderRadius: '4px', padding: '12px', margin: '15px 0' }} data-testid="training-record">
+    <div style={{ ...S.panel, margin: '15px 0' }} data-testid="training-record">
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
         <div>
           <span style={{ fontWeight: 600 }}>{c.label}</span> <span style={S.chip(STATUS_COLOUR[status] || S.GREY)}>{status}</span>
@@ -291,7 +291,7 @@ function TrainingRecord({ coreApi, id, cases, onClose, onChanged, onGone }) {
           {rotation ? (
             <span style={{ fontSize: '13px' }} data-testid="view-line">
               <b>View {index + 1} of {images.length}</b> · {row.angle}° · agreement {row.score === null ? '-' : row.score.toFixed(2)}
-              {row.flagged && <span style={{ color: '#d32f2f', fontWeight: 600 }}> · flagged</span>}
+              {row.flagged && <span style={{ color: S.C.warn, fontWeight: 600 }}> · flagged</span>}
               {row.verdict && ' '}
               {row.verdict && <span style={S.chip(row.verdict === 'validated' ? S.GREEN : S.RED)}>{row.verdict === 'validated' ? 'approved' : 'rejected'}{row.pending ? ' (not sent yet)' : ''}</span>}
               {!row.contour && <span style={S.small}> · no outline</span>}
@@ -328,7 +328,7 @@ function TrainingRecord({ coreApi, id, cases, onClose, onChanged, onGone }) {
         <div style={{ ...S.small, minHeight: '2.6em', marginTop: '-4px' }}>{TOOL_HELP[toolState.tool]}{rotation && (toolState.tool === 'polygon' || toolState.tool === 'trace') ? ' The new outline replaces this view\'s outline.' : ''}</div>
       )}
       {image ? (
-        <div style={{ position: 'relative', display: 'inline-block', maxWidth: '100%', lineHeight: 0, background: '#222', overflow: 'hidden' }}>
+        <div style={{ position: 'relative', display: 'inline-block', maxWidth: '100%', lineHeight: 0, background: S.C.chrome, overflow: 'hidden' }}>
           <div style={{ position: 'relative', transformOrigin: `${focus.x * 100}% ${focus.y * 100}%`,
             transform: zoom > 1 ? `translate(${(0.5 - focus.x) * 100}%, ${(0.5 - focus.y) * 100}%) scale(${zoom})` : undefined }}>
             {shown
@@ -397,7 +397,7 @@ function TrainingRecord({ coreApi, id, cases, onClose, onChanged, onGone }) {
           head={[{ key: 'n', label: '#' }, { key: 'kind', label: 'Kind' }, { key: 'label', label: 'Label' }, { key: 'number', label: 'Number' }, { key: 'x', label: 'x' }, { key: 'y', label: 'y' }, { key: 'w', label: 'Width' }, { key: 'h', label: 'Height' }, { key: 'units', label: 'Units' }, { key: 'actions', label: '' }]}
           rowKey={m => m.i}
           renderRow={m => (
-            <tr style={{ backgroundColor: m.i === selectedMark ? '#fff3e0' : undefined }} onClick={() => setSelectedMark(m.i)}>
+            <tr style={{ backgroundColor: m.i === selectedMark ? S.tint(S.C.accent, 20) : undefined }} onClick={() => setSelectedMark(m.i)}>
               <td style={S.td}>{m.n}</td><td style={S.td}>{m.kind}{m.kind === 'polygon' ? ` (${(m.points || []).length} points)` : ''}</td>
               <td style={S.td}>{revision ? (m.label || '-') : c.labels
                 ? <select style={S.field} aria-label={`Label of mark ${m.n}`} value={m.label || ''} onChange={e => setMark(m.i, 'label', e.target.value || undefined)}><option value="">none</option>{c.labels.map(l => <option key={l} value={l}>{l}</option>)}</select>
@@ -467,7 +467,7 @@ function TrainingRecord({ coreApi, id, cases, onClose, onChanged, onGone }) {
       {record.data && Object.keys(record.data).length > 0 && (
         <>
           <div style={{ ...S.heading, cursor: 'pointer' }} onClick={() => toggle('data')}>{sections.data ? '▾' : '▸'} Other data</div>
-          {sections.data && <pre style={{ fontSize: '12px', background: '#f8f9fa', padding: '8px', maxHeight: '240px', overflow: 'auto' }}>{JSON.stringify(record.data, null, 2)}</pre>}
+          {sections.data && <pre style={{ ...S.pre, maxHeight: '240px' }}>{JSON.stringify(record.data, null, 2)}</pre>}
         </>
       )}
 

@@ -6,6 +6,7 @@ import Conversation from './chat/Conversation';
 import { draftKey } from './chat/Composer';
 import css from './chat/chat.module.css';
 import * as S from './styles';
+import useFillHeight from './fillHeight';
 
 const POLL_READY_MS = 30000;
 const POLL_NOT_READY_MS = 5000;
@@ -26,6 +27,7 @@ function StatusLine({ status }) {
 
 function ChatTab({ coreApi }) {
   const { api, usePageState, clearPageState } = coreApi;
+  const pageRef = useFillHeight();
   const [config, setConfig] = useState(null);
   const [status, setStatus] = useState(null);
   const [error, setError] = useState('');
@@ -172,7 +174,7 @@ function ChatTab({ coreApi }) {
           {error} <button type="button" className={css.linkButton} onClick={() => setError('')}>Dismiss</button>
         </div>
       )}
-      <div className={css.page}>
+      <div className={css.page} ref={pageRef}>
         {sidebar.collapsed ? (
           <div className={css.sidebarClosed}>
             <button type="button" className={css.secondary} title="Show the list" aria-label="Show the list of chats" onClick={() => setSidebar(s => ({ ...s, collapsed: false }))}>›</button>

@@ -176,7 +176,7 @@ function SwitchPanel({ coreApi, loaded, onFinished }) {
   const start = mode => act(() => api.post('/ai/setup/switch', { keyword: chosen.keyword, variant: chosen.variant, mode }));
 
   return (
-    <div style={{ border: '1px solid #dee2e6', borderRadius: '4px', padding: '14px', marginTop: '10px' }}>
+    <div style={{ ...S.panel, padding: '14px', marginTop: '10px' }}>
       <div style={{ ...S.heading, marginTop: 0 }}>Switch the model</div>
       {error && <div style={S.errorBanner}>{error}</div>}
       {active ? (
@@ -185,7 +185,7 @@ function SwitchPanel({ coreApi, loaded, onFinished }) {
             <strong>{PHASE[active.phase]}</strong> ({active.toLabel}, {active.seconds} s)
             {active.phase === 'waiting' && `: ${load.mffRunning} answers in MFF, ${outside} from outside MFF.`}
           </div>
-          {active.lines.length > 0 && <pre style={{ background: '#f8f9fa', border: '1px solid #eee', borderRadius: '4px', padding: '10px', fontSize: '12px', maxHeight: '180px', overflow: 'auto', whiteSpace: 'pre-wrap' }}>{active.lines.join('\n')}</pre>}
+          {active.lines.length > 0 && <pre style={{ ...S.pre, padding: '10px', maxHeight: '180px', whiteSpace: 'pre-wrap' }}>{active.lines.join('\n')}</pre>}
           {active.phase === 'waiting' && data.canSwitch && (
             <button type="button" style={S.button(S.GREY, busy)} disabled={busy} onClick={() => act(() => api.post('/ai/setup/switch/cancel'))}>Cancel the switch</button>
           )}

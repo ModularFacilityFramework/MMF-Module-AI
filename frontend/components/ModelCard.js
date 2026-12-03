@@ -31,7 +31,7 @@ const gib = mib => (mib === null || mib === undefined ? '-' : (mib / 1024).toFix
 function Row({ label, children }) {
   return (
     <tr>
-      <td style={{ ...S.td, width: '35%', color: '#666' }}>{label}</td>
+      <td style={{ ...S.td, width: '35%', color: S.C.inkMuted }}>{label}</td>
       <td style={S.td}>{children}</td>
     </tr>
   );
@@ -90,13 +90,13 @@ function ModelCard({ coreApi }) {
           <span style={S.chip(chip.color)}>{chip.text}</span>{' '}
           <strong>{data.model ? data.model.label : (data.keyword || 'No model')}</strong>
           {data.variantLabel && <span> · {data.variantLabel}</span>}
-          {data.keyword && <span style={{ color: '#999', fontSize: '12px' }}> ({data.controllerKeyword || data.keyword})</span>}
+          {data.keyword && <span style={{ color: S.C.inkMuted, fontSize: '12px' }}> ({data.controllerKeyword || data.keyword})</span>}
         </div>
-        <span style={{ color: '#999', fontSize: '11px', marginRight: '8px' }}>
+        <span style={{ color: S.C.inkMuted, fontSize: '11px', marginRight: '8px' }}>
           checked {formatTime(data.checkedAt, { seconds: true })}
         </span>
         <button
-          style={{ padding: '5px 10px', color: 'white', border: 'none', borderRadius: '4px', cursor: 'pointer', fontSize: '12px', backgroundColor: S.GREY }}
+          style={S.button(S.GREY, busy)}
           onClick={() => load(true)}
           disabled={busy}
         >
@@ -156,7 +156,7 @@ function ModelCard({ coreApi }) {
           rowKey={c => c.keyword}
           renderRow={c => (
                 <tr>
-                  <td style={S.td}>{c.label} <span style={{ color: '#999' }}>({c.keyword})</span></td>
+                  <td style={S.td}>{c.label} <span style={S.muted}>({c.keyword})</span></td>
                   <td style={S.td}>{c.capabilities.length ? c.capabilities.map(x => CAPABILITY_TEXT[x] || x).join('; ') : 'text only'}</td>
                   <td style={S.td}>{c.details ? `${fmtInt(c.details.nativeContext)} tokens` : '-'}</td>
                   <td style={S.td}>{c.details ? `${c.details.weightsGB} GB` : '-'}</td>
@@ -190,7 +190,7 @@ function ModelCard({ coreApi }) {
 
       <Section title="Technical: how the model was started" open={open.flags} onToggle={() => toggle('flags')}>
         {data.serveArgs
-          ? <pre style={{ background: '#f8f9fa', border: '1px solid #eee', borderRadius: '4px', padding: '10px', fontSize: '12px', whiteSpace: 'pre-wrap' }}>vllm serve {data.serveArgs.join(' ')}</pre>
+          ? <pre style={{ ...S.pre, padding: '10px', whiteSpace: 'pre-wrap' }}>vllm serve {data.serveArgs.join(' ')}</pre>
           : <div style={S.empty}>Not available.</div>}
       </Section>
     </div>

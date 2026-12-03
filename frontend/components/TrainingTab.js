@@ -106,7 +106,7 @@ function TrainingTab({ coreApi }) {
             { key: 'class', label: 'Class' }, { key: 'status', label: 'Status' }]}
           rowKey={r => r.id}
           renderRow={r => (
-            <tr onClick={() => setSelected(r.id)} style={{ cursor: 'pointer', backgroundColor: r.id === selected ? '#e8f1ff' : undefined }}>
+            <tr onClick={() => setSelected(r.id)} style={{ cursor: 'pointer', backgroundColor: r.id === selected ? S.tint(S.C.brand) : undefined }}>
               <td style={S.td}>{formatDateTime(r.updated)}</td><td style={S.td}>{caseLabel(r.case)}{r.complete === false ? ' (in progress)' : ''}</td>
               <td style={S.td}>{subjectText(r) || r.key || '-'}</td><td style={S.td}>{appOf(r) || '-'}</td>
               <td style={S.td}>{r.marked_by || '-'}</td><td style={S.td}>{countOf(r, 'images', 'image_count') ?? '-'}</td>

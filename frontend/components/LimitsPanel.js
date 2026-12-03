@@ -65,7 +65,7 @@ function LimitsPanel({ coreApi }) {
                   <input
                     type="number"
                     aria-label={s.label}
-                    style={{ ...S.field, width: '100px', borderColor: invalid(s) ? S.RED : '#ccc', backgroundColor: s.key in draft ? '#fff3cd' : 'white' }}
+                    style={{ ...S.field, width: '100px', borderColor: invalid(s) ? S.RED : S.C.line, backgroundColor: s.key in draft ? S.tint(S.C.warn, 25) : S.C.surface }}
                     disabled={!data.canEdit}
                     min={s.min}
                     max={s.max}
@@ -73,8 +73,8 @@ function LimitsPanel({ coreApi }) {
                     onChange={e => set(s.key, e.target.value)}
                   /> {s.unit}
                 </td>
-                <td style={{ ...S.td, color: '#666' }}>{s.min.toLocaleString()} to {s.max.toLocaleString()}</td>
-                <td style={{ ...S.td, color: '#666' }}>{data.defaults[s.key].toLocaleString()}</td>
+                <td style={{ ...S.td, ...S.muted }}>{s.min.toLocaleString()} to {s.max.toLocaleString()}</td>
+                <td style={{ ...S.td, ...S.muted }}>{data.defaults[s.key].toLocaleString()}</td>
                 <td style={S.td}>
                   {data.canEdit && Number(shown(s.key)) !== data.defaults[s.key] && (
                     <button type="button" style={S.button(S.GREY)} onClick={() => set(s.key, null)}>Reset to default</button>

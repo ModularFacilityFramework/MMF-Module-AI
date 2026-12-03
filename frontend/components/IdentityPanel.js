@@ -64,7 +64,7 @@ function IdentityPanel({ coreApi }) {
       {notice && <div style={S.successBanner}>{notice}</div>}
       <div style={S.small}>
         {data.version ? `In use: version ${data.version}, saved ${formatDateTime(data.savedAt)} by ${data.savedBy || 'unknown'}${data.isDefault ? ' (the default text)' : ''}.` : 'In use: the default text (never changed).'}
-        {changed && <b style={{ color: '#b02a37' }}> Not saved yet.</b>}
+        {changed && <b style={{ color: S.C.ink, background: S.tint(S.C.warn, 30), padding: '0 4px', borderRadius: '3px' }}> Not saved yet.</b>}
       </div>
       <textarea
         aria-label="Identity text" style={{ ...S.field, ...mono, width: '100%', minHeight: '260px', boxSizing: 'border-box', marginTop: '4px' }}
@@ -111,7 +111,7 @@ function IdentityPanel({ coreApi }) {
       {historyOpen && shown && (
         <div style={{ marginTop: '8px' }} data-testid="identity-version">
           <div style={S.small}>Version {shown.version}, saved {formatDateTime(shown.savedAt)} ({shown.action}). Read-only.</div>
-          <pre style={{ ...mono, whiteSpace: 'pre-wrap', background: '#f8f9fa', border: '1px solid #dee2e6', padding: '8px', maxHeight: '320px', overflow: 'auto' }}>{shown.content}</pre>
+          <pre style={{ ...S.pre, ...mono, whiteSpace: 'pre-wrap', maxHeight: '320px' }}>{shown.content}</pre>
         </div>
       )}
     </div>
