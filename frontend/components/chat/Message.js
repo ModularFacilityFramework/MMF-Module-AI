@@ -60,6 +60,7 @@ export function Question({ message, canEdit, onEdit, onDownload }) {
       {draft === null ? (
         <>
           {message.text && <div className={css.questionText}>{message.text}</div>}
+          {Array.isArray(message.skillGroups) && message.skillGroups.length > 0 && <div className={css.muted}>with {message.skillGroups.join(', ')} skills</div>}
           {message.files && message.files.length > 0 && (
             <div className={css.chips}>
               {message.files.map(f => <FileChip key={f.id} file={f} title="Download the original file" onDownload={onDownload} />)}
@@ -131,7 +132,7 @@ const ENDINGS = {
   length: 'The answer reached the length limit and was cut off. Ask "continue" for more.'
 };
 
-export function Answer({ message, live, thinkingOpen, onToggleThinking, toolsOpen, onToggleTools, onDownload, loadImage, canRegenerate, onRegenerate, choices, onChoose }) {
+export function Answer({ message, live, thinkingOpen, onToggleThinking, toolsOpen, onToggleTools, onDownload, loadImage, canRegenerate, onRegenerate, choices, onChoose, onOpenSkill }) {
   const ending = message.error || ENDINGS[message.status];
   return (
     <div className={css.answer} data-testid="answer">
@@ -148,6 +149,13 @@ export function Answer({ message, live, thinkingOpen, onToggleThinking, toolsOpe
       {message.files && message.files.length > 0 && (
         <div className={css.chips}>
           {message.files.map(f => <FileChip key={f.id} file={f} title="Download this file" onDownload={onDownload} />)}
+        </div>
+      )}
+      {!live && Array.isArray(message.skills) && message.skills.length > 0 && (
+        <div className={css.muted} data-testid="skills-used">
+          Skill used: {message.skills.map((s, i) => (
+            <React.Fragment key={s}>{i ? ', ' : ''}<button type="button" className={css.linkButton} onClick={() => onOpenSkill && onOpenSkill(s)} title="Open this skill">{s}</button></React.Fragment>
+          ))}
         </div>
       )}
       {!live && choices && choices.length > 0 && (

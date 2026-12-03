@@ -1,6 +1,14 @@
 ---
 name: pdb-structure-gif
 description: Pictures, an animated GIF or a turning movie of PDB entries (for example all entries by an author, or a list of PDB codes), with the PDB code on each image.
+groups: MX, cryoEM
+command: pdbgif
+when: The person wants images, a GIF, a slide show or a turning movie of protein or nucleic-acid structures from the PDB, given by PDB code or by author.
+examples:
+  - /pdbgif 1LYZ 4HHB 2PTC
+  - Make a GIF of all PDB entries by a given author, one second each, with the code on each image
+  - A rotating movie of 4HHB
+  - Show me pictures of my deposited structures
 ---
 # Images and GIFs of PDB entries
 

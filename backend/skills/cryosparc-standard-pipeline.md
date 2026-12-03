@@ -1,6 +1,17 @@
 ---
 name: cryosparc-standard-pipeline
 description: cryoSPARC at the facility - the person's projects, workspaces and jobs, and queueing the standard pre-processing of a raw data session (Import Movies, Patch Motion Correction, Patch CTF, Curate Exposures with a CTF-fit cut-off, Micrograph Denoiser), always after the person confirms.
+groups: cryoEM
+command: cryosparc
+when: The person wants the movies of a cryo-EM session (a dataset on the CryoEM module's Raw data tab) imported and pre-processed in cryoSPARC - motion correction, CTF, curation, denoising - or asks about their cryoSPARC projects, workspaces, jobs or an export's progress.
+examples:
+  - /cryosparc Demo_ABC_010126
+  - Run the standard cryoSPARC pipeline on Demo_ABC_010126 into project P43, new workspace, cut-off 7 Å
+  - Process my latest cryo-EM data
+  - Do motion correction and CTF on Demo_ABC_010126
+  - Send dataset Demo_ABC_010126 to cryoSPARC
+  - How is my cryoSPARC export going?
+  - Which jobs are in P43 W33?
 ---
 # cryoSPARC: projects and the standard pre-processing
 
@@ -27,11 +38,26 @@ description: cryoSPARC at the facility - the person's projects, workspaces and j
 5. **Micrograph Denoiser**: makes denoised micrographs for picking (trains on 100 micrographs; usually 30 to 70 minutes).
    The Junk Detector is optional, after it.
 Each job waits for the one before it; the whole chain is queued at once and needs no one.
+The chain can stop earlier: "motion correction and CTF only" is last_job "ctf" (the jobs after it are not made).
+
+## Defaults (change them here)
+Used for everything the person does not say:
+- **Project:** a new workspace in the project of the dataset's latest export (rawdata_datasets shows it).
+  A dataset never exported goes to a new project; ask which folder, with the offered folders as choices.
+- **Workspace title:** the dataset name.
+- **Movies:** the suggested set. **Gain:** the one on record.
+- **CTF fit cut-off:** 7 Å.
+- **Micrograph Denoiser:** on. **Junk Detector:** off.
+
+## Quick start
+When the person gives only a dataset (for example "/cryosparc Demo_ABC_010126") or a short request, go straight to the plan with the Defaults and ask only for what is missing:
+- no dataset or several matching: rawdata_datasets (an empty search lists the most recent), then ask_user with the names as choices;
+- a new project's folder, or a value that cannot be read: ask_user with choices.
 
 ## Steps when the person asks
 1. **Find the data.** `rawdata_datasets` with the session name (e.g. Demo_ABC_010126). If several match, ask with `ask_user` (the names as choices).
 2. **Find the project** if they name one: `cryosparc_projects` (check it exists and that they can add a workspace).
-   "New workspace" means a workspace in that existing project; "new project" needs a folder (use the proposed one).
+   "New workspace" means a workspace in that existing project; "new project" needs a folder (one of the offered folders).
 3. **Read the options:** `cryosparc_export_options` with the dataset id. Stop and explain if it is blocked.
    If pixel size, voltage, dose or Cs is missing, ask for it with `ask_user`.
 4. **Prepare:** `cryosparc_export_plan` with the dataset, the project (or none for a new project), the workspace title, the cut-off, and the Denoiser on. Nothing is made yet.

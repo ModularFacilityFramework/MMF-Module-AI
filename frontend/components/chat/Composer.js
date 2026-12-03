@@ -63,7 +63,7 @@ const LEVEL_HELP = {
   advanced: 'Advanced level (developers and administrators): every tool, including direct database and server tools.'
 };
 
-function Composer({ coreApi, chatId, limits, speech, level, model, think, setThink, answering, ready, onSend, onStopAndSend, asking, onStop, ensureChat, handOver, takeHandOver, onError }) {
+function Composer({ coreApi, chatId, limits, speech, level, model, think, setThink, answering, ready, onSend, onStopAndSend, asking, onStop, ensureChat, handOver, takeHandOver, onError, quick = { groups: [], commands: [] }, groupsOn = [], setGroupsOn }) {
   const { api } = coreApi;
   const [saved, setSaved, resetSaved] = coreApi.usePageState(draftKey(chatId), EMPTY, validDraft);
   const [draft, setDraftState] = useState(saved);
@@ -197,6 +197,10 @@ function Composer({ coreApi, chatId, limits, speech, level, model, think, setThi
   }, [answering]);
 
   const caps = model ? model.capabilities : [];
+  // "/" at the start: the skills' commands that match what is typed so far.
+  const slashTyped = /^\/([a-z0-9-]*)$/.exec(draft.text);
+  const suggestions = slashTyped ? quick.commands.filter(c => c.command.startsWith(slashTyped[1])) : [];
+  const toggleGroup = (name) => setGroupsOn(list => (list.includes(name) ? list.filter(x => x !== name) : [...list, name]));
   const hasImage = draft.files.some(f => f.kind === 'image');
 
   return (
@@ -219,6 +223,29 @@ function Composer({ coreApi, chatId, limits, speech, level, model, think, setThi
       )}
       {hasImage && model && !caps.includes('vision') && (
         <div className={css.notice}>{model.label} cannot see images. It will only be told that an image was attached.</div>
+      )}
+      {quick.groups.length > 0 && caps.includes('tools') && (
+        <div className={css.skillBar} data-testid="skill-groups">
+          {quick.groups.map((g) => {
+            const on = groupsOn.includes(g.name);
+            return (
+              <button key={g.name} type="button" aria-pressed={on} className={on ? css.groupOn : css.group} onClick={() => toggleGroup(g.name)}
+                title={`${on ? 'On' : 'Off'}: the AI ${on ? 'is given' : 'would be given'} these skills and picks the one it needs: ${g.skills.join(', ')}`}>
+                {on ? '✓ ' : ''}Use {g.name} skills
+              </button>
+            );
+          })}
+          {quick.commands.length > 0 && <span className={css.muted}>or type / for a skill's shortcut</span>}
+        </div>
+      )}
+      {suggestions.length > 0 && (
+        <div className={css.slashList} data-testid="slash-suggestions">
+          {suggestions.map(c => (
+            <button key={c.command} type="button" className={css.slashItem} onClick={() => { setDraft({ text: `/${c.command} ` }); if (textArea.current) textArea.current.focus(); }}>
+              <b>/{c.command}</b> <span className={css.muted}>{c.name}: {c.description.slice(0, 110)}{c.description.length > 110 ? '…' : ''}</span>
+            </button>
+          ))}
+        </div>
       )}
       <textarea
         ref={textArea}

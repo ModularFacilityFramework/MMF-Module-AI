@@ -90,3 +90,9 @@ button.chip { cursor: pointer; }
 .choice { border: 1px solid #007bff; border-radius: 16px; background: #fff; color: #007bff; padding: 4px 12px; font-size: 13px; cursor: pointer; }
 .choice:hover:not(:disabled) { background: #e8f1ff; }
 .choice:disabled { opacity: 0.5; cursor: default; }
+.skillBar { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-bottom: 6px; }
+.group { border: 1px solid #adb5bd; border-radius: 14px; background: #fff; color: #495057; padding: 3px 10px; font-size: 12px; cursor: pointer; }
+.groupOn { border: 1px solid #198754; border-radius: 14px; background: #e8f5ee; color: #146c43; padding: 3px 10px; font-size: 12px; cursor: pointer; font-weight: 600; }
+.slashList { display: flex; flex-direction: column; border: 1px solid #dee2e6; border-radius: 4px; margin-bottom: 6px; max-height: 180px; overflow-y: auto; }
+.slashItem { text-align: left; border: none; border-bottom: 1px solid #f1f3f5; background: #fff; padding: 5px 8px; font-size: 13px; cursor: pointer; }
+.slashItem:hover { background: #e8f1ff; }

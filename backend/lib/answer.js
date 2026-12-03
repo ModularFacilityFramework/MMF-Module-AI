@@ -39,7 +39,8 @@ const ASK_TOOL = {
   }
 };
 const ASK_RULE = 'When you need the person to choose or to give a missing detail before you can go on, call the ask_user tool with your question '
-  + '(and a few short choices when there are clear options), and stop there. Never ask the person a question and then keep using other tools in the same answer.';
+  + '(and a few short choices when there are clear options), and stop there. Every question to the person goes through ask_user, also a yes/no one (choices "Yes" and "No"), '
+  + 'so they can answer with a click. Never ask the person a question and then keep using other tools in the same answer.';
 // The question and choices of an ask_user call, cleaned; null when it has no question.
 function askOf(args) {
   let a;
@@ -111,9 +112,12 @@ function startAnswer(coreApi, { user, root, chatId, think, limits }) {
   const askedAt = Date.now();
 
   async function save(g, record) {
+    // The skills this answer used: one started with its command, and those loaded with load_skill.
+    const used = new Set(g.startedSkill ? [g.startedSkill] : []);
+    for (const t of g.tools) if (t.fn === 'load_skill') { try { const n = JSON.parse(t.call || '{}').name; if (n) used.add(String(n)); } catch (err) { /* not JSON */ } }
     const message = {
       id: assistantId, role: 'assistant', content: g.content, reasoning: g.reasoning,
-      notices: g.notices, ...(g.tools.length && { tools: g.tools }), ...(g.files.length && { files: g.files }), ...(g.ask && { ask: g.ask }),
+      notices: g.notices, ...(g.tools.length && { tools: g.tools }), ...(g.files.length && { files: g.files }), ...(g.ask && { ask: g.ask }), ...(used.size && { skills: [...used] }),
       at: new Date().toISOString(), ...record
     };
     g.result = { status: record.status, error: record.error || null, message };
@@ -178,6 +182,12 @@ function startAnswer(coreApi, { user, root, chatId, think, limits }) {
       const pol = safety.policy(sset, level);
       if (pol.scan) g.scan = safety.redactor(o.cfg, sset);
       const question = history[history.length - 1].text || '';
+      // "/cryosparc Demo_ABC_010126": the skill with that command (Setup -> Skills), given to the model in full.
+      const slash = /^\/([a-z][a-z0-9-]{1,23})(?:\s+([\s\S]*))?$/.exec(question.trim());
+      const started = slash
+        ? await skills.byCommand(coreApi.pool, level, slash[1], { pool: coreApi.pool, answerId: assistantId, userId: user.id, keyword: null }).catch(() => null)
+        : null;
+      if (started) g.startedSkill = started.name;
       const note = (stage, result, r) => safety.log(coreApi.pool, {
         answerId: assistantId, userId: user.id, level, stage, result, label: r && r.label, categories: r && r.categories, ms: r ? r.ms : 0
       });
@@ -193,7 +203,7 @@ function startAnswer(coreApi, { user, root, chatId, think, limits }) {
         else if (safety.isUnsafe(r)) { await note('question', 'blocked', r); throw new Answered(safety.TEXT.blocked(r.categories.join(', ')), 'blocked'); }
         else if (r.configured) await note('question', 'pass', r);
       }
-      if (pol.scope) {
+      if (pol.scope && !started) { // a skill of the facility is in scope by definition
         const r = await safety.scope(o, history);
         safetyMs.scope = r.ms;
         await note('scope', r.ok ? (r.inScope ? 'pass' : 'out_of_scope') : 'error', r);
@@ -226,7 +236,7 @@ function startAnswer(coreApi, { user, root, chatId, think, limits }) {
       // Tools take room too: their descriptions, and what they answer.
       // Skills come with tools: only a model that can use tools can load them.
       const skillSet = caps.includes('tools')
-        ? await skills.forAnswer(coreApi.pool, level).catch(() => { console.error('[ai] could not read the skills'); return { prompt: '', tools: [] }; })
+        ? await skills.forAnswer(coreApi.pool, level, history[history.length - 1].skillGroups || [], question).catch(() => { console.error('[ai] could not read the skills'); return { prompt: '', tools: [] }; })
         : { prompt: '', tools: [] };
       let available = caps.includes('tools') ? [...await tools.forUser(coreApi, user, level), ...skillSet.tools] : [];
       // Docs tools switched on, but no docs on this server: not offered, and the AI is told so.
@@ -244,7 +254,13 @@ function startAnswer(coreApi, { user, root, chatId, think, limits }) {
         .filter(Boolean).join('\n\n').trim();
       const built = await context.build(
         { cfg: o.cfg, modelId: o.vllm.modelId, root, chatId, vision: caps.includes('vision'), maxModelLen, tools: available.length > 0 },
-        history, { system: fullSystem, answerReserve: maxTokens + toolReserve });
+        started ? [...history.slice(0, -1), {
+        ...history[history.length - 1],
+        text: `${question}\n\n(System note: the person started the skill "${started.name}" with its command /${slash[1]}`
+          + `${slash[2] && slash[2].trim() ? ` and gave: ${slash[2].trim()}` : ' and gave nothing else'}. Its full text is below: follow it now, without load_skill. `
+          + 'Use its Defaults for everything the person did not say; ask only for what you cannot find out, with ask_user and clickable choices. '
+          + `Start your answer with "(Skill: ${started.name})".)\n\n${started.body}`
+      }] : history, { system: fullSystem, answerReserve: maxTokens + toolReserve });
       built.notices.forEach(n => gens.notice(g, n));
       if (g.abort.signal.aborted) throw new Error('aborted');
 
@@ -342,6 +358,14 @@ function startAnswer(coreApi, { user, root, chatId, think, limits }) {
         }
       }
       gens.flush(g);
+      // Tools were used but the model ended without a word: ask it once more, without tools, to answer.
+      if (!g.content.trim() && !g.ask && calls > 0 && status === 'done' && !g.abort.signal.aborted) {
+        delete body.tools;
+        body.messages.push({ role: 'user', content: '(System note: you used tools but wrote no answer. Write your answer to the person now, from the tool results above.)' });
+        arm(limits.firstTokenTimeoutS, 'The AI did not start answering in time.');
+        await vllm.streamChat(o.cfg, body, handlers);
+        gens.flush(g);
+      }
       if (pol.guard && g.content && !blockedBy) {
         const r = await checkAnswer('answer');
         safetyMs.answer = r.ms;

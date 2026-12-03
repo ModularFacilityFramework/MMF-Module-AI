@@ -15,6 +15,8 @@
 const CONFIRM = 'Yes, queue it';
 const PLAN_MS = 15 * 60 * 1000;
 const UID_RE = /^P\d{1,6}$/i;
+// cryoSPARC's web pages (the cryoSPARC session, 03/12/2026): every page address ends in "*".
+const WEB = 'https://cryosparc.example.org:39000';
 const WUID_RE = /^W\d{1,6}$/i;
 const plans = new Map(); // planId -> { userId, chatId, at, summary, used }
 
@@ -30,10 +32,28 @@ async function call(ctx, method, path, opts = {}) {
 }
 
 const line = (...parts) => parts.filter(x => x !== undefined && x !== null && x !== '').join(' · ');
+const placeOf = p => (typeof p === 'string' ? p : p && (p.path || p.folder || p.dir)) || null;
+const placeText = p => (typeof p === 'string' ? p : line(placeOf(p), p && (p.groupName || p.group) && `group ${p.groupName || p.group}`));
 const list = (rows, fmt, max = 60) => (rows.length ? rows.slice(0, max).map(fmt).join('\n') + (rows.length > max ? `\n… and ${rows.length - max} more` : '') : '(none)');
 
+const VALUE_LABEL = { psize_A: 'pixel size (Å)', accel_kv: 'voltage (kV)', cs_mm: 'Cs (mm)', total_dose_e_per_A2: 'total dose (e/Å²)', compute_num_gpus: 'GPUs', amp_contrast: 'amplitude contrast', auto_threshold_ctf_fit_to_A: 'CTF fit cut-off (Å, kept range)' };
+// "auto_threshold_ctf_fit_to_A": "0,7" is cryoSPARC's kept range: the cut-off is its upper end.
+const valueText = (k, v) => (k === 'auto_threshold_ctf_fit_to_A' ? `CTF fit cut-off ${String(v).split(',').pop()} Å (worse micrographs are left out; finishes by itself)` : `${VALUE_LABEL[k] || k} ${v}`);
 function summaryText(s) {
   if (!s || typeof s !== 'object') return JSON.stringify(s || {}).slice(0, 3000);
+  if (s.dataset && s.movies && Array.isArray(s.jobs)) { // cryoem 0.1.85's plan summary
+    const p = s.project || {};
+    return [
+      `- Dataset: ${s.dataset.name || s.dataset.id}${s.dataset.path ? ` (${s.dataset.path})` : ''}`,
+      `- Movies: ${line(s.movies.pattern, s.movies.files !== undefined && `${s.movies.files} files`)}`,
+      `- Gain: ${s.gain || 'none (already gain-corrected)'}${s.defectFile ? `; defect file ${s.defectFile}` : ''}`,
+      `- Project: ${p.mode === 'existing' ? `${p.uid} ${p.title || ''} (existing), new workspace` : `NEW project "${p.title || ''}"`}${s.folder ? ` in ${s.folder}` : ''}`,
+      `- Workspace: ${s.workspace || '-'}`,
+      `- Jobs, in order${s.lane ? ` (lane ${s.lane})` : ''}${s.queue === false ? ', NOT queued' : ', all queued at once'}:`,
+      ...s.jobs.map((j, i) => `  ${i + 1}. ${j.label || j.key}${j.values && Object.keys(j.values).length ? `: ${Object.entries(j.values).map(([k, v]) => valueText(k, v)).join(', ')}` : ''}${j.personCurates ? ' — WAITS FOR A PERSON (no cut-off)' : ''}`),
+      ...(Array.isArray(s.sharing) && s.sharing.length ? [`- Shared with: ${s.sharing.map(x => `${x.name || x.login} (${x.level})`).join(', ')}`] : [])
+    ].join('\n');
+  }
   const out = [];
   for (const [k, v] of Object.entries(s)) {
     if (v === null || v === undefined || v === '') continue;
@@ -71,7 +91,7 @@ const TOOLS = [
       const d = await call(ctx, 'GET', '/external/cryosparc/projects');
       const q = String(args.search || '').trim().toLowerCase();
       const rows = (d.projects || []).filter(p => !q || `${p.uid} ${p.title} ${p.folder} ${p.group}`.toLowerCase().includes(q));
-      return `cryoSPARC projects (${rows.length}):\n${list(rows, p => line(p.uid, p.title, p.folder, p.group && `group ${p.group}`, p.owner && `owner ${p.owner}`, p.state, p.canWrite ? 'can add a workspace' : 'read-only for you', p.link))}`;
+      return `cryoSPARC projects (${rows.length}):\n${list(rows, p => line(p.uid, p.title, p.folder, p.group && `group ${p.group}`, p.owner && `owner ${p.owner}`, p.state, p.canWrite ? 'you can add a workspace' : `you cannot export into it${p.cannotWriteWhy ? `: ${p.cannotWriteWhy}` : ''}`, p.link))}`;
     }
   },
   {
@@ -94,10 +114,10 @@ const TOOLS = [
         const w = String(args.workspace).trim().toUpperCase();
         if (!WUID_RE.test(w)) throw new Error('give the workspace as W<number>, e.g. W33');
         const d = await call(ctx, 'GET', `/external/cryosparc/projects/${p}/workspaces/${w}/jobs`);
-        return `Jobs in ${p} ${w}${d.link ? ` (${d.link})` : ''}:\n${list(d.jobs || [], j => line(j.uid, j.type, j.title, j.status, j.queueMessage, j.createdAt && `made ${j.createdAt}`, j.endedAt && `ended ${j.endedAt}`), 120)}`;
+        return `Jobs in ${p} ${w} (cryoSPARC page ${WEB}/browse/${p}-${w}-J*):\n${list(d.jobs || [], j => line(j.uid, j.type, j.title, j.status, j.queueMessage, j.error, j.createdAt && `made ${j.createdAt}`, j.endedAt && `ended ${j.endedAt}`), 120)}`;
       }
       const d = await call(ctx, 'GET', `/external/cryosparc/projects/${p}/workspaces`);
-      return `Workspaces of ${p}${d.link ? ` (${d.link})` : ''}:\n${list(d.workspaces || [], w => line(w.uid, w.title, `${w.jobs ?? '?'} jobs`, w.createdAt && `made ${w.createdAt}`, w.link))}`;
+      return `Workspaces of ${p} (cryoSPARC page ${WEB}/browse/${p}-W*):\n${list(d.workspaces || [], w => line(w.uid, w.title, `${w.jobCount ?? w.jobs ?? '?'} jobs`, w.createdAt && `made ${w.createdAt}`, `${WEB}/browse/${p}-${w.uid}-J*`))}`;
     }
   },
   {
@@ -110,12 +130,14 @@ const TOOLS = [
     definition: {
       name: 'rawdata_datasets',
       description: 'Finds raw data datasets (cryo-EM sessions) this person may see, by part of their name: id, name, folder, scan state and latest cryoSPARC export.',
-      parameters: { type: 'object', properties: { search: { type: 'string', description: 'Part of the dataset name, e.g. Demo_ABC_010126' } }, required: ['search'] }
+      parameters: { type: 'object', properties: { search: { type: 'string', description: 'Words of the dataset name or folder, e.g. Demo_ABC_010126 or "Demo ABC"; empty: the most recent' } } }
     },
     labelFor: a => `Raw data: ${String(a.search || '').slice(0, 40)}`,
     run: async (args, ctx) => {
-      const d = await call(ctx, 'GET', '/external/rawdata/datasets', { params: { search: String(args.search || '').slice(0, 100) } });
-      return `Datasets (${(d.datasets || []).length}):\n${list(d.datasets || [], s => line(`id ${s.id}`, s.name, s.path, s.scan, s.latestExport && `latest export: ${line(s.latestExport.status, s.latestExport.projectUid, s.latestExport.workspaceUid)}`))}`;
+      const d = await call(ctx, 'GET', '/external/rawdata/datasets', { params: { search: String(args.search || '').slice(0, 100), limit: 20 } });
+      const ds = d.datasets || [];
+      return `Datasets: ${ds.length}${d.total > ds.length ? ` shown of ${d.total} (say more of the name to narrow it)` : ''}\n${list(ds, s => line(`id ${s.id}`, s.name, s.path, s.scanState || s.scan, s.why,
+        s.latestExport && `latest export: ${line(s.latestExport.state ? s.latestExport.state.label : s.latestExport.status, s.latestExport.projectUid && `project ${s.latestExport.projectUid}`, s.latestExport.workspaceUid)}`))}`;
     }
   },
   {
@@ -136,15 +158,17 @@ const TOOLS = [
       const id = Number(args.dataset);
       if (!Number.isInteger(id) || id < 1) throw new Error('give the dataset id from rawdata_datasets');
       const d = await call(ctx, 'GET', `/external/rawdata/datasets/${id}/export-options`);
+      const v = d.values || {};
+      const lists = d.lists || {};
       return [
-        `Export options for dataset ${id}${d.dataset ? ` (${d.dataset})` : ''}:`,
+        `Export options for dataset ${id}${d.dataset ? ` (${d.dataset.name || d.dataset})` : ''}:`,
         d.blocked ? `BLOCKED: ${d.blocked}` : '',
-        `Movie sets: ${list(d.candidates || [], c => line(`key ${c.key}`, c.pattern, c.count !== undefined && `${c.count} movies`, c.key === d.suggested ? 'suggested' : ''))}`,
-        `Gain: ${d.gain || 'none on record'}${(d.gains || []).length ? `; other gains: ${(d.gains || []).map(g => g.path || g).join(', ')}` : ''}`,
-        `Values from the acquisition file: ${list(d.values || [], v => line(v.label || v.key, v.value === null || v.value === '' ? 'MISSING' : `${v.value}${v.unit ? ` ${v.unit}` : ''}`))}`,
-        (d.problems || []).length ? `Problems: ${d.problems.join('; ')}` : '',
-        `Projects one can add a workspace to: ${list(d.projects || [], p => line(p.uid, p.title, p.folder))}`,
-        `Proposed folder for a new project: ${d.parent || 'none'}`,
+        `Movie sets: ${list(d.candidates || [], c => line(`key ${c.key}`, c.pattern, (c.files ?? c.count) !== undefined && `${c.files ?? c.count} movies`, c.sample, c.key === d.suggested ? 'SUGGESTED' : ''))}`,
+        `Gain for the suggested movies: ${v.gain || 'none on record (ask the person: never choose "none" yourself)'}${(d.gains || []).length ? `; gains seen: ${(d.gains || []).map(g => g.path || g.name || g).join(', ')}` : ''}`,
+        v.error ? `Values: could not be read (${v.error})` : `Values from the acquisition file: ${list(v.values || [], x => line(x.label || x.key, x.value === null || x.value === '' || x.value === undefined ? 'MISSING' : `${x.value}${x.unit ? ` ${x.unit}` : ''}`))}`,
+        (v.problems || []).length ? `Value problems: ${v.problems.join('; ')}` : '',
+        lists.problem ? `cryoSPARC lists: ${lists.problem}` : `Projects one can add a workspace to: ${list(lists.projects || [], p => line(p.uid, p.title, p.folder || p.dir, p.groupName && `group ${p.groupName}`))}`,
+        lists.places ? `Folders a NEW project can go in: ${list(lists.places || [], placeText)}` : '',
         d.gpu ? `GPUs per GPU job: ${d.gpu.gpus ?? d.gpu.problem}` : ''
       ].filter(Boolean).join('\n');
     }
@@ -171,9 +195,10 @@ const TOOLS = [
           gain: { type: 'string', description: 'Gain path from the options; "" for none (already gain-corrected); default: the gain on record' },
           project: { type: 'string', description: 'Existing project uid (P<n>) to add a new workspace to; leave out for a new project' },
           project_title: { type: 'string', description: 'Title of a new project (default: the dataset name)' },
-          parent: { type: 'string', description: 'Folder for a new project (default: the proposed folder)' },
+          parent: { type: 'string', description: 'Folder for a NEW project: one of the folders cryosparc_export_options lists (ask the person if it is not clear)' },
           workspace_title: { type: 'string', description: 'Workspace title (default: the dataset name)' },
           ctf_cutoff_A: { type: 'number', description: 'Curate Exposures: CTF fit resolution cut-off in Å (exposures worse than this are left out; the job then finishes by itself). Leave out only if the person wants to curate by hand.' },
+          last_job: { type: 'string', enum: ['import', 'motion', 'ctf', 'curate', 'denoise', 'junk'], description: 'The last job of the chain (default denoise): e.g. "ctf" for import, motion correction and CTF only. The jobs after it are not made.' },
           denoise: { type: 'boolean', description: 'Micrograph Denoiser (default true)' },
           junk: { type: 'boolean', description: 'Micrograph Junk Detector (default false)' },
           values: { type: 'object', description: 'Only values the person gave or confirmed: psize_A, accel_kv, cs_mm, total_dose_e_per_A2', properties: { psize_A: { type: 'number' }, accel_kv: { type: 'number' }, cs_mm: { type: 'number' }, total_dose_e_per_A2: { type: 'number' } } }
@@ -189,31 +214,47 @@ const TOOLS = [
       if (!Number.isInteger(id) || id < 1) throw new Error('give the dataset id from rawdata_datasets');
       const o = await call(ctx, 'GET', `/external/rawdata/datasets/${id}/export-options`);
       if (o.blocked) throw new Error(`this dataset cannot be exported now: ${o.blocked}`);
-      const valueOf = k => { const v = (o.values || []).find(x => x.key === k); return v && v.value !== '' ? v.value : null; };
+      const ov = o.values || {};
+      const lists = o.lists || {};
+      const valueOf = k => { const x = (ov.values || []).find(y => y.key === k); return x && x.value !== '' && x.value !== undefined ? x.value : null; };
       const given = args.values && typeof args.values === 'object' ? args.values : {};
       const imp = {};
       for (const k of ['psize_A', 'accel_kv', 'cs_mm', 'total_dose_e_per_A2']) {
         const v = given[k] !== undefined ? Number(given[k]) : valueOf(k);
-        if (v === null || !Number.isFinite(Number(v))) throw new Error(`${k} is not known for this dataset: ask the person for it (and say where it would normally come from)`);
+        if (v === null || !Number.isFinite(Number(v))) throw new Error(`${k} is not known for this dataset${ov.error ? ` (${ov.error})` : ''}: ask the person for it`);
         imp[k] = Number(v);
       }
       const existing = args.project ? String(args.project).trim().toUpperCase() : null;
       if (existing && !UID_RE.test(existing)) throw new Error('give the project as P<number>, e.g. P43');
+      let projectId = null;
+      if (existing) {
+        const pr = (lists.projects || []).find(x => String(x.uid).toUpperCase() === existing);
+        if (!pr) throw new Error(`${existing} is not among the projects this export can add a workspace to: ${(lists.projects || []).map(x => x.uid).join(', ') || 'none'}`);
+        projectId = pr.id;
+      }
+      const places = (lists.places || []).map(placeOf).filter(Boolean);
+      const parent = existing ? null : (args.parent ? String(args.parent) : null);
+      if (!existing && !parent) throw new Error(`a NEW project needs a folder: ask the person with ask_user, with these folders as choices: ${places.join(' | ') || '(none offered)'}`);
+      if (!existing && places.length && !places.includes(parent)) throw new Error(`the folder must be one of: ${places.join(' | ')}`);
       const cutoff = args.ctf_cutoff_A === undefined || args.ctf_cutoff_A === null || args.ctf_cutoff_A === '' ? null : Number(args.ctf_cutoff_A);
       if (cutoff !== null && !(cutoff > 0 && cutoff < 100)) throw new Error('the CTF fit cut-off is in Å, between 0 and 100 (for example 7)');
+      const datasetName = (o.dataset && (o.dataset.name || o.dataset)) || `dataset ${id}`;
+      // cryoem: a job turned off turns off those after it.
+      const CHAIN = ['import', 'motion', 'ctf', 'curate', 'denoise', 'junk'];
+      const upTo = args.last_job && CHAIN.includes(args.last_job) ? CHAIN.indexOf(args.last_job) : 4;
       const body = {
         candidate: args.candidate || o.suggested,
-        gain: args.gain !== undefined ? String(args.gain) : (o.gain || ''),
-        ...(existing ? {} : { parent: args.parent || o.parent }),
+        gain: args.gain !== undefined ? String(args.gain) : (ov.gain || ''),
+        ...(parent ? { parent } : {}),
         form: {
           mode: existing ? 'existing' : 'new',
-          ...(existing ? { projectId: existing } : { projectTitle: args.project_title || o.dataset }),
-          workspaceTitle: args.workspace_title || o.dataset,
+          ...(existing ? { projectId } : { projectTitle: args.project_title || datasetName }),
+          workspaceTitle: args.workspace_title || datasetName,
           import: imp,
-          motion: { on: true }, ctf: { on: true },
-          curate: { on: true, ctf_fit_max: cutoff },
-          denoise: { on: args.denoise !== false },
-          junk: { on: args.junk === true },
+          motion: { on: upTo >= 1 }, ctf: { on: upTo >= 2 },
+          curate: { on: upTo >= 3, ctf_fit_max: cutoff },
+          denoise: { on: upTo >= 4 && args.denoise !== false },
+          junk: { on: upTo >= 5 || (upTo >= 4 && args.junk === true) },
           queue: true
         }
       };
@@ -268,7 +309,7 @@ const TOOLS = [
       }
       const e = d.export || {};
       return `QUEUED: export ${e.id || '?'} of dataset ${e.datasetId || '?'} — ${line(e.state && e.state.label, e.projectUid, e.workspaceUid)}. `
-        + (e.link ? `cryoSPARC link of the workspace (give it exactly like this): ${e.link}. ` : '')
+        + (e.projectUid && e.workspaceUid ? `cryoSPARC link of the workspace (give it exactly like this): ${WEB}/browse/${e.projectUid}-${e.workspaceUid}-J*. ` : '')
         + 'Progress: cryosparc_export_progress, the CryoEM module\'s Raw data tab (the dataset\'s export history), and the e-mails cryoem sends.';
     }
   },
@@ -290,7 +331,8 @@ const TOOLS = [
       if (!Number.isInteger(id) || id < 1) throw new Error('give the dataset id from rawdata_datasets');
       const d = await call(ctx, 'GET', `/external/rawdata/datasets/${id}/exports`);
       return `Exports of dataset ${id}:\n${list(d.exports || [], e => [
-        line(`export ${e.id}`, e.createdAt, e.createdByName, e.state && e.state.label, e.projectUid, e.workspaceUid, e.link),
+        line(`export ${e.id}`, e.createdAt, e.createdByName, e.origin === 'ai' ? 'started from the AI chat' : '', e.state && e.state.label, e.projectUid, e.workspaceUid,
+          e.projectUid && e.workspaceUid && `${WEB}/browse/${e.projectUid}-${e.workspaceUid}-J*`, e.projectGone && `project ${e.projectGone}`),
         ...(e.jobs || []).map(j => `   ${line(j.label || j.key, j.uid, j.status, j.queueMessage, j.error)}`),
         e.sharing ? `   sharing: ${line(e.sharing.state, e.sharing.why)}` : ''
       ].filter(Boolean).join('\n'), 10)}`;

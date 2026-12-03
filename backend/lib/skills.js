@@ -13,6 +13,12 @@ const { LEVELS, norm } = require('./safety');
 const NAME_RE = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
 const FILE_RE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,99}$/;
 const TAG_RE = /^[a-z0-9_-]{1,32}$/;
+// Optional in the frontmatter: "command: cryosparc" (the chat shortcut /cryosparc) and
+// "groups: cryoEM, MX" (the chat's "Use cryoEM skills" button gives the AI that group's skills).
+const COMMAND_RE = /^[a-z][a-z0-9-]{1,23}$/;
+const GROUP_RE = /^[A-Za-z0-9][A-Za-z0-9 _+-]{0,23}$/;
+const MAX_GROUPS = 5;
+const groupsOf = v => [...new Map(String(v || '').split(',').map(g => g.trim()).filter(Boolean).map(g => [g.toLowerCase(), g])).values()];
 const MAX = {
   name: 64,
   description: 1024,
@@ -23,7 +29,39 @@ const MAX = {
   listed: 40,            // skills named in the system prompt
   listedDescription: 300 // characters of each description in the system prompt
 };
-const PART_CHARS = 8000; // read_skill_file returns this much at a time
+const PART_CHARS = 8000;
+const CHOOSE_RULE = 'Choosing a skill: compare the request with each skill\'s description, "when to use" and example requests, not only its name. '
+  + 'If one clearly fits, load it with load_skill BEFORE using any other tool for that task, and follow it. If none clearly fits but one might, call find_skill with the person\'s own words first. '
+  + 'If two or more could fit, ask with ask_user "Which do you mean?" with those skills as choices. Start an answer that uses a skill with one line "(Skill: <name>)".';
+
+// The group's skills ranked by the words of the question (the same scoring as find_skill),
+// as a hint: a clear best match is loaded first; two about equal mean asking the person.
+function rankingText(rows, question) {
+  if (!question || !rows.length) return '';
+  const ranked = rows.map(r => ({ r, s: score(question, r) })).sort((a, b) => b.s - a.s);
+  if (!ranked[0].s) return '';
+  const list = ranked.slice(0, 3).map(x => `${x.r.name} ${x.s.toFixed(2)}`).join(', ');
+  const [a, b] = ranked;
+  if (b && b.s >= 0.3 && a.s - b.s < 0.06) {
+    return `\nMatch of this request's words with the group's skills: ${list}. ${a.r.name} and ${b.r.name} fit about equally: unless the request makes it plain, ask the person which they mean with ask_user, these two as choices, before using any tool.`;
+  }
+  return `\nMatch of this request's words with the group's skills: ${list}.${a.s >= 0.3 ? ` Best match: ${a.r.name}. If it fits, load it before any other tool.` : ''}`;
+}
+
+// Keyword search through the whole text of skills (name, description, when, examples, steps), for find_skill.
+const WORD_RE = /[a-z0-9]+/g;
+const stem = w => (w.length > 5 ? w.slice(0, 5) : w);
+const STOP = new Set('the and for with from into this that what how can you your my our please want would like make run use get its are was'.split(' '));
+function score(query, r) {
+  const words = [...new Set((String(query).toLowerCase().match(WORD_RE) || []).filter(w => w.length > 1 && !STOP.has(w)).map(stem))];
+  if (!words.length) return 0;
+  const q = quickOf(r.content);
+  const bag = (t, weight) => ({ set: new Set((String(t || '').toLowerCase().match(WORD_RE) || []).map(stem)), weight });
+  const parts = [bag(r.name.replace(/-/g, ' '), 3), bag(r.description, 2), bag(q.when, 2), bag(q.examples.join(' '), 2), bag(q.groups.join(' '), 2), bag(r.content, 1)];
+  let s = 0;
+  for (const w of words) s += Math.max(0, ...parts.map(p => (p.set.has(w) ? p.weight : 0)));
+  return s / (3 * words.length);
+} // read_skill_file returns this much at a time
 
 const PROMPT_HEAD = 'Skills: written instructions from the facility for particular tasks. '
   + 'When the question matches the description of a skill below, first call load_skill with its name, then follow the steps it gives. '
@@ -47,18 +85,26 @@ function parse(content) {
   const m = /^---\n([\s\S]*?)\n---(?:\n|$)([\s\S]*)$/.exec(text);
   if (!m) throw new HttpError(400, 'no_frontmatter', 'SKILL.md must start with a frontmatter block: a line "---", the lines "name: ..." and "description: ...", and a line "---".');
   const fields = {};
+  const examples = [];
   let last = null;
   for (const line of m[1].split('\n')) {
     const kv = /^([A-Za-z_-]+):\s*(.*)$/.exec(line);
+    const item = /^\s*-\s+(.*)$/.exec(line);
     if (kv) {
       last = kv[1].toLowerCase();
       fields[last] = kv[2].trim();
+    } else if (last === 'examples' && item) {
+      examples.push(item[1].trim().replace(/^(["'])(.*)\1$/, '$2')); // "examples:" then one "- request" per line
     } else if (last && /^\s+\S/.test(line)) {
       fields[last] = `${fields[last]} ${line.trim()}`.trim(); // folded continuation line
     }
   }
   const unquote = v => (v && /^(["']).*\1$/.test(v) ? v.slice(1, -1) : v || '');
-  return { name: unquote(fields.name), description: unquote(fields.description).replace(/^[>|]-?\s*/, ''), body: m[2].trim() };
+  return {
+    name: unquote(fields.name), description: unquote(fields.description).replace(/^[>|]-?\s*/, ''), body: m[2].trim(),
+    command: unquote(fields.command).replace(/^\//, '').toLowerCase(), groups: groupsOf(unquote(fields.groups)),
+    when: unquote(fields.when), examples: examples.filter(Boolean)
+  };
 }
 
 function check({ content, tag, files, audience }) {
@@ -69,6 +115,12 @@ function check({ content, tag, files, audience }) {
     throw new HttpError(400, 'bad_name', `The name must be lowercase letters, digits and hyphens (for example "buffer-recipe"), at most ${MAX.name} characters.`);
   }
   if (!p.description) throw new HttpError(400, 'no_description', 'The description is missing: it tells the AI when to use the skill.');
+  if (p.command && !COMMAND_RE.test(p.command)) throw new HttpError(400, 'bad_command', 'The command is a short word for the chat ("command: cryosparc" gives /cryosparc): lowercase letters, digits and hyphens, 2 to 24 characters, starting with a letter.');
+  if (p.when.length > 600) throw new HttpError(400, 'bad_when', '"When to use" is at most 600 characters.');
+  if (p.examples.length > 12 || p.examples.some(e => e.length > 200)) throw new HttpError(400, 'bad_examples', 'At most 12 example requests, each up to 200 characters.');
+  if (p.groups.length > MAX_GROUPS || p.groups.some(g => !GROUP_RE.test(g))) {
+    throw new HttpError(400, 'bad_groups', `Groups are names such as cryoEM or MX, separated by commas: at most ${MAX_GROUPS}, each up to 24 letters, digits, spaces, "-", "_" or "+".`);
+  }
   if (p.description.length > MAX.description) throw new HttpError(400, 'bad_description', `The description is longer than ${MAX.description} characters.`);
   if (!p.body) throw new HttpError(400, 'no_body', 'The steps are missing: write them below the frontmatter.');
   const cleanAudience = LEVELS.includes(norm(audience)) ? norm(audience) : 'standard';
@@ -93,14 +145,17 @@ function check({ content, tag, files, audience }) {
   return { ...p, content: text, tag: cleanTag, audience: cleanAudience, files: cleanFiles };
 }
 
+const quickOf = (content) => {
+  try { const p = parse(content); return { command: p.command || null, groups: p.groups, when: p.when, examples: p.examples }; } catch (err) { return { command: null, groups: [], when: '', examples: [] }; }
+};
 const row = r => ({
   id: Number(r.id), name: r.name, description: r.description, tag: r.module_tag || null, audience: norm(r.audience), enabled: Boolean(r.enabled),
-  updatedAt: r.updated_at, updatedBy: r.updated_by === null ? null : Number(r.updated_by)
+  updatedAt: r.updated_at, updatedBy: r.updated_by === null ? null : Number(r.updated_by), ...(r.content !== undefined ? quickOf(r.content) : {})
 });
 
 async function list(pool) {
   const [skills, files] = await Promise.all([
-    pool.query('SELECT id, name, description, module_tag, audience, enabled, updated_at, updated_by FROM ai_skills ORDER BY name'),
+    pool.query('SELECT id, name, description, content, module_tag, audience, enabled, updated_at, updated_by FROM ai_skills ORDER BY name'),
     pool.query('SELECT skill_id, name, CHAR_LENGTH(content) AS chars FROM ai_skill_files ORDER BY name')
   ]);
   return skills.map(s => ({ ...row(s), files: files.filter(f => Number(f.skill_id) === Number(s.id)).map(f => ({ name: f.name, chars: Number(f.chars) })) }));
@@ -126,6 +181,11 @@ async function save(pool, id, body, userId) {
     await conn.beginTransaction();
     const clash = await conn.query('SELECT id FROM ai_skills WHERE name = ? AND id <> ?', [s.name, id || 0]);
     if (clash.length) throw new HttpError(409, 'name_taken', `There is already a skill called ${s.name}.`);
+    if (s.command) {
+      const others = await conn.query('SELECT name, content FROM ai_skills WHERE id <> ?', [id || 0]);
+      const same = others.find((o) => { try { return parse(o.content).command === s.command; } catch (err) { return false; } });
+      if (same) throw new HttpError(409, 'command_taken', `The command /${s.command} is already used by the skill ${same.name}.`);
+    }
     let skillId = id;
     let action = 'create';
     if (id) {
@@ -217,21 +277,68 @@ async function logUse(ctx, skill, file) {
 }
 
 // What one answer gets: the text for the system prompt and the two tools,
+// The stored values of the levels a person of this level may use.
+const levelsFor = level => (norm(level) === 'advanced' ? ['user', 'standard', 'staff', 'developer', 'advanced'] : ['user', 'standard']);
+
+// For the chat, the switched-on skills of this level: their groups (one "Use <group> skills"
+// button each) and their commands (the "/" suggestions).
+async function quick(pool, level = 'standard') {
+  const rows = await pool.query('SELECT name, description, content FROM ai_skills WHERE enabled = 1 AND audience IN (?) ORDER BY name', [levelsFor(level)]);
+  const skills = rows.map(r => ({ name: r.name, description: r.description, ...quickOf(r.content) }));
+  const groups = new Map();
+  for (const s of skills) for (const g of s.groups) { const k = g.toLowerCase(); if (!groups.has(k)) groups.set(k, { name: g, skills: [] }); groups.get(k).skills.push(s.name); }
+  return {
+    groups: [...groups.values()].sort((a, b) => a.name.localeCompare(b.name, 'en', { sensitivity: 'base' })),
+    commands: skills.filter(s => s.command).map(s => ({ command: s.command, name: s.name, description: s.description }))
+  };
+}
+
+// One switched-on skill of this level, read-only, for the chat's "Skill: … (open)" link.
+async function view(pool, level, name) {
+  const rows = await pool.query('SELECT id, name, description, content FROM ai_skills WHERE enabled = 1 AND audience IN (?) AND name = ?', [levelsFor(level), String(name)]);
+  if (!rows.length) throw new HttpError(404, 'no_skill', 'This skill is not available to you (it may have been switched off or renamed).');
+  const p = parse(rows[0].content);
+  return { id: Number(rows[0].id), name: p.name, description: p.description, groups: p.groups, command: p.command || null, when: p.when, examples: p.examples, content: rows[0].content };
+}
+
+// The skill started with "/command": its name and steps, or null. The use is logged like load_skill.
+async function byCommand(pool, level, command, ctx) {
+  const rows = await pool.query('SELECT id, name, content FROM ai_skills WHERE enabled = 1 AND audience IN (?)', [levelsFor(level)]);
+  const r = rows.find(x => quickOf(x.content).command === String(command).toLowerCase());
+  if (!r) return null;
+  const files = await pool.query('SELECT name, CHAR_LENGTH(content) AS chars FROM ai_skill_files WHERE skill_id = ? ORDER BY name', [r.id]);
+  if (ctx) await logUse(ctx, r.name, null).catch(() => {});
+  const extra = files.length ? `\n\nReference files of this skill (read one with read_skill_file when the steps need it): ${files.map(f => `${f.name} (${f.chars} characters)`).join(', ')}.` : '';
+  return { name: r.name, body: `${parse(r.content).body}${extra}` };
+}
+
 // with only the skills meant for the asker's level (safety.js). Read once per
 // answer, so the list and the tools agree.
-async function forAnswer(pool, level = 'standard') {
+// groups: the skill groups the person turned on for this question ("Use cryoEM skills"):
+// their skills are listed first, named to the model, and it says which one it used.
+async function forAnswer(pool, level = 'standard', groups = [], question = '') {
   // stored values of both the old and the new levels
-  const levels = norm(level) === 'advanced' ? ['user', 'standard', 'staff', 'developer', 'advanced'] : ['user', 'standard'];
-  const rows = await pool.query(
-    `SELECT s.id, s.name, s.description, COUNT(f.id) AS files
-       FROM ai_skills s LEFT JOIN ai_skill_files f ON f.skill_id = s.id
-      WHERE s.enabled = 1 AND s.audience IN (?) GROUP BY s.id, s.name, s.description ORDER BY s.name LIMIT ${MAX.listed}`,
-    [levels.length ? levels : ['user']]
-  );
+  const levels = levelsFor(level);
+  const all = await pool.query('SELECT id, name, description, content FROM ai_skills WHERE enabled = 1 AND audience IN (?) ORDER BY name', [levels]);
+  const wanted = new Set((groups || []).map(g => String(g).toLowerCase()));
+  const inGroup = r => quickOf(r.content).groups.some(g => wanted.has(g.toLowerCase()));
+  const chosen = all.filter(inGroup);
+  const rows = [...chosen, ...all.filter(r => !inGroup(r))].slice(0, Math.max(MAX.listed, chosen.length));
   if (!rows.length) return { prompt: '', tools: [] };
   const names = rows.map(r => r.name);
   const short = d => (d.length > MAX.listedDescription ? `${d.slice(0, MAX.listedDescription - 1)}…` : d);
-  const prompt = `${PROMPT_HEAD}\n${rows.map(r => `- ${r.name}: ${short(r.description).replace(/\s+/g, ' ')}`).join('\n')}`;
+  const groupNames = [...new Set(chosen.flatMap(r => quickOf(r.content).groups.filter(g => wanted.has(g.toLowerCase()))))];
+  const detail = (r) => {
+    const q = quickOf(r.content);
+    return `- ${r.name}${q.groups.length ? ` (groups: ${q.groups.join(', ')})` : ''}: ${r.description.replace(/\s+/g, ' ')}`
+      + `${q.when ? `\n  When to use: ${q.when}` : ''}${q.examples.length ? `\n  Example requests: ${q.examples.map(e => `"${e}"`).join('; ')}` : ''}`;
+  };
+  const others = rows.filter(r => !chosen.includes(r));
+  const prompt = chosen.length
+    ? `${PROMPT_HEAD}\nFor this question the person turned on the ${groupNames.join(' and ')} skills:\n${chosen.map(detail).join('\n')}`
+      + `${others.length ? `\nOther skills:\n${others.map(r => `- ${r.name}: ${short(r.description).replace(/\s+/g, ' ')}`).join('\n')}` : ''}\n`
+      + CHOOSE_RULE + rankingText(chosen, question)
+    : `${PROMPT_HEAD}\n${rows.map(r => `- ${r.name}: ${short(r.description).replace(/\s+/g, ' ')}`).join('\n')}\n${CHOOSE_RULE}`;
   const find = (wanted) => {
     const w = String(wanted || '').trim().toLowerCase();
     const r = rows.find(x => x.name === w);
@@ -242,6 +349,7 @@ async function forAnswer(pool, level = 'standard') {
   const loadSkill = {
     key: 'load_skill',
     name: 'Load skill',
+    labelFor: args => `Load skill: ${String(args.name || '').slice(0, 64)}`,
     target: args => String(args.name || '').slice(0, 100),
     definition: {
       name: 'load_skill',
@@ -293,7 +401,28 @@ async function forAnswer(pool, level = 'standard') {
     }
   };
 
-  return { prompt, tools: rows.some(r => Number(r.files) > 0) ? [loadSkill, readSkillFile] : [loadSkill] };
+  const findSkill = {
+    key: 'find_skill',
+    name: 'Find skill',
+    labelFor: args => `Find skill: ${String(args.query || '').slice(0, 60)}`,
+    definition: {
+      name: 'find_skill',
+      description: 'Searches the full text of the skills (steps included) for the person\'s words, when no skill clearly fits by its description. Returns the best matches with a score (0 to 1).',
+      parameters: { type: 'object', properties: { query: { type: 'string', description: 'The person\'s request, in their words' } }, required: ['query'] }
+    },
+    run: async (args) => {
+      const among = chosen.length ? chosen : rows;
+      const ranked = among.map(r => ({ r, s: score(args.query, r) })).filter(x => x.s > 0).sort((a, b) => b.s - a.s).slice(0, 5);
+      if (!ranked.length) return 'No skill matches these words. Answer without a skill, or ask the person what they want to do.';
+      const top = ranked[0].s;
+      const close = ranked.filter(x => x.s >= top * 0.8 && x.s >= 0.25);
+      return `${ranked.map(x => `- ${x.r.name}: score ${x.s.toFixed(2)} — ${x.r.description.replace(/\s+/g, ' ').slice(0, 160)}`).join('\n')}\n`
+        + (close.length > 1 ? `${close.length} skills fit about equally: ask the person with ask_user "Which do you mean?" and these as choices.`
+          : top >= 0.25 ? `Best: ${ranked[0].r.name}. Load it with load_skill if it fits the request.` : 'None fits well: answer without a skill, or ask the person.');
+    }
+  };
+  const withFiles = new Set((await pool.query('SELECT DISTINCT skill_id FROM ai_skill_files')).map(f => Number(f.skill_id)));
+  return { prompt, tools: rows.some(r => withFiles.has(Number(r.id))) ? [loadSkill, findSkill, readSkillFile] : [loadSkill, findSkill] };
 }
 
 // Ready-made skills that come with the module (backend/skills/*.md): an
@@ -309,4 +438,4 @@ function ready() {
   });
 }
 
-module.exports = { MAX, TEMPLATE, parse, check, list, get, save, setEnabled, remove, forAnswer, ready, versions, version, restore };
+module.exports = { MAX, TEMPLATE, parse, check, list, get, save, setEnabled, remove, forAnswer, ready, versions, version, restore, quick, byCommand, view, score, COMMAND_RE };

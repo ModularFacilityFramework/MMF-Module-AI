@@ -14,6 +14,8 @@ const files = require('../lib/files');
 const gens = require('../lib/generations');
 const { startAnswer, requireReady } = require('../lib/answer');
 const cleanup = require('../lib/cleanup');
+const skills = require('../lib/skills');
+const safety = require('../lib/safety');
 
 const { HttpError } = storage;
 const HEARTBEAT_MS = 15000;
@@ -158,6 +160,17 @@ module.exports = function buildChatRouter(coreApi) {
   }
 
   const lastQuestion = messages => [...messages].reverse().find(m => m.role === 'user') || null;
+  // The skill groups turned on for a question ("Use cryoEM skills"), kept with it.
+  const groupsOf = v => (Array.isArray(v) ? [...new Set(v.filter(g => typeof g === 'string' && /^[A-Za-z0-9][A-Za-z0-9 _+-]{0,23}$/.test(g)))].slice(0, 5) : []);
+
+  // For the chat box: the skill groups (one button each) and skill commands ("/" suggestions) of this person's level.
+  router.get('/skills/quick', ...user, wrap(async (req, res) => {
+    res.json(await skills.quick(coreApi.pool, await safety.levelFor(coreApi, req.user)));
+  }));
+  // A skill the answer used, read-only (anyone who may use it may read it).
+  router.get('/skills/view/:name', ...user, wrap(async (req, res) => {
+    res.json({ skill: await skills.view(coreApi.pool, await safety.levelFor(coreApi, req.user), req.params.name) });
+  }));
 
   router.post('/chats/:id/messages', ...user, wrap(async (req, res) => {
     const { id } = req.params;
@@ -174,7 +187,8 @@ module.exports = function buildChatRouter(coreApi) {
       }
       if (!text.trim() && !attached.length) throw new HttpError(400, 'empty', 'Type a question first.');
       return async () => {
-        const question = { id: randomUUID(), role: 'user', text, files: attached, at: new Date().toISOString() };
+        const groups = groupsOf(req.body.skillGroups);
+        const question = { id: randomUUID(), role: 'user', text, files: attached, at: new Date().toISOString(), ...(groups.length ? { skillGroups: groups } : {}) };
         const meta = await storage.getChat(req.aiRoot, id);
         const change = {};
         if (meta.titleSetBy === 'default') {

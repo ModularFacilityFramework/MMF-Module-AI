@@ -28,6 +28,47 @@ const PAGE_STATE_MAX = 60000; // core keeps at most 64 KB per value
 const mono = { fontFamily: 'SFMono-Regular, Consolas, monospace', fontSize: '12px' };
 const when = at => formatDateTime(at);
 
+// One frontmatter field, as the server reads it (skills.js parse): "examples" is a list of "- " lines.
+function frontField(content, key) {
+  const m = /^---\r?\n([\s\S]*?)\r?\n---/.exec(content || '');
+  if (!m) return key === 'examples' ? [] : '';
+  const lines = m[1].split(/\r?\n/);
+  const at = lines.findIndex(l => new RegExp(`^${key}:`, 'i').test(l));
+  if (key === 'examples') {
+    if (at < 0) return [];
+    const out = [];
+    for (let i = at + 1; i < lines.length && /^\s*-\s+/.test(lines[i]); i++) out.push(lines[i].replace(/^\s*-\s+/, ''));
+    return out;
+  }
+  return at < 0 ? '' : lines[at].replace(new RegExp(`^${key}:\\s*`, 'i'), '');
+}
+// Writes one frontmatter field (removing it when empty), keeping the rest of the text as it is.
+function setFrontField(content, key, value) {
+  const m = /^---\r?\n([\s\S]*?)\r?\n---/.exec(content || '');
+  if (!m) return content;
+  const lines = m[1].split(/\r?\n/);
+  let at = lines.findIndex(l => new RegExp(`^${key}:`, 'i').test(l));
+  let end = at + 1;
+  if (at >= 0) while (end < lines.length && (key === 'examples' ? /^\s*-\s+/.test(lines[end]) : /^\s+\S/.test(lines[end]))) end += 1;
+  const block = key === 'examples'
+    ? (value.length ? [`${key}:`, ...value.map(v => `  - ${v}`)] : [])
+    : (String(value).trim() ? [`${key}: ${String(value).replace(/\s*\n\s*/g, ' ')}`] : []);
+  if (at < 0) { at = lines.length; end = at; }
+  lines.splice(at, end - at, ...block);
+  return `---\n${lines.join('\n')}\n---${content.slice(m[0].length)}`;
+}
+
+// One example request per line; empty lines are allowed while typing and left out of the skill.
+function ExamplesField({ list, readOnly, onChange }) {
+  const [text, setText] = useState(list.join('\n'));
+  const clean = t => t.split('\n').map(x => x.trim()).filter(Boolean);
+  useEffect(() => { if (clean(text).join('\n') !== list.join('\n')) setText(list.join('\n')); }, [list.join('\n')]); // eslint-disable-line react-hooks/exhaustive-deps
+  return (
+    <textarea id="ai-skill-examples" style={{ ...S.field, width: '100%', boxSizing: 'border-box' }} rows={4} disabled={readOnly} placeholder="One per line, as people would ask"
+      value={text} onChange={(e) => { setText(e.target.value); onChange(clean(e.target.value)); }} />
+  );
+}
+
 // The skill name and description, read from the frontmatter as the server does.
 function frontmatter(content) {
   const m = /^---\r?\n([\s\S]*?)\r?\n---/.exec(content || '');
@@ -184,6 +225,29 @@ function Editor({ coreApi, api, data, draft, setDraft, resetDraft, tooBig, readO
           <input type="checkbox" disabled={readOnly} checked={draft.enabled} onChange={e => setDraft(d => ({ ...d, enabled: e.target.checked }))} /> On (the AI may use it)
         </label>
       </div>
+      <div style={{ display: 'grid', gridTemplateColumns: '130px minmax(200px, 1fr)', gap: '6px', alignItems: 'start', fontSize: '13px', marginBottom: '10px' }} data-testid="skill-fields">
+        <label htmlFor="ai-skill-groups">Groups</label>
+        <span>
+          <input id="ai-skill-groups" style={{ ...S.field, width: '100%', boxSizing: 'border-box' }} disabled={readOnly} placeholder="for example cryoEM, MX (comma between groups)"
+            value={frontField(draft.content, 'groups')} onChange={e => setDraft(d => ({ ...d, content: setFrontField(d.content, 'groups', e.target.value) }))} />
+          <span style={S.small}>The chat shows one "Use &lt;group&gt; skills" button per group; with it on, the AI picks among that group's skills.</span>
+        </span>
+        <label htmlFor="ai-skill-command">Command</label>
+        <span>
+          /<input id="ai-skill-command" style={{ ...S.field, ...mono, width: '160px' }} disabled={readOnly} placeholder="for example cryosparc"
+            value={frontField(draft.content, 'command')} onChange={e => setDraft(d => ({ ...d, content: setFrontField(d.content, 'command', e.target.value.replace(/^\//, '').toLowerCase()) }))} />
+          <span style={S.small}> typed in the chat, e.g. "/cryosparc Demo_ABC_010126", starts this skill with its Defaults.</span>
+        </span>
+        <label htmlFor="ai-skill-when">When to use</label>
+        <textarea id="ai-skill-when" style={{ ...S.field, width: '100%', boxSizing: 'border-box' }} rows={2} disabled={readOnly} placeholder="In plain words: what the person wants when this skill is the right one"
+          value={frontField(draft.content, 'when')} onChange={e => setDraft(d => ({ ...d, content: setFrontField(d.content, 'when', e.target.value) }))} />
+        <label htmlFor="ai-skill-examples">Example requests</label>
+        <span>
+          <ExamplesField list={frontField(draft.content, 'examples')} readOnly={readOnly}
+            onChange={l => setDraft(d => ({ ...d, content: setFrontField(d.content, 'examples', l) }))} />
+          <span style={S.small}>The AI sees these, with "When to use", to choose the right skill. Defaults go in the steps below, under "## Defaults".</span>
+        </span>
+      </div>
       <div style={{ ...S.subTabBar, marginBottom: '0' }}>
         {['SKILL.md', ...draft.files.map(f => f.name)].map(n => (
           <div key={n} style={{ ...S.subTab(n === shown), padding: '6px 12px', ...mono }} onClick={() => setOpenFile(n)}>{n}</div>
@@ -317,7 +381,7 @@ function SkillsPanel({ coreApi }) {
           rowKey={s => s.id}
           renderRow={s => (
                 <tr data-testid={`skill-${s.name}`}>
-                  <td style={{ ...S.td, ...mono }}>{s.name}</td>
+                  <td style={{ ...S.td, ...mono }}>{s.name}{(s.command || (s.groups || []).length > 0) && <div style={{ ...S.small, fontFamily: 'inherit' }}>{[s.command && `/${s.command}`, (s.groups || []).length && `groups: ${s.groups.join(', ')}`].filter(Boolean).join(' · ')}</div>}</td>
                   <td style={S.td}>{s.description}</td>
                   <td style={S.td}>{s.tag || '-'}</td>
                   <td style={S.td}>{AUDIENCE[levelOf(s.audience)]}</td>
