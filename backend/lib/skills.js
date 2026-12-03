@@ -137,6 +137,16 @@ async function save(pool, id, body, userId) {
         [s.name, s.description, s.content, s.tag, s.audience, enabled ? 1 : 0, userId || null, id]
       );
       await conn.query('DELETE FROM ai_skill_files WHERE skill_id = ?', [id]);
+      // A skill saved before versions were kept: its text as it was becomes version 1.
+      const had = await conn.query('SELECT COUNT(*) AS n FROM ai_skill_versions WHERE skill_id = ?', [id]);
+      if (!Number(had[0].n)) {
+        const before = await conn.query('SELECT * FROM ai_skills WHERE id = ?', [id]);
+        const beforeFiles = await conn.query('SELECT name, content FROM ai_skill_files WHERE skill_id = ? ORDER BY name', [id]).catch(() => []);
+        await conn.query(
+          'INSERT INTO ai_skill_versions (skill_id, version, name, content, files, module_tag, audience, action, saved_by, saved_at) VALUES (?, 1, ?, ?, ?, ?, ?, ?, ?, ?)',
+          [id, before[0].name, before[0].content, JSON.stringify(beforeFiles.map(f => ({ name: f.name, content: f.content }))), before[0].module_tag, norm(before[0].audience), 'before history', before[0].updated_by, before[0].updated_at]
+        );
+      }
     } else {
       const r = await conn.query(
         'INSERT INTO ai_skills (name, description, content, module_tag, audience, enabled, created_by, updated_by) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
@@ -145,6 +155,11 @@ async function save(pool, id, body, userId) {
       skillId = Number(r.insertId);
     }
     for (const f of s.files) await conn.query('INSERT INTO ai_skill_files (skill_id, name, content) VALUES (?, ?, ?)', [skillId, f.name, f.content]);
+    const last = await conn.query('SELECT COALESCE(MAX(version), 0) AS v FROM ai_skill_versions WHERE skill_id = ?', [skillId]);
+    await conn.query(
+      'INSERT INTO ai_skill_versions (skill_id, version, name, content, files, module_tag, audience, action, saved_by) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)',
+      [skillId, Number(last[0].v) + 1, s.name, s.content, JSON.stringify(s.files), s.tag, s.audience, (body && body.versionNote) || action, userId || null]
+    );
     await conn.query('INSERT INTO ai_skill_audit (user_id, skill, action) VALUES (?, ?, ?)', [userId || null, s.name, action]);
     await conn.commit();
     return skillId;
@@ -155,6 +170,27 @@ async function save(pool, id, body, userId) {
   } finally {
     conn.release();
   }
+}
+
+// The versions of a skill, newest first (without their text), and one version in full.
+async function versions(pool, id) {
+  const rows = await pool.query('SELECT version, name, action, saved_by, saved_at, CHAR_LENGTH(content) AS chars FROM ai_skill_versions WHERE skill_id = ? ORDER BY version DESC', [id]);
+  return rows.map(r => ({ version: Number(r.version), name: r.name, action: r.action, savedBy: r.saved_by === null ? null : Number(r.saved_by), savedAt: r.saved_at, chars: Number(r.chars) }));
+}
+async function version(pool, id, v) {
+  const rows = await pool.query('SELECT * FROM ai_skill_versions WHERE skill_id = ? AND version = ?', [id, v]);
+  if (!rows.length) throw new HttpError(404, 'no_version', 'There is no such version of this skill.');
+  const r = rows[0];
+  let files = [];
+  try { files = JSON.parse(r.files || '[]'); } catch (err) { files = []; }
+  return { version: Number(r.version), name: r.name, content: r.content, files, tag: r.module_tag || null, audience: norm(r.audience), action: r.action,
+    savedBy: r.saved_by === null ? null : Number(r.saved_by), savedAt: r.saved_at };
+}
+// Saves an earlier version again, as the newest version (the skill stays switched on or off as it is).
+async function restore(pool, id, v, userId) {
+  const old = await version(pool, id, v);
+  const now = await get(pool, id);
+  return save(pool, id, { content: old.content, files: old.files, tag: old.tag, audience: old.audience, enabled: now.enabled, versionNote: `restored version ${v}` }, userId);
 }
 
 async function setEnabled(pool, id, enabled, userId) {
@@ -263,13 +299,14 @@ async function forAnswer(pool, level = 'standard') {
 // Ready-made skills that come with the module (backend/skills/*.md): an
 // administrator adds one on Setup -> Skills; after that it is an ordinary skill.
 const READY_DIR = require('path').join(__dirname, '..', 'skills');
+const READY_TAGS = { 'pdb-structure-gif': 'mx', 'cryosparc-standard-pipeline': 'cryoem' };
 function ready() {
   const fs = require('fs');
   return fs.readdirSync(READY_DIR).filter(f => f.endsWith('.md')).sort().map((f) => {
     const content = fs.readFileSync(require('path').join(READY_DIR, f), 'utf8');
     const p = parse(content);
-    return { name: p.name, description: p.description, content };
+    return { name: p.name, description: p.description, content, tag: READY_TAGS[p.name] || null };
   });
 }
 
-module.exports = { MAX, TEMPLATE, parse, check, list, get, save, setEnabled, remove, forAnswer, ready };
+module.exports = { MAX, TEMPLATE, parse, check, list, get, save, setEnabled, remove, forAnswer, ready, versions, version, restore };

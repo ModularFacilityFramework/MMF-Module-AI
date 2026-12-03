@@ -403,11 +403,23 @@ module.exports = function buildSetupRouter(coreApi) {
   router.get('/setup/skills/:id', ...setupGate, wrap(async (req, res) => {
     res.json({ skill: await skills.get(coreApi.pool, intId(req.params.id) || -1) });
   }));
+  // A skill's saved versions; one version in full; restore one (saved again as the newest).
+  router.get('/setup/skills/:id/versions', ...setupGate, wrap(async (req, res) => {
+    const people = new Map((await coreApi.listUsers()).map(u => [Number(u.id), personLabel(u)]));
+    const list = await skills.versions(coreApi.pool, intId(req.params.id) || -1);
+    res.json({ versions: list.map(v => ({ ...v, savedBy: v.savedBy === null ? 'unknown' : people.get(v.savedBy) || 'a removed user' })) });
+  }));
+  router.get('/setup/skills/:id/versions/:v', ...setupGate, wrap(async (req, res) => {
+    res.json({ version: await skills.version(coreApi.pool, intId(req.params.id) || -1, intId(req.params.v) || -1) });
+  }));
+  router.post('/setup/skills/:id/versions/:v/restore', ...policyGate, wrap(async (req, res) => {
+    res.json({ id: await skills.restore(coreApi.pool, intId(req.params.id) || -1, intId(req.params.v) || -1, req.user.id) });
+  }));
   // Adds a ready-made skill that comes with the module.
   router.post('/setup/skills/ready/:name', ...policyGate, wrap(async (req, res) => {
     const r = skills.ready().find(x => x.name === req.params.name);
     if (!r) throw new HttpError(404, 'no_skill', 'There is no such ready-made skill.');
-    res.status(201).json({ id: await skills.save(coreApi.pool, 0, { content: r.content, tag: 'mx', audience: 'standard' }, req.user.id) });
+    res.status(201).json({ id: await skills.save(coreApi.pool, 0, { content: r.content, tag: r.tag, audience: 'standard', versionNote: 'added (ready-made)' }, req.user.id) });
   }));
   router.post('/setup/skills', ...policyGate, wrap(async (req, res) => {
     res.status(201).json({ id: await skills.save(coreApi.pool, 0, req.body, req.user.id) });

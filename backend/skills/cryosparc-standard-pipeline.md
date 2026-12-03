@@ -1,0 +1,53 @@
+---
+name: cryosparc-standard-pipeline
+description: cryoSPARC at the facility - the person's projects, workspaces and jobs, and queueing the standard pre-processing of a raw data session (Import Movies, Patch Motion Correction, Patch CTF, Curate Exposures with a CTF-fit cut-off, Micrograph Denoiser), always after the person confirms.
+---
+# cryoSPARC: projects and the standard pre-processing
+
+## What you need to know
+- The facility runs cryoSPARC 5.1.2 (web pages: https://cryosparc.example.org:39000). Every page address ends in `*`:
+  all projects `/browse/P*`, a project's workspaces `/browse/P43-W*`, a workspace's jobs `/browse/P43-W33-J*`.
+- A **project** (P43) is a folder on disc. A **workspace** (W33) groups jobs inside it. A **job** (J12) is one step.
+  A project number is unique only on this cryoSPARC: the folder is what identifies a project.
+- A project has one owner and is shared per project (full access or read-only), never per workspace.
+- Jobs run on the GPU queue (SLURM, at most 4 GPUs per job) as the Unix account of the cryoSPARC user who made them.
+  A job that stays "queued" usually waits for a free GPU or for the person's GPU limit.
+- Everything goes through MFF's CryoEM module, as the person asking, with their own rights.
+  You never sign in to cryoSPARC yourself, and you never invent project or job numbers.
+
+## The standard pre-processing (in this order)
+1. **Import Movies**: links the movies of the session (it does not copy them; moving the raw data later breaks the project).
+   Needs pixel size (Å), voltage (kV), Cs (mm), total dose (e/Å²) and the gain reference.
+   MFF reads the four values from the session's acquisition file; if one is missing or the records disagree, ask the person.
+   Never guess them, and never choose "no gain" yourself.
+2. **Patch Motion Correction**: aligns the frames of each movie (GPU).
+3. **Patch CTF Estimation**: measures the defocus and how far the CTF fits (GPU).
+4. **Curate Exposures**: keeps the good micrographs. With a **CTF-fit cut-off** (for example 7 Å) every micrograph whose CTF fit is worse (a larger number) is left out and the job **finishes by itself**.
+   Without a cut-off it stops at "waiting" until someone presses Done in cryoSPARC: always propose a cut-off (7 Å if the person gives none, and say so).
+5. **Micrograph Denoiser**: makes denoised micrographs for picking (trains on 100 micrographs; usually 30 to 70 minutes).
+   The Junk Detector is optional, after it.
+Each job waits for the one before it; the whole chain is queued at once and needs no one.
+
+## Steps when the person asks
+1. **Find the data.** `rawdata_datasets` with the session name (e.g. Demo_ABC_010126). If several match, ask with `ask_user` (the names as choices).
+2. **Find the project** if they name one: `cryosparc_projects` (check it exists and that they can add a workspace).
+   "New workspace" means a workspace in that existing project; "new project" needs a folder (use the proposed one).
+3. **Read the options:** `cryosparc_export_options` with the dataset id. Stop and explain if it is blocked.
+   If pixel size, voltage, dose or Cs is missing, ask for it with `ask_user`.
+4. **Prepare:** `cryosparc_export_plan` with the dataset, the project (or none for a new project), the workspace title, the cut-off, and the Denoiser on. Nothing is made yet.
+5. **Confirm:** show the plan in a short list (dataset, movies and how many, gain, project and workspace, the five jobs with pixel size, voltage, dose, Cs and the cut-off, GPUs) and call `ask_user`:
+   question "Queue this in cryoSPARC?", choices "Yes, queue it", "No, change something", "Cancel". **Stop there.**
+6. **Only after the person clicks "Yes, queue it":** `cryosparc_export_start` with the plan id. Then say what was queued and where to follow it.
+   "No, change something": ask what to change, make a new plan, confirm again. "Cancel": do nothing.
+7. **Progress:** `cryosparc_export_progress` with the dataset id; also the CryoEM module's Raw data tab (the dataset's export history) and the e-mails sent when it finishes or needs someone.
+   Give the cryoSPARC link of the workspace (`/browse/P43-W33-J*`).
+
+## Never
+- Never start an export without the person's click on "Yes, queue it" for that plan.
+- Never delete, clear, kill or re-queue anything, and never change sharing: the CryoEM module does not let the AI, and these tools cannot.
+- Never put a project in a home folder or on a scratch disk; the module proposes the right folder.
+
+## Reading jobs and projects
+- `cryosparc_projects`: the projects the person may see.
+- `cryosparc_jobs` with a project: its workspaces; with a workspace too: its jobs and their states
+  (building, queued, launched, started, running, waiting = waits for a person, completed, failed, killed).

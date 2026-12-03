@@ -16,6 +16,7 @@ const mcp = require('./mcp');
 const sandboxTools = require('./sandboxTools');
 const dbTools = require('./dbTools');
 const structureTools = require('./structureTools');
+const cryoemTools = require('./cryoemTools');
 
 const MAX_RESULT_CHARS = 9000;
 
@@ -199,6 +200,7 @@ const CATALOGUE = [
   ...webTools.TOOLS,
   ...sandboxTools.TOOLS,
   ...structureTools.TOOLS,
+  ...cryoemTools.TOOLS,
   ...dbTools.TOOLS,
   // not a tool of the model: the switch for the chat's microphone (speech.js)
   {

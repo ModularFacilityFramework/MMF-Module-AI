@@ -152,6 +152,24 @@ CREATE TABLE IF NOT EXISTS ai_skill_files (
   UNIQUE KEY uq_ai_skill_files_name (skill_id, name)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 
+-- Every saved version of a skill: its whole text and files as they were, who
+-- saved it and when (Setup -> Skills -> History; a version can be restored,
+-- which saves it again as a new version). Kept when the skill is deleted.
+CREATE TABLE IF NOT EXISTS ai_skill_versions (
+  id BIGINT NOT NULL AUTO_INCREMENT PRIMARY KEY,
+  skill_id BIGINT NOT NULL,
+  version INT NOT NULL,
+  name VARCHAR(64) NOT NULL,
+  content MEDIUMTEXT NOT NULL,
+  files MEDIUMTEXT NULL,
+  module_tag VARCHAR(32) NULL,
+  audience VARCHAR(16) NOT NULL DEFAULT 'standard',
+  action VARCHAR(80) NOT NULL,
+  saved_by BIGINT NULL,
+  saved_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+  UNIQUE KEY uq_ai_skill_versions (skill_id, version)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
 -- Which skill (or skill file) was loaded for which answer. The answer id is the
 -- id of the answer in the person's own chat; no question or answer text here.
 CREATE TABLE IF NOT EXISTS ai_skill_log (

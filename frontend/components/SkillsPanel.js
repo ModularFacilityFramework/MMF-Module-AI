@@ -35,7 +35,65 @@ function frontmatter(content) {
   return { name: get('name').trim().replace(/^["']|["']$/g, ''), description: get('description').trim() };
 }
 
-function Editor({ api, data, draft, setDraft, resetDraft, tooBig, readOnly, reload, usePageState }) {
+// The saved versions of a skill: who saved which version when; show one, or
+// restore it (saved again as the newest version). Table: ai.setup.skills.versions.
+function History({ coreApi, id, readOnly, reload, onRestored }) {
+  const { api, usePageState } = coreApi;
+  const [open, setOpen] = usePageState('ai.setup.skills.historyOpen', false, [true, false]);
+  const [list, setList] = useState(null);
+  const [shown, setShown] = useState(null); // a version in full
+  const [confirm, setConfirm] = useState(null);
+  const [error, setError] = useState('');
+  const load = useCallback(() => api.get(`/ai/setup/skills/${id}/versions`).then(r => setList(r.data.versions)).catch(e => setError(text(e))), [api, id]);
+  useEffect(() => { if (open) load(); }, [open, load]);
+  const show = v => api.get(`/ai/setup/skills/${id}/versions/${v}`).then(r => setShown(r.data.version)).catch(e => setError(text(e)));
+  const restore = async (v) => {
+    try {
+      await api.post(`/ai/setup/skills/${id}/versions/${v}/restore`);
+      setConfirm(null); setShown(null); setError('');
+      await load(); reload(); onRestored();
+    } catch (e) { setError(text(e)); }
+  };
+  return (
+    <div style={{ marginTop: '12px' }} data-testid="skill-history">
+      <div style={{ ...S.heading, cursor: 'pointer' }} onClick={() => setOpen(o => !o)}>{open ? '▾' : '▸'} History (saved versions{list ? `: ${list.length}` : ''})</div>
+      {open && error && <div style={S.errorBanner}>{error}</div>}
+      {open && !list && !error && <div style={S.loading}>Loading...</div>}
+      {open && list && (list.length ? (
+        <SortedTable
+          coreApi={coreApi}
+          rows={list}
+          rememberAs="ai.setup.skills.versions"
+          defaultSort={{ column: 'version', direction: 'desc' }}
+          wrapperStyle={{ maxHeight: '240px' }}
+          columns={{ version: { value: v => v.version, type: 'number' }, saved: { value: v => v.savedAt, type: 'date' }, by: v => v.savedBy, change: v => v.action, size: { value: v => v.chars, type: 'number' } }}
+          head={[{ key: 'version', label: 'Version' }, { key: 'saved', label: 'Saved' }, { key: 'by', label: 'By' }, { key: 'change', label: 'Change' }, { key: 'size', label: 'Characters' }, { key: 'actions', label: '' }]}
+          rowKey={v => v.version}
+          renderRow={(v, i) => (
+            <tr>
+              <td style={S.td}>{v.version}{list[0] && v.version === Math.max(...list.map(x => x.version)) ? ' (current)' : ''}</td>
+              <td style={S.td}>{when(v.savedAt)}</td><td style={S.td}>{v.savedBy}</td><td style={S.td}>{v.action}</td><td style={S.td}>{v.chars}</td>
+              <td style={S.td}>
+                <button type="button" style={S.button(shown && shown.version === v.version ? S.BLUE : S.GREY)} onClick={() => (shown && shown.version === v.version ? setShown(null) : show(v.version))}>Show</button>{' '}
+                {!readOnly && v.version !== Math.max(...list.map(x => x.version)) && (confirm === v.version
+                  ? <><button type="button" style={S.button(S.GREEN)} onClick={() => restore(v.version)}>Yes, restore {v.version}</button> <button type="button" style={S.button(S.GREY)} onClick={() => setConfirm(null)}>No</button></>
+                  : <button type="button" style={S.button(S.BLUE)} onClick={() => setConfirm(v.version)}>Restore</button>)}
+              </td>
+            </tr>
+          )}
+        />
+      ) : <div style={S.empty}>No saved versions yet: the first is kept when the skill is next saved.</div>)}
+      {open && shown && (
+        <div style={{ marginTop: '8px' }} data-testid="skill-version">
+          <div style={S.small}>Version {shown.version}, saved {when(shown.savedAt)} ({shown.action}){shown.files.length ? `, with ${shown.files.map(f => f.name).join(', ')}` : ''}. Read-only.</div>
+          <pre style={{ ...mono, whiteSpace: 'pre-wrap', background: '#f8f9fa', border: '1px solid #dee2e6', padding: '8px', maxHeight: '320px', overflow: 'auto' }}>{shown.content}</pre>
+        </div>
+      )}
+    </div>
+  );
+}
+
+function Editor({ coreApi, api, data, draft, setDraft, resetDraft, tooBig, readOnly, reload, usePageState }) {
   const [openFile, setOpenFile] = usePageState('ai.setup.skills.editorFile', 'SKILL.md', v => typeof v === 'string');
   const [saved, setSaved] = useState(null); // the saved skill, for unchanged file texts
   const [error, setError] = useState('');
@@ -158,6 +216,7 @@ function Editor({ api, data, draft, setDraft, resetDraft, tooBig, readOnly, relo
         {!readOnly && <button type="button" style={S.button(S.BLUE, busy)} disabled={busy} onClick={save}>Save</button>}
         <button type="button" style={S.button(S.GREY)} onClick={() => { resetDraft(); setOpenFile('SKILL.md'); }}>{readOnly ? 'Close' : 'Cancel'}</button>
       </div>
+      {draft.id > 0 && <History coreApi={coreApi} id={draft.id} readOnly={readOnly} reload={reload} onRestored={() => { resetDraft(); setOpenFile('SKILL.md'); }} />}
     </div>
   );
 }
@@ -228,7 +287,7 @@ function SkillsPanel({ coreApi }) {
           ))}
         </div>
       )}
-      {draft && <EditorLoader api={api} data={data} draft={draft} setDraft={setDraft} resetDraft={resetDraft} tooBig={Boolean(bigDraft)} readOnly={!data.canEdit} reload={load} usePageState={usePageState} />}
+      {draft && <EditorLoader coreApi={coreApi} api={api} data={data} draft={draft} setDraft={setDraft} resetDraft={resetDraft} tooBig={Boolean(bigDraft)} readOnly={!data.canEdit} reload={load} usePageState={usePageState} />}
       <div style={{ marginBottom: '12px' }}>
         <input type="search" style={S.field} placeholder="Search skills" aria-label="Search skills" value={filter.search} onChange={e => setFilter(f => ({ ...f, search: e.target.value }))} />{' '}
         <select style={S.field} aria-label="Module tag filter" value={tag} onChange={e => setFilter(f => ({ ...f, tag: e.target.value }))}>
