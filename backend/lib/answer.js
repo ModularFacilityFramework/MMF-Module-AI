@@ -10,6 +10,7 @@ const { getSetting } = require('./settings');
 const { recordUsage } = require('./usage');
 const tools = require('./tools');
 const skills = require('./skills');
+const identity = require('./identity');
 const safety = require('./safety');
 const docs = require('./docs');
 const webTools = require('./webTools');
@@ -252,7 +253,9 @@ function startAnswer(coreApi, { user, root, chatId, think, limits }) {
         ? await context.countTokens(o.cfg, o.vllm.modelId, JSON.stringify(toolDefs)) + TOOL_PROMPT_OVERHEAD + TOOL_RESULT_RESERVE : 0;
       const docsPrompt = docsMissing ? docs.UNAVAILABLE : docs.PROMPT(available.filter(t => docs.TOOLS.includes(t)).map(t => t.key));
       const webPrompt = available.some(t => webTools.TOOLS.includes(t)) ? webTools.PROMPT : '';
-      const fullSystem = [dateLine(history[history.length - 1].at), system, available.length ? `${TOOL_RULE} ${ASK_RULE}` : '', docsPrompt, webPrompt, skillSet.prompt]
+      // Who the AI is and its field (Setup -> Identity), in every chat, before the model's own prompt.
+      const who = await identity.forAnswer(coreApi.pool, level);
+      const fullSystem = [dateLine(history[history.length - 1].at), who, system, available.length ? `${TOOL_RULE} ${ASK_RULE}` : '', docsPrompt, webPrompt, skillSet.prompt]
         .filter(Boolean).join('\n\n').trim();
       const built = await context.build(
         { cfg: o.cfg, modelId: o.vllm.modelId, root, chatId, vision: caps.includes('vision'), maxModelLen, tools: available.length > 0 },
@@ -358,7 +361,9 @@ function startAnswer(coreApi, { user, root, chatId, think, limits }) {
             ? { ok: false, text: `Error: the limit of ${limits.maxToolCalls} tool uses for one answer is reached.` }
             : gated && !skills.SKILL_TOOLS.includes(c.name)
               ? { ok: false, text: `Error: the person turned on the ${grp.label} skills: first read the one that fits with load_skill, or call no_skill if none fits.` }
-              : await tools.call(available, c.name, c.arguments, toolCtx());
+              : skillSet.readFirst && skillSet.readFirst[c.name] && !g.tools.some(t => t.ok && t.fn === 'load_skill' && t.call.includes(`"${skillSet.readFirst[c.name]}"`))
+                ? { ok: false, text: `Error: read the skill ${skillSet.readFirst[c.name]} with load_skill first (in this answer), then follow it.` }
+                : await tools.call(available, c.name, c.arguments, toolCtx());
           // Every tool use, per answer: the tool and what it was used on (a doc
           // or skill name), never the question, the arguments or the result.
           logTool(c.name, res);

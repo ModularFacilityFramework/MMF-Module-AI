@@ -13,6 +13,7 @@ const vllm = require('../lib/vllm');
 const gens = require('../lib/generations');
 const tools = require('../lib/tools');
 const skills = require('../lib/skills');
+const identity = require('../lib/identity');
 const { HttpError } = require('../lib/storage');
 const precision = require('../lib/precision');
 const safety = require('../lib/safety');
@@ -381,9 +382,10 @@ module.exports = function buildSetupRouter(coreApi) {
       skills.list(coreApi.pool),
       coreApi.pool.query('SELECT * FROM ai_skill_log ORDER BY id DESC LIMIT 50'),
       coreApi.pool.query('SELECT * FROM ai_skill_audit ORDER BY id DESC LIMIT 30'),
-      coreApi.pool.query('SELECT name, content FROM ai_skills')
+      coreApi.pool.query('SELECT s.name, s.content, f.name AS file, f.content AS file_content FROM ai_skills s LEFT JOIN ai_skill_files f ON f.skill_id = s.id')
     ]);
     const textOf = new Map(texts.map(t => [t.name, t.content]));
+    const fileOf = new Map(texts.filter(t => t.file).map(t => [`${t.name}/${t.file}`, t.file_content]));
     const who = id => (id === null || id === undefined ? 'unknown' : people.get(Number(id)) || 'a removed user');
     res.json({
       skills: list.map(s => ({ ...s, updatedBy: s.updatedBy === null ? null : who(s.updatedBy) })),
@@ -391,7 +393,9 @@ module.exports = function buildSetupRouter(coreApi) {
       max: skills.MAX,
       template: skills.TEMPLATE,
       // added: a skill of that name exists; newer: its text differs from the one that comes with this version of the module
-      ready: skills.ready().map(r => ({ name: r.name, description: r.description, added: textOf.has(r.name), newer: textOf.has(r.name) && textOf.get(r.name) !== r.content })),
+      ready: skills.ready().map(r => ({ name: r.name, description: r.description, added: textOf.has(r.name),
+        newer: textOf.has(r.name) && (textOf.get(r.name) !== r.content || r.files.some(f => fileOf.get(`${r.name}/${f.name}`) !== f.content)) })),
+      alwaysOn: await skills.alwaysOn(coreApi.pool),
       capableModels: cfg.models.filter(m => m.capabilities.includes('tools')).map(m => m.label),
       loadedModel: o.model ? o.model.label : null,
       loadedCanUse: Boolean(o.model && o.model.capabilities.includes('tools')),
@@ -406,6 +410,33 @@ module.exports = function buildSetupRouter(coreApi) {
   router.get('/setup/skills/:id', ...setupGate, wrap(async (req, res) => {
     res.json({ skill: await skills.get(coreApi.pool, intId(req.params.id) || -1) });
   }));
+  // Who the AI is (identity.js): the text in every chat's system prompt, its versions, restore.
+  router.get('/setup/identity', ...setupGate, wrap(async (req, res) => {
+    const people = new Map((await coreApi.listUsers()).map(u => [Number(u.id), personLabel(u)]));
+    const who = id => (id === null || id === undefined ? 'unknown' : people.get(Number(id)) || 'a removed user');
+    const [cur, list] = await Promise.all([identity.current(coreApi.pool), identity.versions(coreApi.pool)]);
+    res.json({
+      ...cur, savedBy: cur.savedBy === null ? null : who(cur.savedBy), defaultText: identity.DEFAULT, advancedNote: identity.ADVANCED_NOTE,
+      max: identity.MAX_CHARS, canEdit: await perms.isPolicyUser(coreApi, req.user),
+      versions: list.map(v => ({ ...v, savedBy: who(v.savedBy) }))
+    });
+  }));
+  router.put('/setup/identity', ...policyGate, wrap(async (req, res) => {
+    const text = req.body && req.body.text;
+    if (typeof text !== 'string') throw new HttpError(400, 'bad_text', 'The text is missing.');
+    res.json({ version: await identity.save(coreApi.pool, text, req.user.id, req.body.reset ? 'back to the default' : 'edit') });
+  }));
+  router.get('/setup/identity/versions/:v', ...setupGate, wrap(async (req, res) => {
+    res.json({ version: await identity.version(coreApi.pool, intId(req.params.v) || -1) });
+  }));
+  router.post('/setup/identity/versions/:v/restore', ...policyGate, wrap(async (req, res) => {
+    res.json({ version: await identity.restore(coreApi.pool, intId(req.params.v) || -1, req.user.id) });
+  }));
+  // Skill groups that are always on (no button in the chat; "General" by default).
+  router.put('/setup/skill-groups', ...policyGate, wrap(async (req, res) => {
+    res.json({ alwaysOn: await skills.setAlwaysOn(coreApi.pool, req.body && req.body.alwaysOn, req.user.id) });
+  }));
+
   // A skill's saved versions; one version in full; restore one (saved again as the newest).
   router.get('/setup/skills/:id/versions', ...setupGate, wrap(async (req, res) => {
     const people = new Map((await coreApi.listUsers()).map(u => [Number(u.id), personLabel(u)]));
@@ -424,15 +455,16 @@ module.exports = function buildSetupRouter(coreApi) {
     if (!r) throw new HttpError(404, 'no_skill', 'There is no such ready-made skill.');
     const [had] = await coreApi.pool.query('SELECT id FROM ai_skills WHERE name = ?', [r.name]);
     if (had) {
-      // Already added: replaced by the module's text as a new version (History keeps the old one);
-      // its tag, audience, on/off and reference files stay as they are.
+      // Already added: replaced by the module's text and files as a new version (History keeps the old one);
+      // its tag, audience and on/off stay as they are, and reference files of its own are kept.
       const cur = await skills.get(coreApi.pool, Number(had.id));
+      const files = [...cur.files.filter(f => !r.files.some(m => m.name === f.name)), ...r.files];
       res.json({ id: await skills.save(coreApi.pool, cur.id, {
-        content: r.content, tag: cur.tag, audience: cur.audience, enabled: cur.enabled, files: cur.files, versionNote: 'updated to the module\'s version (ready-made)'
+        content: r.content, tag: cur.tag, audience: cur.audience, enabled: cur.enabled, files, versionNote: 'updated to the module\'s version (ready-made)'
       }, req.user.id) });
       return;
     }
-    res.status(201).json({ id: await skills.save(coreApi.pool, 0, { content: r.content, tag: r.tag, audience: 'standard', versionNote: 'added (ready-made)' }, req.user.id) });
+    res.status(201).json({ id: await skills.save(coreApi.pool, 0, { content: r.content, files: r.files, tag: r.tag, audience: r.audience, versionNote: 'added (ready-made)' }, req.user.id) });
   }));
   router.post('/setup/skills', ...policyGate, wrap(async (req, res) => {
     res.status(201).json({ id: await skills.save(coreApi.pool, 0, req.body, req.user.id) });

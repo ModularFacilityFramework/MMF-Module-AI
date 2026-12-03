@@ -283,3 +283,16 @@ CREATE TABLE IF NOT EXISTS ai_job_log (
   KEY idx_ai_job_log_created (created_at),
   KEY idx_ai_job_log_user (user_id, created_at)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+-- Who the AI is and its field (Setup -> Identity): every saved text, newest =
+-- the one in use. Put in the system prompt of every chat. No row: the default
+-- text in code (backend/lib/identity.js).
+CREATE TABLE IF NOT EXISTS ai_identity_versions (
+  id BIGINT NOT NULL AUTO_INCREMENT PRIMARY KEY,
+  version INT NOT NULL,
+  content TEXT NOT NULL,
+  action VARCHAR(80) NOT NULL,
+  saved_by BIGINT NULL,
+  saved_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+  UNIQUE KEY uq_ai_identity_versions (version)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;

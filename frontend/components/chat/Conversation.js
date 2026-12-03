@@ -21,7 +21,7 @@ function Conversation({ coreApi, chatId, limits, speech, level, status, think, s
   const [groupsOn, setGroupsOn] = coreApi.usePageState('ai.chat.skillGroups', [], v => Array.isArray(v) && v.every(g => typeof g === 'string') && v.length <= 10);
   const [skillShown, setSkillShown] = useState(null);
   useEffect(() => { api.get('/ai/skills/quick').then(r => setQuick(r.data)).catch(() => {}); }, [api]);
-  const activeGroups = quick.groups.filter(g => groupsOn.includes(g.name)).map(g => g.name);
+  const activeGroups = quick.groups.filter(g => !g.alwaysOn && groupsOn.includes(g.name)).map(g => g.name); // always-on groups need no button
   const openSkill = name => api.get(`/ai/skills/view/${encodeURIComponent(name)}`).then(r => setSkillShown(r.data.skill)).catch(e => setError(errorText(e)));
   const following = useRef(null);
   const alive = useRef(true);

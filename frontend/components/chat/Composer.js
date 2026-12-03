@@ -227,6 +227,12 @@ function Composer({ coreApi, chatId, limits, speech, level, model, think, setThi
       {quick.groups.length > 0 && caps.includes('tools') && (
         <div className={css.skillBar} data-testid="skill-groups">
           {quick.groups.map((g) => {
+            if (g.alwaysOn) {
+              return (
+                <span key={g.name} className={css.groupAlways} data-testid="skill-group-always"
+                  title={`Always on: the AI can read these skills in every chat when it needs them: ${g.skills.join(', ')}`}>{g.name} ✓</span>
+              );
+            }
             const on = groupsOn.includes(g.name);
             return (
               <button key={g.name} type="button" aria-pressed={on} className={on ? css.groupOn : css.group} onClick={() => toggleGroup(g.name)}

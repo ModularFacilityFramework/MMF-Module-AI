@@ -121,6 +121,30 @@ async function runMssql(ctx, sql) {
   return `${n} row${n === 1 ? '' : 's'}${result.cut ? ` (cut at ${MAX_ROWS})` : ''}, ${ms} ms.\n${JSON.stringify({ columns: result.columns, rows: result.rows })}`;
 }
 
+// Columns that hold secrets are never shown, whatever the account may read (password, hash, token, secret, keys, MFA).
+const SECRET_COL = /(password|passwd|pass_?hash|hash$|_hash|token|secret|api_?key|private_?key|(^|_)otp(_|$)|(^|_)mfa(_|$)|recovery_?code)/i;
+// Per answer: failed queries. After two, the AI must stop and say what is missing (the mff-database skill).
+const MAX_FAILURES = 2;
+const failures = new Map(); // answerId -> { n, at }
+function failed(ctx) {
+  const now = Date.now();
+  for (const [k, v] of failures) if (now - v.at > 3600e3) failures.delete(k);
+  const f = failures.get(ctx.answerId) || { n: 0, at: now };
+  f.n += 1; f.at = now;
+  failures.set(ctx.answerId, f);
+  return f.n;
+}
+const failedSoFar = ctx => (failures.get(ctx.answerId) || { n: 0 }).n;
+// A hint for the commonest mistakes, added to the error the model sees.
+function hint(sql, message) {
+  const m = String(message);
+  if (/\b\w+\s*\.\s*information_schema\b/i.test(sql)) return ' Hint: write information_schema.TABLES (or .COLUMNS) WHERE TABLE_SCHEMA = \'<db>\', never <db>.INFORMATION_SCHEMA.';
+  if (/unknown column/i.test(m)) return ' Hint: a guessed column. Run DESCRIBE <db>.<table> first and use only the columns it lists.';
+  if (/doesn't exist|unknown table|unknown database/i.test(m)) return ' Hint: run SHOW TABLES FROM <db> (or SHOW DATABASES) and use a name it lists, with its database: <db>.<table>.';
+  if (/syntax/i.test(m)) return ' Hint: one plain MariaDB statement; qualify tables as <db>.<table>.';
+  return '';
+}
+
 const cell = v => (v === null || v === undefined ? null : typeof v === 'string' && v.length > MAX_CELL ? `${v.slice(0, MAX_CELL)}…` : Buffer.isBuffer(v) ? `(${v.length} bytes)` : v);
 
 async function log(ctx, db, sql, rows, ms, error) {
@@ -159,7 +183,12 @@ async function runMariadb(ctx, sql) {
     if (conn) { await conn.query('ROLLBACK').catch(() => {}); conn.release(); }
   }
   if (!columns.length && rows.length) columns = Object.keys(rows[0]);
-  const lines = rows.map(r => columns.map(c => cell(r[c])));
+  const hidden = columns.filter(c => SECRET_COL.test(c));
+  const lines = rows.map(r => columns.map(c => (hidden.includes(c) && r[c] !== null && r[c] !== undefined ? '(hidden)' : cell(r[c]))));
+  if (hidden.length) {
+    return `${rows.length} row${rows.length === 1 ? '' : 's'}${cut ? ` (cut at ${MAX_ROWS})` : ''}, ${Date.now() - started} ms. `
+      + `Secret columns hidden: ${hidden.join(', ')} (never select them).\n${JSON.stringify({ columns, rows: lines })}`;
+  }
   return `${rows.length} row${rows.length === 1 ? '' : 's'}${cut ? ` (cut at ${MAX_ROWS})` : ''}, ${Date.now() - started} ms.\n${JSON.stringify({ columns, rows: lines })}`;
 }
 
@@ -182,7 +211,16 @@ const TOOLS = [
     },
     run: async (args, ctx) => {
       if (ctx.level !== 'advanced') throw new Error('the databases are for the advanced level only (developers and administrators)');
-      return runMariadb(ctx, check(args.sql));
+      if (ctx.answerId && failedSoFar(ctx) >= MAX_FAILURES) {
+        throw new Error(`${MAX_FAILURES} queries have already failed in this answer: stop querying. Tell the person what you tried and what is missing (a table, a column or a permission).`);
+      }
+      const sql = check(args.sql);
+      try {
+        return await runMariadb(ctx, sql);
+      } catch (err) {
+        const n = ctx.answerId ? failed(ctx) : 0;
+        throw new Error(`${err.message}${hint(sql, err.message)}${n >= MAX_FAILURES ? ' This was the second failed query: do not query again in this answer; say what is missing.' : ''}`);
+      }
     }
   },
   {

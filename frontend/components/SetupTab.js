@@ -7,6 +7,7 @@ import BenchmarkPanel from './BenchmarkPanel';
 import ToolsPanel from './ToolsPanel';
 import ToolServersPanel from './ToolServersPanel';
 import SkillsPanel from './SkillsPanel';
+import IdentityPanel from './IdentityPanel';
 import SafetyPanel from './SafetyPanel';
 import LimitsPanel from './LimitsPanel';
 import UsagePanel from './UsagePanel';
@@ -17,6 +18,7 @@ const SUBTABS = [
   { key: 'benchmark', label: 'Benchmark' },
   { key: 'tools', label: 'Tools' },
   { key: 'toolservers', label: 'Tool servers' },
+  { key: 'identity', label: 'Identity' },
   { key: 'skills', label: 'Skills' },
   { key: 'safety', label: 'Safety' },
   { key: 'limits', label: 'Limits' },
@@ -38,6 +40,7 @@ function SetupTab({ coreApi, initialStatus }) {
       {subtab === 'benchmark' && <BenchmarkPanel coreApi={coreApi} />}
       {subtab === 'tools' && <ToolsPanel coreApi={coreApi} />}
       {subtab === 'toolservers' && <ToolServersPanel coreApi={coreApi} />}
+      {subtab === 'identity' && <IdentityPanel coreApi={coreApi} />}
       {subtab === 'skills' && <SkillsPanel coreApi={coreApi} />}
       {subtab === 'safety' && <SafetyPanel coreApi={coreApi} />}
       {subtab === 'limits' && <LimitsPanel coreApi={coreApi} />}
