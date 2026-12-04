@@ -3,7 +3,8 @@
 // column (ascending, descending), natural order, and the choice kept per user
 // under <rememberAs>.sort. No home-made sorting anywhere else.
 //
-// head: [{ key, label, style? }] in column order. A key with an entry in
+// head: [{ key, label, style?, tip? }] in column order; tip is what the header shows instead of
+// the label (the label wrapped in a help tip), the label stays the sort buttons' name. A key with an entry in
 // `columns` gets the sort buttons; a key without one (actions) is a plain
 // header. columns: core's column definitions, given raw values (timestamps,
 // numbers), not formatted text.
@@ -19,8 +20,8 @@ function SortedTable({ coreApi, rows, columns, rememberAs, defaultSort = null, h
         <thead style={S.thead}>
           <tr>
             {head.map(h => (columns[h.key] && SortHeader
-              ? <SortHeader key={h.key} table={table} column={h.key} label={h.label} style={{ ...S.th, ...(h.style || {}) }}>{h.label}</SortHeader>
-              : <th key={h.key} style={{ ...S.th, ...(h.style || {}) }}>{h.label}</th>))}
+              ? <SortHeader key={h.key} table={table} column={h.key} label={h.label} style={{ ...S.th, ...(h.style || {}) }}>{h.tip || h.label}</SortHeader>
+              : <th key={h.key} style={{ ...S.th, ...(h.style || {}) }}>{h.tip || h.label}</th>))}
           </tr>
         </thead>
         <tbody>

@@ -18,6 +18,10 @@ import useHold from './holdReload';
 import Overlay, { TOOLS, TOOL_LABEL, TOOL_HELP } from './TrainingOverlay';
 import { isRotation, contourOf, viewRows, verdictColour, RotationResult, ScoreStrip, ViewTable, SHORTCUTS } from './TrainingViews';
 import * as S from './styles';
+import useHelp from './help';
+
+// A help icon inside a clickable heading must not fold the section.
+const still = e => e.stopPropagation();
 
 export const STATUS_COLOUR = { unchecked: S.GREY, validated: S.GREEN, edited: S.BLUE, rejected: S.RED };
 const PAGE_STATE_MAX = 60000; // core keeps at most 64 KB per value
@@ -49,6 +53,7 @@ const editable = r => ({ marks: r.marks || [], score: r.score ?? null, class: r.
 
 function TrainingRecord({ coreApi, id, cases, onClose, onChanged, onGone }) {
   const { api, usePageState } = coreApi;
+  const { HelpIcon } = useHelp(coreApi);
   const [savedDraft, setSavedDraft, resetSavedDraft] = usePageState('ai.training.draft', null, validDraft);
   const [toolState, setToolState] = usePageState('ai.training.tool', { tool: 'select', label: '' }, validTool);
   const [sectionsSaved, setSections] = usePageState('ai.training.recordSections', SECTIONS, validSections);
@@ -317,6 +322,7 @@ function TrainingRecord({ coreApi, id, cases, onClose, onChanged, onGone }) {
             <button key={t} type="button" aria-pressed={toolState.tool === t} style={S.button(toolState.tool === t ? S.BLUE : S.GREY)}
               onClick={() => setToolState(s => ({ ...s, tool: t }))}>{TOOL_LABEL[t]}</button>
           ))}
+          <HelpIcon page="training" anchor="training-correct" label="Correcting a record" />
           <label htmlFor="ai-tr-label" style={S.small}>Label of new marks</label>
           {c.labels
             ? <select id="ai-tr-label" style={S.field} value={newLabel} onChange={e => setToolState(s => ({ ...s, label: e.target.value }))}>{c.labels.map(l => <option key={l} value={l}>{l}</option>)}</select>
@@ -371,7 +377,9 @@ function TrainingRecord({ coreApi, id, cases, onClose, onChanged, onGone }) {
 
       {rotation && (
         <>
-          <div style={{ ...S.heading, cursor: 'pointer' }} onClick={() => toggle('views')}>{sections.views ? '▾' : '▸'} Views ({rows.length})</div>
+          <div style={{ ...S.heading, cursor: 'pointer' }} onClick={() => toggle('views')}>
+            {sections.views ? '▾' : '▸'} Views ({rows.length}) <span onClick={still}><HelpIcon page="training" anchor="training-views" label="Rotations" /></span>
+          </div>
           {sections.views && <ViewTable coreApi={coreApi} rows={rows} index={index} onGo={go} />}
           <div style={{ ...S.heading, cursor: 'pointer' }} onClick={() => toggle('keys')}>{sections.keys ? '▾' : '▸'} Keyboard shortcuts</div>
           {sections.keys && (

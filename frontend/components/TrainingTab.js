@@ -9,6 +9,10 @@ import SortedTable from './SortedTable';
 import TrainingRecord, { STATUS_COLOUR, caseInfo } from './TrainingRecord';
 import { formatDateTime } from './dates';
 import * as S from './styles';
+import useHelp from './help';
+
+const HEAD = [['updated', 'Updated'], ['case', 'Case'], ['subject', 'Subject'], ['app', 'App'], ['by', 'Marked by'], ['images', 'Images'],
+  ['marks', 'Marks'], ['score', 'Score'], ['class', 'Class'], ['status', 'Status']];
 
 const STATUSES = ['unchecked', 'validated', 'edited', 'rejected'];
 const FILTER = { case: '', status: '', app: '', marked_by: '', subjectKey: '', subjectValue: '' };
@@ -22,6 +26,7 @@ const subjectText = r => (r.subject && typeof r.subject === 'object' ? Object.en
 
 function TrainingTab({ coreApi }) {
   const { api, usePageState } = coreApi;
+  const { HelpIcon, HelpTip } = useHelp(coreApi);
   const [filter, setFilter] = usePageState('ai.training.filter', FILTER, validFilter);
   const [selected, setSelected] = usePageState('ai.training.selected', null, v => v === null || (typeof v === 'string' && UUID_RE.test(v)));
   const [status, setStatus] = useState(null);
@@ -85,6 +90,7 @@ function TrainingTab({ coreApi }) {
         <input style={{ ...S.field, width: '140px' }} aria-label="Subject value" placeholder="value" value={typed.subjectValue} onChange={e => setTyped(t => ({ ...t, subjectValue: e.target.value }))} />
         {filtered && <button type="button" style={S.button(S.GREY)} onClick={() => { setTyped({ marked_by: '', subjectValue: '' }); setFilter(FILTER); }}>Clear</button>}
         <span style={S.small}>{rows.length} record{rows.length === 1 ? '' : 's'} shown{next ? ', more available' : ''}</span>
+        <HelpIcon page="training" anchor="training-find" label="Finding records" />
       </div>
 
       {rows.length ? (
@@ -101,9 +107,7 @@ function TrainingTab({ coreApi }) {
             images: { value: r => countOf(r, 'images', 'image_count'), type: 'number' }, marks: { value: r => countOf(r, 'marks', 'mark_count'), type: 'number' },
             score: { value: r => r.score, type: 'number' }, class: r => r.class, status: r => statusOf(r)
           }}
-          head={[{ key: 'updated', label: 'Updated' }, { key: 'case', label: 'Case' }, { key: 'subject', label: 'Subject' }, { key: 'app', label: 'App' },
-            { key: 'by', label: 'Marked by' }, { key: 'images', label: 'Images' }, { key: 'marks', label: 'Marks' }, { key: 'score', label: 'Score' },
-            { key: 'class', label: 'Class' }, { key: 'status', label: 'Status' }]}
+          head={HEAD.map(([key, label]) => ({ key, label, tip: <HelpTip tab="training" tipKey={`col_${key}`} anchor="training-find">{label}</HelpTip> }))}
           rowKey={r => r.id}
           renderRow={r => (
             <tr onClick={() => setSelected(r.id)} style={{ cursor: 'pointer', backgroundColor: r.id === selected ? S.tint(S.C.brand) : undefined }}>

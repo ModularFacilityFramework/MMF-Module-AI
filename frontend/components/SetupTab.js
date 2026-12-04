@@ -12,6 +12,7 @@ import SafetyPanel from './SafetyPanel';
 import LimitsPanel from './LimitsPanel';
 import UsagePanel from './UsagePanel';
 import * as S from './styles';
+import useHelp from './help';
 
 const SUBTABS = [
   { key: 'model', label: 'Model' },
@@ -28,6 +29,7 @@ const SUBTABS = [
 
 function SetupTab({ coreApi, initialStatus }) {
   const [subtab, setSubtab] = coreApi.usePageState('ai.setup.subtab', 'model', SUBTABS.map(t => t.key));
+  const { HelpIcon } = useHelp(coreApi);
 
   return (
     <div>
@@ -35,6 +37,9 @@ function SetupTab({ coreApi, initialStatus }) {
         {SUBTABS.map(t => (
           <div key={t.key} style={S.subTab(t.key === subtab)} onClick={() => setSubtab(t.key)}>{t.label}</div>
         ))}
+        <span style={{ marginLeft: 'auto', alignSelf: 'center', padding: '0 8px' }}>
+          <HelpIcon page="setup" anchor={subtab} label={SUBTABS.find(t => t.key === subtab).label} />
+        </span>
       </div>
       {subtab === 'model' && <ModelCard coreApi={coreApi} />}
       {subtab === 'benchmark' && <BenchmarkPanel coreApi={coreApi} />}

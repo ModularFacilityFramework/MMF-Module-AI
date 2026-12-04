@@ -182,6 +182,7 @@ function ChatTab({ coreApi }) {
           </div>
         ) : (
           <Sidebar
+            coreApi={coreApi}
             chats={chats}
             trash={trash.chats}
             trashDays={trash.days}

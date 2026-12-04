@@ -13,6 +13,10 @@ import SetupTab from './SetupTab';
 import TrainingTab from './TrainingTab';
 import * as S from './styles';
 import layout from './layout.module.css';
+import useHelp from './help';
+
+// The help page of each sub-tab (docs/help/ai/<page>.md) and its anchor.
+const HELP = { chat: ['ai', 'chat'], training: ['training', undefined], setup: ['setup', undefined] };
 
 const TAB_KEYS = ['chat', 'training', 'setup'];
 
@@ -23,6 +27,7 @@ function Dashboard({ coreApi }) {
   const [canSetup, setCanSetup] = useState(null);
   const [setupStatus, setSetupStatus] = useState(null);
   const [canTraining, setCanTraining] = useState(null);
+  const { HelpIcon } = useHelp(coreApi);
 
   useEffect(() => {
     let cancelled = false;
@@ -56,6 +61,9 @@ function Dashboard({ coreApi }) {
             {tab.label}
           </div>
         ))}
+        <span style={{ marginLeft: 'auto', alignSelf: 'center', padding: '0 8px' }}>
+          <HelpIcon page={HELP[shown][0]} anchor={HELP[shown][1]} label={tabs.find(t => t.key === shown).label} />
+        </span>
       </div>
       <div style={S.contentPanel}>
         {shown === 'setup' && <SetupTab coreApi={coreApi} initialStatus={setupStatus} />}

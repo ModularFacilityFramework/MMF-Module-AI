@@ -3,6 +3,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { fileSize } from './Message';
 import useHold from '../holdReload';
+import useHelp from '../help';
 import css from './chat.module.css';
 
 export const draftKey = chatId => `ai.chat.draft:${chatId || 'new'}`;
@@ -65,6 +66,7 @@ const LEVEL_HELP = {
 
 function Composer({ coreApi, chatId, limits, speech, level, model, think, setThink, answering, ready, onSend, onStopAndSend, asking, onStop, ensureChat, handOver, takeHandOver, onError, quick = { groups: [], commands: [] }, groupsOn = [], setGroupsOn }) {
   const { api } = coreApi;
+  const { HelpIcon, HelpTip } = useHelp(coreApi);
   const [saved, setSaved, resetSaved] = coreApi.usePageState(draftKey(chatId), EMPTY, validDraft);
   const [draft, setDraftState] = useState(saved);
   const [uploads, setUploads] = useState([]); // names being uploaded
@@ -230,7 +232,9 @@ function Composer({ coreApi, chatId, limits, speech, level, model, think, setThi
             if (g.alwaysOn) {
               return (
                 <span key={g.name} className={css.groupAlways} data-testid="skill-group-always"
-                  title={`Always on: the AI can read these skills in every chat when it needs them: ${g.skills.join(', ')}`}>{g.name} ✓</span>
+                  title={`Always on: the AI can read these skills in every chat when it needs them: ${g.skills.join(', ')}`}>
+                  <HelpTip tab="ai" tipKey="general_chip" anchor="skills">{g.name} ✓</HelpTip>
+                </span>
               );
             }
             const on = groupsOn.includes(g.name);
@@ -241,7 +245,8 @@ function Composer({ coreApi, chatId, limits, speech, level, model, think, setThi
               </button>
             );
           })}
-          {quick.commands.length > 0 && <span className={css.muted}>or type / for a skill's shortcut</span>}
+          {quick.commands.length > 0 && <span className={css.muted}><HelpTip tab="ai" tipKey="slash" anchor="skills">or type / for a skill's shortcut</HelpTip></span>}
+          <HelpIcon page="ai" anchor="skills" label="Skills" />
         </div>
       )}
       {suggestions.length > 0 && (
@@ -292,9 +297,12 @@ function Composer({ coreApi, chatId, limits, speech, level, model, think, setThi
             <input type="checkbox" checked={think} onChange={e => setThink(e.target.checked)} /> Think first
           </label>
         )}
+        {caps.includes('thinking') && (
+          <HelpTip tab="ai" tipKey="think_first" anchor="think-first" />
+        )}
         {caps.includes('thinking-r1') && <span className={css.muted}>This model always thinks first</span>}
         <span className={css.spacer} />
-        {level && <span className={css.muted} data-testid="ai-level" title={LEVEL_HELP[level]}>{level === 'advanced' ? 'Advanced level' : 'Standard level'} ·</span>}
+        {level && <span className={css.muted} data-testid="ai-level" title={LEVEL_HELP[level]}><HelpTip tab="ai" tipKey="level" anchor="level">{level === 'advanced' ? 'Advanced level' : 'Standard level'}</HelpTip> ·</span>}
         <span className={css.muted}>{model ? model.label : ''}</span>
         {answering && <button type="button" className={css.stop} onClick={onStop}>Stop</button>}
         {(!answering || draft.text.trim() || draft.files.length > 0) && (

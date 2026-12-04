@@ -1,6 +1,7 @@
 // The list of the user's chats: new, search, rename, delete, restore.
 import React, { useState } from 'react';
 import css from './chat.module.css';
+import useHelp from '../help';
 
 const GROUPS = [
   { key: 'today', label: 'Today' },
@@ -61,7 +62,8 @@ function Row({ chat, selected, onSelect, onRename, onDelete }) {
   );
 }
 
-function Sidebar({ chats, trash, trashDays, selected, search, setSearch, open, setOpen, onNew, onSelect, onRename, onDelete, onRestore, onCollapse }) {
+function Sidebar({ coreApi, chats, trash, trashDays, selected, search, setSearch, open, setOpen, onNew, onSelect, onRename, onDelete, onRestore, onCollapse }) {
+  const { HelpTip } = useHelp(coreApi);
   const toggle = key => setOpen(o => ({ ...o, [key]: !o[key] }));
   const rows = list => list.map(c => (
     <Row key={c.id} chat={c} selected={c.id === selected} onSelect={onSelect} onRename={onRename} onDelete={onDelete} />
@@ -94,7 +96,7 @@ function Sidebar({ chats, trash, trashDays, selected, search, setSearch, open, s
             <button type="button" className={css.groupTitle} aria-expanded={open.trash} onClick={() => toggle('trash')}>
               {open.trash ? '▾' : '▸'} Deleted ({trash.length})
             </button>
-            {open.trash && <div className={css.muted}>Removed for good {trashDays} days after deletion.</div>}
+            {open.trash && <div className={css.muted}>Removed for good {trashDays} days after deletion. <HelpTip tab="ai" tipKey="deleted_chats" anchor="chat-list" /></div>}
             {open.trash && trash.map(c => (
               <div key={c.id} className={css.row}>
                 <span className={css.rowTitle} title={c.title}>{c.title}</span>
