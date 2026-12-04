@@ -1,7 +1,7 @@
 {
   "id": "ai",
   "label": "AI",
-  "version": "0.1.57",
+  "version": "0.1.58",
   "tablePrefix": "ai_",
   "mountPath": "/ai",
   "backendEntry": "backend/index.js",
@@ -40,7 +40,7 @@
     },
     {
       "key": "VLLM_API_KEY",
-      "description": "Optional. Bearer key for vLLM, only if vLLM was started with --api-key. Leave unset otherwise."
+      "description": "Bearer key of the AI services on the GPU host (vLLM, the guard and Whisper read it as VLLM_API_KEY there). Strongly recommended: without it anyone who can reach those ports can use them."
     },
     {
       "key": "CTL_SSH_HOST",
@@ -54,7 +54,7 @@
     {
       "key": "CTL_SSH_USER",
       "required": true,
-      "description": "Account on the AI GPU host whose authorized_keys holds the ai-ctl forced-command key, e.g. aiservice"
+      "description": "Account on the AI GPU host whose authorized_keys holds the ai-ctl forced-command key"
     },
     {
       "key": "CTL_SSH_KEY_PATH",
@@ -98,6 +98,10 @@
     {
       "key": "WHISPER_URL",
       "description": "Optional. Base URL of the Whisper speech-to-text service on the AI GPU host (tools/gpu-host/whisper_server.py), e.g. http://gpu-host.example:8003."
+    },
+    {
+      "key": "CRYOSPARC_URL",
+      "description": "Optional. The site's cryoSPARC web address, e.g. https://cryosparc.example.org:39000, for links in the AI's cryoSPARC answers. Without it the answers give no links."
     },
     {
       "key": "MCP_SERVERS",

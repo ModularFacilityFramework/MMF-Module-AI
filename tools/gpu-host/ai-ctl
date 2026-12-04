@@ -3,7 +3,7 @@
 
 Installed as an SSH forced command for a dedicated key, e.g. in authorized_keys:
 
-    command="/opt/mff-ai/bin/ai-ctl",from="<MFF backend address>",restrict ssh-ed25519 AAAA... mff-ai-ctl
+    command="<AI_HOME>/bin/ai-ctl",from="<MFF backend address>",restrict ssh-ed25519 AAAA... mff-ai-ctl
 
 The requested command arrives in SSH_ORIGINAL_COMMAND (or argv when run by
 hand). Only these are accepted; anything else is refused and logged:
@@ -17,7 +17,7 @@ hand). Only these are accepted; anything else is refused and logged:
                        tables, and a summary of each model folder.
 
 The controller's source is kept beside this file (vllm_controller.cpp), as
-installed in /opt/mff-ai on the GPU host.
+installed in the AI folder (AI_HOME) on the GPU host; ai-ctl lives in <AI_HOME>/bin.
 
 It talks to the vLLM controller's Unix socket and never runs a shell.
 """
@@ -30,9 +30,11 @@ import subprocess
 import sys
 import syslog
 
-SOCKET_PATH = "/opt/mff-ai/vllm-controller.sock"
-CONTROLLER_SOURCE = "/opt/mff-ai/vllm_controller.cpp"
-MODELS_GLOB = "/opt/mff-ai/models/llm/*/config.json"
+# The AI folder: the parent of the bin folder this file is installed in.
+AI_HOME = os.path.dirname(os.path.dirname(os.path.realpath(__file__)))
+SOCKET_PATH = os.path.join(AI_HOME, "vllm-controller.sock")
+CONTROLLER_SOURCE = os.path.join(AI_HOME, "vllm_controller.cpp")
+MODELS_GLOB = os.path.join(AI_HOME, "models/llm/*/config.json")
 KEYWORD_RE = re.compile(r"^[a-z0-9_-]{1,32}$")
 
 

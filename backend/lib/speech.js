@@ -41,7 +41,7 @@ async function transcribe(coreApi, user, audio, { language } = {}) {
   try {
     const qs = /^[a-z]{2}$/.test(language || '') ? `?language=${language}` : '';
     res = await fetch(`${cfg.whisperUrl}/transcribe${qs}`, {
-      method: 'POST', headers: { 'Content-Type': 'application/octet-stream' }, body: audio, signal: AbortSignal.timeout(120000)
+      method: 'POST', headers: { 'Content-Type': 'application/octet-stream', ...(cfg.vllmApiKey ? { Authorization: `Bearer ${cfg.vllmApiKey}` } : {}) }, body: audio, signal: AbortSignal.timeout(120000)
     });
     data = await res.json().catch(() => ({}));
   } catch (err) {

@@ -92,6 +92,9 @@ function policy(settings, level) {
 // Keeps the end of a long text (the newest part matters most) within the guard's room.
 const clip = t => (t.length > GUARD_MAX_CHARS ? t.slice(-GUARD_MAX_CHARS) : t);
 
+// The AI services' shared key (MODULE_AI_VLLM_API_KEY), sent when set.
+const keyHeader = cfg => (cfg.vllmApiKey ? { Authorization: `Bearer ${cfg.vllmApiKey}` } : {});
+
 // messages: [{role:'user', content}] for a question, plus {role:'assistant'}
 // for an answer. -> { ok, label: 'Safe'|'Unsafe'|'Controversial', categories, ms, error }
 async function guard(cfg, messages) {
@@ -100,7 +103,7 @@ async function guard(cfg, messages) {
   try {
     const res = await fetch(`${cfg.guardUrl}/v1/chat/completions`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: { 'Content-Type': 'application/json', ...keyHeader(cfg) },
       body: JSON.stringify({ model: 'guard', messages: messages.map(m => ({ role: m.role, content: clip(m.content || '') })), max_tokens: 40, temperature: 0 }),
       signal: AbortSignal.timeout(GUARD_TIMEOUT_MS)
     });
@@ -122,7 +125,7 @@ const isUnsafe = r => r.ok && r.label === 'Unsafe';
 async function guardStatus(cfg) {
   if (!cfg.guardUrl) return { configured: false, reachable: false };
   try {
-    const res = await fetch(`${cfg.guardUrl}/v1/models`, { signal: AbortSignal.timeout(4000) });
+    const res = await fetch(`${cfg.guardUrl}/v1/models`, { headers: keyHeader(cfg), signal: AbortSignal.timeout(4000) });
     const data = await res.json();
     const m = (data.data || [])[0];
     return { configured: true, reachable: true, model: m ? String(m.root || m.id).split('/').filter(Boolean).pop() : null, maxModelLen: m ? m.max_model_len : null };

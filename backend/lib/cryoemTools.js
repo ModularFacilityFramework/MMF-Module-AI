@@ -15,8 +15,9 @@
 const CONFIRM = 'Yes, queue it';
 const PLAN_MS = 15 * 60 * 1000;
 const UID_RE = /^P\d{1,6}$/i;
-// cryoSPARC's web pages (the cryoSPARC session, 03/12/2026): every page address ends in "*".
-const WEB = 'https://cryosparc.example.org:39000';
+// cryoSPARC's web pages: the site's address comes from MODULE_AI_CRYOSPARC_URL (no address, no links).
+// Every page address ends in "*".
+const page = (ctx, path) => (ctx && ctx.cfg && ctx.cfg.cryosparcUrl ? `${ctx.cfg.cryosparcUrl}${path}` : '');
 const WUID_RE = /^W\d{1,6}$/i;
 const plans = new Map(); // planId -> { userId, chatId, at, summary, used }
 
@@ -114,10 +115,12 @@ const TOOLS = [
         const w = String(args.workspace).trim().toUpperCase();
         if (!WUID_RE.test(w)) throw new Error('give the workspace as W<number>, e.g. W33');
         const d = await call(ctx, 'GET', `/external/cryosparc/projects/${p}/workspaces/${w}/jobs`);
-        return `Jobs in ${p} ${w} (cryoSPARC page ${WEB}/browse/${p}-${w}-J*):\n${list(d.jobs || [], j => line(j.uid, j.type, j.title, j.status, j.queueMessage, j.error, j.createdAt && `made ${j.createdAt}`, j.endedAt && `ended ${j.endedAt}`), 120)}`;
+        const at = page(ctx, `/browse/${p}-${w}-J*`);
+        return `Jobs in ${p} ${w}${at ? ` (cryoSPARC page ${at})` : ''}:\n${list(d.jobs || [], j => line(j.uid, j.type, j.title, j.status, j.queueMessage, j.error, j.createdAt && `made ${j.createdAt}`, j.endedAt && `ended ${j.endedAt}`), 120)}`;
       }
       const d = await call(ctx, 'GET', `/external/cryosparc/projects/${p}/workspaces`);
-      return `Workspaces of ${p} (cryoSPARC page ${WEB}/browse/${p}-W*):\n${list(d.workspaces || [], w => line(w.uid, w.title, `${w.jobCount ?? w.jobs ?? '?'} jobs`, w.createdAt && `made ${w.createdAt}`, `${WEB}/browse/${p}-${w.uid}-J*`))}`;
+      const at = page(ctx, `/browse/${p}-W*`);
+      return `Workspaces of ${p}${at ? ` (cryoSPARC page ${at})` : ''}:\n${list(d.workspaces || [], w => line(w.uid, w.title, `${w.jobCount ?? w.jobs ?? '?'} jobs`, w.createdAt && `made ${w.createdAt}`, page(ctx, `/browse/${p}-${w.uid}-J*`)))}`;
     }
   },
   {
@@ -309,7 +312,7 @@ const TOOLS = [
       }
       const e = d.export || {};
       return `QUEUED: export ${e.id || '?'} of dataset ${e.datasetId || '?'} — ${line(e.state && e.state.label, e.projectUid, e.workspaceUid)}. `
-        + (e.projectUid && e.workspaceUid ? `cryoSPARC link of the workspace (give it exactly like this): ${WEB}/browse/${e.projectUid}-${e.workspaceUid}-J*. ` : '')
+        + (e.projectUid && e.workspaceUid && page(ctx, '/') ? `cryoSPARC link of the workspace (give it exactly like this): ${page(ctx, `/browse/${e.projectUid}-${e.workspaceUid}-J*`)}. ` : '')
         + 'Progress: cryosparc_export_progress, the CryoEM module\'s Raw data tab (the dataset\'s export history), and the e-mails cryoem sends.';
     }
   },
@@ -332,7 +335,7 @@ const TOOLS = [
       const d = await call(ctx, 'GET', `/external/rawdata/datasets/${id}/exports`);
       return `Exports of dataset ${id}:\n${list(d.exports || [], e => [
         line(`export ${e.id}`, e.createdAt, e.createdByName, e.origin === 'ai' ? 'started from the AI chat' : '', e.state && e.state.label, e.projectUid, e.workspaceUid,
-          e.projectUid && e.workspaceUid && `${WEB}/browse/${e.projectUid}-${e.workspaceUid}-J*`, e.projectGone && `project ${e.projectGone}`),
+          e.projectUid && e.workspaceUid && page(ctx, `/browse/${e.projectUid}-${e.workspaceUid}-J*`), e.projectGone && `project ${e.projectGone}`),
         ...(e.jobs || []).map(j => `   ${line(j.label || j.key, j.uid, j.status, j.queueMessage, j.error)}`),
         e.sharing ? `   sharing: ${line(e.sharing.state, e.sharing.why)}` : ''
       ].filter(Boolean).join('\n'), 10)}`;

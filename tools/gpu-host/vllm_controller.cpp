@@ -1,6 +1,9 @@
 // vllm_controller.cpp
 //
-// Manages a single vLLM `vllm serve` subprocess on gpu-host's dedicated AI GPU (nvidia-smi index 3).
+// Manages a single vLLM `vllm serve` subprocess on the AI GPU host's dedicated GPU.
+// The install folder is set when compiling: -DAI_HOME='"/path/to/ai"' (default below).
+// The served model requires the key in VLLM_API_KEY (read by vLLM itself) when the
+// controller's environment sets it; the child inherits the controller's environment.
 // Listens on a Unix domain socket for commands to switch which model is
 // loaded. Only one model runs at a time; switching stops the current
 // vllm process and starts a new one.
@@ -54,10 +57,14 @@
 #include <time.h>
 #include <unistd.h>
 
+#ifndef AI_HOME
+#define AI_HOME "/opt/mff-ai"
+#endif
+
 namespace {
 
-constexpr const char* kSocketPath = "/opt/mff-ai/vllm-controller.sock";
-constexpr const char* kVllmBinary = "/opt/mff-ai/micromamba/envs/vllm/bin/vllm";
+constexpr const char* kSocketPath = AI_HOME "/vllm-controller.sock";
+constexpr const char* kVllmBinary = AI_HOME "/micromamba/envs/vllm/bin/vllm";
 constexpr const char* kDefaultModel = "qwen";
 constexpr int kPort = 8000;
 
@@ -70,17 +77,17 @@ struct ModelSpec {
 const std::map<std::string, ModelSpec>& model_table() {
   static const std::map<std::string, ModelSpec> table = {
       {"mistral",
-       {"/opt/mff-ai/models/llm/Mistral-Small-3.2-24B", 32768,
+       {AI_HOME "/models/llm/Mistral-Small-3.2-24B", 32768,
         {"--served-model-name", "mistral",
          "--tokenizer-mode", "mistral", "--config-format", "mistral",
          "--load-format", "mistral"}}},
       {"qwen",
-       {"/opt/mff-ai/models/llm/Qwen3.6-27B", 262144,
+       {AI_HOME "/models/llm/Qwen3.6-27B", 262144,
         {"--served-model-name", "qwen", "--max-num-seqs", "512",
          "--enable-auto-tool-choice", "--tool-call-parser", "qwen3_coder",
          "--reasoning-parser", "qwen3"}}},
       {"qwen-fp8kv",
-       {"/opt/mff-ai/models/llm/Qwen3.6-27B", 262144,
+       {AI_HOME "/models/llm/Qwen3.6-27B", 262144,
         {"--served-model-name", "qwen", "--max-num-seqs", "512",
          "--enable-auto-tool-choice", "--tool-call-parser", "qwen3_coder",
          "--reasoning-parser", "qwen3", "--kv-cache-dtype", "fp8",
@@ -88,7 +95,7 @@ const std::map<std::string, ModelSpec>& model_table() {
          // vs CUDA 13.0 headers); Triton attention can.
          "--attention-backend", "TRITON_ATTN"}}},
       {"qwen-fp8",
-       {"/opt/mff-ai/models/llm/Qwen3.6-27B-FP8", 262144,
+       {AI_HOME "/models/llm/Qwen3.6-27B-FP8", 262144,
         {"--served-model-name", "qwen", "--max-num-seqs", "512",
          "--enable-auto-tool-choice", "--tool-call-parser", "qwen3_coder",
          "--reasoning-parser", "qwen3", "--kv-cache-dtype", "fp8",
@@ -96,7 +103,7 @@ const std::map<std::string, ModelSpec>& model_table() {
          // vs CUDA 13.0 headers); Triton attention can.
          "--attention-backend", "TRITON_ATTN"}}},
       {"deepseek",
-       {"/opt/mff-ai/models/llm/DeepSeek-R1-Distill-Qwen-32B", 32768,
+       {AI_HOME "/models/llm/DeepSeek-R1-Distill-Qwen-32B", 32768,
         {"--served-model-name", "deepseek", "--reasoning-parser", "deepseek_r1"}}},
   };
   return table;
@@ -122,7 +129,7 @@ void set_current_model(const std::string& name) {
 }
 
 std::string log_path_for(const std::string& keyword) {
-  return "/opt/mff-ai/logs/vllm-" + keyword + ".log";
+  return std::string(AI_HOME "/logs/vllm-") + keyword + ".log";
 }
 
 std::vector<std::string> build_args(const ModelSpec& spec) {

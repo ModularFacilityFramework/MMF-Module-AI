@@ -17,7 +17,7 @@ Never use it to find what a module tool gives (for example cryoSPARC projects an
 
 ## Which database
 - Production, real data: `MFF_core` (core: users, groups, roles, settings, files...), `mff_module_<id>` (one per module, e.g. `mff_module_cryoem`).
-- Development: names ending in `_dev` and other development databases. Test data: never use them to answer about real data.
+- Development: names ending in `_dev`, and any other database staff call development or test. Never use them to answer about real data.
 - Databases of older systems: reference only, for history.
 - Table names carry their module's prefix (`cryoem_`, `slurm_`, `ai_`...); core's are `core_` and `setup_`.
 The table map (reference file table-map.md) says what the main tables hold.

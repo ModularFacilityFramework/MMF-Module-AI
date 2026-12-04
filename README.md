@@ -27,9 +27,16 @@ backend/lib/     storage, context, answer, generations (chat) - switcher, ctl, s
 backend/routes/  publicRoutes, chatRoutes, setupRoutes
 backend/db/      schema.sql - the only source of truth for this module's tables (prefix ai_)
 frontend/        Chat tab and Setup tab
-tools/backend-host/     install and rollback scripts for SearXNG and the MCP servers on the backend host
-tools/gpu-host/      ai-ctl, deployed on the GPU server; copies of the vLLM controller's source (vllm_controller.cpp) and of the guard's unit (vllm-guard.service)
+tools/backend-host/  install and rollback scripts for SearXNG, the MCP servers, OCR, the sandbox and the MSSQL tool on the backend host
+tools/gpu-host/  ai-ctl, deployed on the GPU server; the vLLM controller's source (vllm_controller.cpp), the guard's unit
+                 template (vllm-guard.service) and the Whisper service
 ```
+
+### The AI GPU host
+
+The files in `tools/gpu-host/` carry no site values. The AI folder on the GPU host (`AI_HOME`) is set when the controller is compiled (`-DAI_HOME='"/path"'`); `ai-ctl` finds it from its own place (`<AI_HOME>/bin/ai-ctl`); the guard's unit is a template (`@AI_HOME@`, `@AI_USER@`, `@AI_GROUP@`, `@GPU_UUID@`); `whisper-install.sh` reads `AI_HOME`, `AI_USER`, `AI_GROUP`, `AI_HOST_IP` and `GPU_UUID` from its environment.
+
+**One key for the AI services.** Put `VLLM_API_KEY=<a long random key>` in `<AI_HOME>/ai-api-key.env` (mode 0600, readable by the account that runs the services), load it in the controller's, the guard's and Whisper's units (`EnvironmentFile=`), and set the same key as `MODULE_AI_VLLM_API_KEY` in core's `.env`. vLLM (main model and guard) and Whisper then accept only requests that carry it; the module sends it to all three.
 
 ## Development
 

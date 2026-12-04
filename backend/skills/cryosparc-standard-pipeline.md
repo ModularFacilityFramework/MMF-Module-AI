@@ -17,7 +17,7 @@ examples:
 # cryoSPARC: projects and the standard pre-processing
 
 ## What you need to know
-- The facility runs cryoSPARC 5.1.2 (web pages: https://cryosparc.example.org:39000). Every page address ends in `*`:
+- The facility runs cryoSPARC 5.1.2. Its web pages: use the links the cryoSPARC tools give. Every page address ends in `*`:
   all projects `/browse/P*`, a project's workspaces `/browse/P43-W*`, a workspace's jobs `/browse/P43-W33-J*`.
 - A **project** (P43) is a folder on disc. A **workspace** (W33) groups jobs inside it. A **job** (J12) is one step.
   A project number is unique only on this cryoSPARC: the folder is what identifies a project.
