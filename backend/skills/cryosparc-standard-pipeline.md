@@ -40,6 +40,7 @@ examples:
    The Junk Detector is optional, after it.
 Each job waits for the one before it; the whole chain is queued at once and needs no one.
 The chain can stop earlier: "motion correction and CTF only" is last_job "ctf" (the jobs after it are not made).
+After it: picking and 2D classes are the skill cryosparc-picking-2d (/pick), ab initio and refinement cryosparc-ab-initio-refine (/refine), checks and the methods text cryosparc-validation (/validate).
 
 ## Defaults (change them here)
 Used for everything the person does not say:

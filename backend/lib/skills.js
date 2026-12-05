@@ -506,7 +506,7 @@ async function forAnswer(pool, level = 'standard', groups = [], question = '') {
 // administrator adds one on Setup -> Skills; after that it is an ordinary skill.
 const READY_DIR = require('path').join(__dirname, '..', 'skills');
 // A folder of the skill's name (backend/skills/<name>/) holds its reference files.
-const READY_TAGS = { 'pdb-structure-gif': 'mx', 'cryosparc-standard-pipeline': 'cryoem', 'mff-database': 'database', 'structural-biology-writing': 'writing' };
+const READY_TAGS = { 'pdb-structure-gif': 'mx', 'cryosparc-standard-pipeline': 'cryoem', 'cryosparc-picking-2d': 'cryoem', 'cryosparc-ab-initio-refine': 'cryoem', 'cryosparc-validation': 'cryoem', 'structure-literature-check': 'literature', 'mff-database': 'database', 'structural-biology-writing': 'writing' };
 // Database knowledge is for developers and administrators only (the user's rule).
 const READY_AUDIENCE = { 'mff-database': 'advanced' };
 function ready() {
