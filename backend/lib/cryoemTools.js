@@ -19,7 +19,10 @@ const UID_RE = /^P\d{1,6}$/i;
 // Every page address ends in "*".
 const page = (ctx, path) => (ctx && ctx.cfg && ctx.cfg.cryosparcUrl ? `${ctx.cfg.cryosparcUrl}${path}` : '');
 const WUID_RE = /^W\d{1,6}$/i;
-const plans = new Map(); // planId -> { userId, chatId, at, summary, used }
+const JUID_RE = /^J\d{1,7}$/i;
+const clicks = require('./clicks');
+const { formatDateTime } = require('./dates');
+const plans = new Map(); // planId -> { kind: 'export'|'job', userId, chatId, at, summary, used }
 
 async function call(ctx, method, path, opts = {}) {
   if (!ctx.coreApi || typeof ctx.coreApi.callModuleAsUser !== 'function') throw new Error('the CryoEM module cannot be reached from the AI module here');
@@ -292,7 +295,7 @@ const TOOLS = [
       forget();
       const id = String(args.plan || '').trim();
       const p = plans.get(id);
-      if (!p || p.userId !== ctx.userId || p.chatId !== ctx.chatId) throw new Error('there is no such plan in this chat (plans last 15 minutes and are lost when the AI restarts): make the plan again');
+      if (!p || p.kind === 'job' || p.userId !== ctx.userId || p.chatId !== ctx.chatId) throw new Error('there is no such plan in this chat (plans last 15 minutes and are lost when the AI restarts): make the plan again');
       if (p.used) throw new Error('this plan was already started; do not start it again');
       if (Date.now() - p.at > PLAN_MS) throw new Error('this plan is older than 15 minutes: make it again and ask the person again');
       const q = latestQuestion(ctx);
@@ -343,4 +346,245 @@ const TOOLS = [
   }
 ];
 
-module.exports = { TOOLS, CONFIRM, plans };
+// --- cryoSPARC jobs: the allow-list approved by the user (05/12/2026) --------------
+// Only these job types, only the settings listed, only into an existing workspace
+// of a project the person can write to, with inputs from completed jobs of that
+// workspace; the CryoEM module enforces all of it again, with its own ranges and a
+// limit of AI jobs per person. Plan -> the person's click on "Yes, queue it" ->
+// start, as for the export; the click is also recorded (lib/clicks.js) so the
+// CryoEM module checks it itself.
+const JOB_TYPES = {
+  pick_blob: { label: 'Blob Picker', inputs: ['exposures'], settings: 'min_diameter_A, max_diameter_A' },
+  extract: { label: 'Extract From Micrographs', inputs: ['exposures', 'particles'], settings: 'box_px, fourier_crop_px (optional)' },
+  class2d: { label: '2D Classification', inputs: ['particles'], settings: 'classes, mask_diameter_A' },
+  select2d: { label: 'Select 2D Classes', inputs: ['particles', 'classes'], settings: 'keep (the class numbers the person chose)' },
+  abinit: { label: 'Ab-Initio Reconstruction (1 class, C1)', inputs: ['particles'], settings: 'none' },
+  nu_refine: { label: 'Non-Uniform Refinement (symmetry O)', inputs: ['particles', 'volume'], settings: 'ctf_refine (true/false)' },
+  ctf_global: { label: 'Global CTF Refinement', inputs: ['particles', 'volume'], settings: 'none (defaults)' },
+  ctf_local: { label: 'Local CTF Refinement', inputs: ['particles', 'volume'], settings: 'none (defaults)' },
+  local_resolution: { label: 'Local Resolution Estimation', inputs: ['volume', 'mask'], settings: 'none (defaults)' }
+};
+const SETTING_KEYS = { min_diameter_A: 'minDiameterA', max_diameter_A: 'maxDiameterA', box_px: 'boxPx', fourier_crop_px: 'fourierCropPx', classes: 'classes', mask_diameter_A: 'maskDiameterA', keep: 'keep', ctf_refine: 'ctfRefine' };
+const SETTINGS_OF = {
+  pick_blob: ['min_diameter_A', 'max_diameter_A'], extract: ['box_px', 'fourier_crop_px'], class2d: ['classes', 'mask_diameter_A'],
+  select2d: ['keep'], abinit: [], nu_refine: ['ctf_refine'], ctf_global: [], ctf_local: [], local_resolution: []
+};
+const num = (x, d = 2) => (x === null || x === undefined || x === '' || !Number.isFinite(Number(x)) ? null : Number(Number(x).toFixed(d)));
+const ang = x => (num(x) === null ? null : `${num(x)} Å`);
+
+function jobSettings(type, given) {
+  const out = {};
+  const g = given && typeof given === 'object' ? given : {};
+  for (const k of Object.keys(g)) {
+    if (!SETTINGS_OF[type].includes(k)) throw new Error(`${k} cannot be set for ${JOB_TYPES[type].label}; it takes: ${JOB_TYPES[type].settings}`);
+    const v = g[k];
+    if (k === 'keep') {
+      if (!Array.isArray(v) || !v.length || v.some(n => !Number.isInteger(Number(n)) || Number(n) < 0)) throw new Error('keep: give the class numbers the person chose, e.g. [0, 3, 7]');
+      out.keep = [...new Set(v.map(Number))].sort((a, b) => a - b);
+    } else if (k === 'ctf_refine') {
+      out.ctfRefine = v === true || v === 'true';
+    } else {
+      if (!Number.isFinite(Number(v))) throw new Error(`${k} must be a number`);
+      out[SETTING_KEYS[k]] = Number(v);
+    }
+  }
+  if (type === 'pick_blob' && (out.minDiameterA === undefined || out.maxDiameterA === undefined)) throw new Error('the Blob Picker needs min_diameter_A and max_diameter_A (Å)');
+  if (type === 'pick_blob' && !(out.minDiameterA < out.maxDiameterA)) throw new Error('min_diameter_A must be smaller than max_diameter_A');
+  if (type === 'extract' && out.boxPx === undefined) throw new Error('Extract needs box_px (an even number of pixels)');
+  if (type === 'select2d' && !out.keep) throw new Error('Select 2D needs keep: the class numbers the person chose (ask them with ask_user first)');
+  return out;
+}
+
+function resultsText(r) {
+  const c = r.counts || {};
+  const f = r.fsc || {};
+  const lr = r.localResolution || {};
+  const lines = [
+    `${r.uid || '?'} · ${r.type || '?'}${r.title ? ` · ${r.title}` : ''} · ${r.status || '?'}${r.error ? ` · error: ${r.error}` : ''}`,
+    line(r.createdAt && `made ${formatDateTime(r.createdAt)}`, r.endedAt && `ended ${formatDateTime(r.endedAt)}`),
+    r.inputs && Object.keys(r.inputs).length ? `Inputs: ${Object.entries(r.inputs).map(([k, v]) => `${k} ${Array.isArray(v) ? v.join(', ') : v}`).join('; ')}` : '',
+    Object.keys(c).length ? `Counts: ${Object.entries(c).filter(([, v]) => v !== null && v !== undefined).map(([k, v]) => `${k} ${v}`).join(', ')}` : '',
+    r.resolutionA !== undefined && r.resolutionA !== null ? `Resolution (GSFSC 0.143): ${ang(r.resolutionA)}` : '',
+    Object.keys(f).length ? `FSC: ${Object.entries(f).filter(([, v]) => v !== null && v !== undefined && typeof v !== 'object').map(([k, v]) => `${k} ${v}`).join(', ')}` : '',
+    r.bFactor !== undefined && r.bFactor !== null ? `B-factor (Guinier): ${num(r.bFactor, 1)} Å²` : '',
+    lr.medianA !== undefined ? `Local resolution: ${line(ang(lr.minA) && `min ${ang(lr.minA)}`, ang(lr.medianA) && `median ${ang(lr.medianA)}`, ang(lr.maxA) && `max ${ang(lr.maxA)}`)}` : '',
+    Array.isArray(r.classes2d) && r.classes2d.length ? `2D classes (number · particles · resolution), largest first:\n${list([...r.classes2d].sort((a, b) => (b.particles || 0) - (a.particles || 0)), k => line(`class ${k.number}`, k.particles !== undefined && `${k.particles} particles`, ang(k.resolutionA)), 200)}` : '',
+    r.link ? `Job page: ${r.link}` : ''
+  ];
+  return lines.filter(Boolean).join('\n');
+}
+
+const JOB_TOOLS = [
+  {
+    ...ro,
+    key: 'cryosparc_job_types',
+    name: 'cryoSPARC jobs: what the AI may run',
+    what: 'Lists the cryoSPARC job types the AI may prepare and start for the person (the approved list), their inputs and settings with the allowed ranges, and how many AI jobs the person has running.',
+    example: 'Which cryoSPARC jobs can you run for me?',
+    sees: 'The CryoEM module\'s list, and this person\'s own AI jobs count.',
+    definition: {
+      name: 'cryosparc_job_types',
+      description: 'The cryoSPARC job types you may prepare with cryosparc_job_plan (the approved list), with their inputs, settings, allowed ranges and defaults, and how many AI jobs this person has queued or running (and the limit).',
+      parameters: { type: 'object', properties: {} }
+    },
+    labelFor: () => 'cryoSPARC job types',
+    run: async (args, ctx) => {
+      const d = await call(ctx, 'GET', '/external/cryosparc/job-types');
+      const types = Array.isArray(d.types) ? d.types : Object.entries(d.types || {}).map(([key, t]) => ({ key, ...t }));
+      return [
+        `cryoSPARC job types the AI may run${d.aiJobs ? ` (your AI jobs queued or running: ${d.aiJobs.active ?? '?'} of ${d.aiJobs.limit ?? '?'})` : ''}:`,
+        list(types, t => line(t.key, t.label || (JOB_TYPES[t.key] || {}).label, t.cryosparcType && `(${t.cryosparcType})`,
+          t.inputs && `inputs: ${(Array.isArray(t.inputs) ? t.inputs : Object.keys(t.inputs)).map(i => (typeof i === 'object' ? i.name || i.key : i)).join(', ')}`,
+          t.params && Object.keys(t.params).length ? `settings: ${JSON.stringify(t.params)}` : 'settings: none'), 40)
+      ].join('\n');
+    }
+  },
+  {
+    key: 'cryosparc_job_plan',
+    kind: 'service',
+    risk: 'checks only (makes nothing)',
+    status: 'done',
+    name: 'cryoSPARC job: prepare (plan)',
+    what: 'Has the CryoEM module check one job of the approved list (blob picker, extract, 2D classes, select 2D, ab initio, non-uniform refinement, CTF refinement, local resolution) in an existing workspace, and keep it as a plan. Nothing is made; the person confirms with a click.',
+    example: 'Pick particles of 100 to 140 Å on J12 in P67 W2.',
+    sees: 'Only workspaces the person can write to, and completed jobs in them.',
+    definition: {
+      name: 'cryosparc_job_plan',
+      description: 'Prepares ONE cryoSPARC job of the approved list in an existing workspace, from completed jobs of that workspace: the CryoEM module checks it and keeps it as a plan; NOTHING is made yet. '
+        + `Afterwards show the plan and call ask_user with the choices "${CONFIRM}", "No, change something" and "Cancel", and stop. Only after the person clicks "${CONFIRM}" may cryosparc_job_start be called. `
+        + `Types: ${Object.entries(JOB_TYPES).map(([k, t]) => `${k} = ${t.label} (inputs ${t.inputs.join(' + ')}; settings ${t.settings})`).join('; ')}.`,
+      parameters: {
+        type: 'object',
+        properties: {
+          project: { type: 'string', description: 'Project uid, e.g. P67' },
+          workspace: { type: 'string', description: 'Workspace uid, e.g. W2 (an existing workspace)' },
+          type: { type: 'string', enum: Object.keys(JOB_TYPES), description: 'The job type (approved list only)' },
+          inputs: {
+            type: 'object',
+            description: 'Completed jobs of the same workspace that give the inputs, as job uids (e.g. {"exposures": "J12"})',
+            properties: { exposures: { type: 'string' }, particles: { type: 'string' }, classes: { type: 'string', description: 'The 2D classification job (for select2d)' }, volume: { type: 'string' }, mask: { type: 'string' } }
+          },
+          settings: {
+            type: 'object',
+            description: 'Only the settings of this type',
+            properties: {
+              min_diameter_A: { type: 'number' }, max_diameter_A: { type: 'number' }, box_px: { type: 'integer' }, fourier_crop_px: { type: 'integer' },
+              classes: { type: 'integer', description: 'Number of 2D classes' }, mask_diameter_A: { type: 'number' },
+              keep: { type: 'array', items: { type: 'integer' }, description: 'Class numbers to keep (select2d): the person\'s choice' },
+              ctf_refine: { type: 'boolean', description: 'Non-uniform refinement with its CTF refinement on' }
+            }
+          },
+          title: { type: 'string', description: 'Job title (optional)' }
+        },
+        required: ['project', 'workspace', 'type', 'inputs']
+      }
+    },
+    labelFor: a => `Prepare cryoSPARC ${(JOB_TYPES[a.type] || {}).label || a.type} in ${a.project} ${a.workspace}`,
+    maxResultChars: 6000,
+    run: async (args, ctx) => {
+      forget();
+      const p = String(args.project || '').trim().toUpperCase();
+      const w = String(args.workspace || '').trim().toUpperCase();
+      if (!UID_RE.test(p)) throw new Error('give the project as P<number>, e.g. P67');
+      if (!WUID_RE.test(w)) throw new Error('give the workspace as W<number>, e.g. W2');
+      const type = String(args.type || '');
+      const t = JOB_TYPES[type];
+      if (!t) throw new Error(`this job type is not on the approved list: ${Object.keys(JOB_TYPES).join(', ')}`);
+      const given = args.inputs && typeof args.inputs === 'object' ? args.inputs : {};
+      const inputs = {};
+      for (const name of t.inputs) {
+        const j = String(given[name] || '').trim().toUpperCase();
+        if (!JUID_RE.test(j)) throw new Error(`${t.label} needs ${t.inputs.join(' and ')}: give ${name} as the uid of a completed job in ${p} ${w} (e.g. J12)`);
+        inputs[name] = j;
+      }
+      for (const name of Object.keys(given)) if (!t.inputs.includes(name)) throw new Error(`${t.label} takes no ${name} input`);
+      const params = jobSettings(type, args.settings);
+      const body = { type, inputs, params, ...(args.title ? { title: String(args.title).slice(0, 120) } : {}) };
+      const d = await call(ctx, 'POST', `/external/cryosparc/projects/${p}/workspaces/${w}/job-plans`, { body });
+      if (!d.planId) throw new Error(`the CryoEM module did not make a plan${(d.problems || []).length ? `: ${d.problems.join('; ')}` : ''}`);
+      plans.set(String(d.planId), { kind: 'job', userId: ctx.userId, chatId: ctx.chatId, at: Date.now(), used: false });
+      return [
+        `PLAN ${d.planId} (checked by the CryoEM module; nothing is made yet, it expires in 15 minutes): ${t.label} in ${p} ${w}`,
+        summaryText(d.summary),
+        (d.problems || []).length ? `Problems: ${d.problems.join('; ')}` : '',
+        '',
+        `Now show this plan to the person in a short list and call ask_user with the question "Queue this job in cryoSPARC?" and the choices "${CONFIRM}", "No, change something", "Cancel". Then stop: do not call cryosparc_job_start in this answer.`
+      ].filter(x => x !== '').join('\n');
+    }
+  },
+  {
+    key: 'cryosparc_job_start',
+    kind: 'service',
+    risk: 'queues jobs in cryoSPARC',
+    status: 'done',
+    name: 'cryoSPARC job: start (after the person confirms)',
+    what: `Starts a job plan in cryoSPARC through the CryoEM module, only after the person clicked "${CONFIRM}" in the chat. The AI module checks that click, records it, and the CryoEM module checks the record itself before it starts the job.`,
+    example: `(after the plan) ${CONFIRM}`,
+    sees: 'Starts only a plan this person confirmed in this chat.',
+    definition: {
+      name: 'cryosparc_job_start',
+      description: `Starts a plan made by cryosparc_job_plan. Allowed only when the person's latest message is exactly "${CONFIRM}" (their click on your ask_user choice). Afterwards tell them it was queued and that cryosparc_job_results shows its results when it is done.`,
+      parameters: { type: 'object', properties: { plan: { type: 'string', description: 'The plan id' } }, required: ['plan'] }
+    },
+    labelFor: a => `Start cryoSPARC job plan ${a.plan}`,
+    run: async (args, ctx) => {
+      forget();
+      const id = String(args.plan || '').trim();
+      const p = plans.get(id);
+      if (!p || p.kind !== 'job' || p.userId !== ctx.userId || p.chatId !== ctx.chatId) throw new Error('there is no such job plan in this chat (plans last 15 minutes and are lost when the AI restarts): make the plan again');
+      if (p.used) throw new Error('this plan was already started; do not start it again');
+      if (Date.now() - p.at > PLAN_MS) throw new Error('this plan is older than 15 minutes: make it again and ask the person again');
+      const q = latestQuestion(ctx);
+      const said = q ? String(q.text || '').trim() : '';
+      const askedAt = q && q.at ? Date.parse(q.at) : 0;
+      if (said !== CONFIRM || !(askedAt > p.at)) {
+        throw new Error(`NOT STARTED: the person has not confirmed this plan. Show the plan and ask with ask_user (choices "${CONFIRM}", "No, change something", "Cancel"); start only after they click "${CONFIRM}".`);
+      }
+      const pool = ctx.coreApi && ctx.coreApi.pool;
+      if (!pool) throw new Error('the click cannot be recorded here, so the CryoEM module could not check it');
+      p.used = true;
+      let d;
+      try {
+        const clickToken = await clicks.record(pool, { userId: ctx.userId, planId: id, chatId: ctx.chatId, answerId: ctx.answerId, confirmation: said, clickedAt: askedAt });
+        d = await call(ctx, 'POST', `/external/cryosparc/job-plans/${encodeURIComponent(id)}/start`, { body: { confirmed: true, confirmation: said, answerId: ctx.answerId, clickToken } });
+      } catch (err) {
+        // A refused start can be asked again (a new click is recorded); a lost answer must not be sent twice.
+        if (!/timed out|cannot be reached|ECONN|socket/i.test(err.message)) p.used = false;
+        throw err;
+      }
+      const j = d.job || {};
+      const at = j.project && j.workspace ? page(ctx, `/browse/${j.project}-${j.workspace}-J*`) : '';
+      return `QUEUED: ${j.uid || '?'} (${j.type || '?'}) in ${line(j.project, j.workspace)}, status ${j.status || '?'}. `
+        + (at ? `cryoSPARC link of the workspace (give it exactly like this): ${at}. ` : '')
+        + 'Its results: cryosparc_job_results when it is done; its state: cryosparc_jobs.';
+    }
+  },
+  {
+    ...ro,
+    key: 'cryosparc_job_results',
+    name: 'cryoSPARC job: results',
+    what: 'Reads one cryoSPARC job\'s results through the CryoEM module: status, counts (exposures, particles), resolution (GSFSC 0.143), FSC, B-factor, 2D classes, local resolution.',
+    example: 'What resolution did J95 in P67 reach?',
+    sees: 'Only projects the CryoEM module shows this person.',
+    definition: {
+      name: 'cryosparc_job_results',
+      description: 'One job\'s results: status, inputs, counts (exposures in/accepted, particles picked/extracted/selected), GSFSC 0.143 resolution and FSC summary, Guinier B-factor, 2D classes (number, particles, resolution), local resolution (min, median, max).',
+      parameters: { type: 'object', properties: { project: { type: 'string', description: 'Project uid, e.g. P67' }, job: { type: 'string', description: 'Job uid, e.g. J95' } }, required: ['project', 'job'] }
+    },
+    labelFor: a => `cryoSPARC results of ${a.project} ${a.job}`,
+    maxResultChars: 12000,
+    run: async (args, ctx) => {
+      const p = String(args.project || '').trim().toUpperCase();
+      const j = String(args.job || '').trim().toUpperCase();
+      if (!UID_RE.test(p)) throw new Error('give the project as P<number>, e.g. P67');
+      if (!JUID_RE.test(j)) throw new Error('give the job as J<number>, e.g. J95');
+      const d = await call(ctx, 'GET', `/external/cryosparc/projects/${p}/jobs/${j}/results`);
+      return resultsText(d.results || d);
+    }
+  }
+];
+
+TOOLS.push(...JOB_TOOLS);
+
+
+module.exports = { TOOLS, CONFIRM, plans, JOB_TYPES };

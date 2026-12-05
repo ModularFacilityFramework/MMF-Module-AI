@@ -10,6 +10,7 @@ const buildChatRouter = require('./routes/chatRoutes');
 const buildSetupRouter = require('./routes/setupRoutes');
 const buildInternalRouter = require('./routes/internalRoutes');
 const buildTrainingRouter = require('./routes/trainingRoutes');
+const buildExternalRouter = require('./routes/externalRoutes');
 const cleanup = require('./lib/cleanup');
 const dates = require('./lib/dates');
 
@@ -22,6 +23,8 @@ module.exports = function register(coreApi) {
   const router = express.Router();
   // First: other programs' routes (service token only), before any user route.
   router.use(buildInternalRouter(moduleApi));
+  // Other modules, as the person (the CryoEM module reads a click record).
+  router.use(buildExternalRouter(moduleApi));
   router.use(buildPublicRouter(moduleApi));
   router.use(buildChatRouter(moduleApi));
   router.use(buildSetupRouter(moduleApi));

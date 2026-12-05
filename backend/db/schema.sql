@@ -296,3 +296,21 @@ CREATE TABLE IF NOT EXISTS ai_identity_versions (
   saved_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
   UNIQUE KEY uq_ai_identity_versions (version)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+-- A person's click on "Yes, queue it" for a cryoSPARC job plan, recorded by the
+-- AI backend when it accepts the click (backend/lib/clicks.js). The CryoEM module
+-- reads it once, as the same person, before it starts the job
+-- (GET /ai/external/clicks/:token), so it checks the click itself.
+CREATE TABLE IF NOT EXISTS ai_click_confirmations (
+  token VARCHAR(64) NOT NULL PRIMARY KEY,
+  user_id BIGINT NOT NULL,
+  plan_id VARCHAR(128) NOT NULL,
+  chat_id VARCHAR(64) NULL,
+  answer_id VARCHAR(64) NULL,
+  confirmation VARCHAR(64) NOT NULL,
+  clicked_at DATETIME(3) NOT NULL,
+  created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+  used_at DATETIME(3) NULL,
+  used_by VARCHAR(40) NULL,
+  KEY idx_ai_click_confirmations_user (user_id, created_at)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
