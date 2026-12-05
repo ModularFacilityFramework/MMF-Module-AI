@@ -11,6 +11,7 @@ const { recordUsage } = require('./usage');
 const tools = require('./tools');
 const skills = require('./skills');
 const identity = require('./identity');
+const cryoemTools = require('./cryoemTools');
 const safety = require('./safety');
 const docs = require('./docs');
 const webTools = require('./webTools');
@@ -283,10 +284,37 @@ function startAnswer(coreApi, { user, root, chatId, think, limits }) {
       const logTool = (name, res) => coreApi.pool.query('INSERT INTO ai_tool_use (answer_id, user_id, level, tool, target, ok, keyword) VALUES (?, ?, ?, ?, ?, ?, ?)',
         [assistantId, user.id, level, tools.logName(name), res.target || null, res.ok ? 1 : 0, keyword]).catch(() => {});
 
+      // The person clicked "Yes, queue it": the backend itself starts the plan waiting in this chat, through
+      // its start tool (which checks the click again), before the model writes anything, so the answer can only
+      // report the real result. With no plan waiting, the model is told that nothing was started.
+      let clickHandled = false;
+      if (body.tools && !started && String(question || '').trim() === cryoemTools.CONFIRM) {
+        const pending = cryoemTools.pendingFor(user.id, chatId);
+        const fn = pending && (pending.kind === 'job' ? 'cryosparc_job_start' : 'cryosparc_export_start');
+        if (pending && available.some(t => t.definition && t.definition.name === fn)) {
+          const args = JSON.stringify({ plan: pending.id });
+          const res = await tools.call(available, fn, args, toolCtx());
+          logTool(fn, res);
+          const text = `${res.text}\n\n(Run by the system: the person clicked "${cryoemTools.CONFIRM}" for plan ${pending.id}. Report this result to them in a few lines, `
+            + 'with the job or export numbers and any link exactly as given above; if it failed, say so and why. Do not start or plan anything else in this answer.)';
+          gens.tool(g, { fn, call: args, name: res.label || fn, args, ok: res.ok, result: text.slice(0, 600) });
+          body.messages = [...body.messages,
+            { role: 'assistant', content: '', tool_calls: [{ id: 'call_click', type: 'function', function: { name: fn, arguments: args } }] },
+            { role: 'tool', tool_call_id: 'call_click', content: text }];
+          clickHandled = true;
+        } else {
+          const note = `\n\n(System note: no plan made by a plan tool is waiting for this click in this chat (none was made, it was used, or it is older than 15 minutes), so NOTHING was started. Say so plainly, then make the plan with the plan tool if the person's wish is clear, or ask.)`;
+          const lastUser = [...body.messages].reverse().find(m => m.role === 'user');
+          if (lastUser && typeof lastUser.content === 'string') lastUser.content += note;
+          else if (lastUser && Array.isArray(lastUser.content)) lastUser.content.push({ type: 'text', text: note });
+          clickHandled = true;
+        }
+      }
+
       // "Use cryoEM skills" on: the group's skill comes before any other tool. When the backend can tell
       // which one fits (the only one, or a clear best match), it loads it now; otherwise the first round
       // offers only the skill tools (load_skill, find_skill, no_skill) and ask_user, so the model must choose first.
-      const grp = body.tools && !started ? skillSet.group : null;
+      const grp = body.tools && !started && !clickHandled ? skillSet.group : null;
       let gated = false;
       if (grp) {
         g.skillGroups = grp.names;
@@ -324,17 +352,43 @@ function startAnswer(coreApi, { user, root, chatId, think, limits }) {
           watchAnswer();
         }
       };
+      // The model asks the person to confirm a cryoSPARC job or export it never planned with a plan tool:
+      // once per answer it is sent back to make the plan, so the click has something to start.
+      const planFns = ['cryosparc_job_plan', 'cryosparc_export_plan'].filter(fn => toolDefs.some(d => d.function.name === fn));
+      let nudged = false;
+      const confirmsUnplanned = (text, ask) => planFns.length > 0 && !nudged && !clickHandled
+        && !g.tools.some(t => t.ok && planFns.includes(t.fn))
+        && ((ask && Array.isArray(ask.choices) && ask.choices.includes(cryoemTools.CONFIRM))
+          || (endsWithQuestion(text) && /\b(queue|start|launch|submit)\b/i.test(text.slice(-400)) && /cryosparc|job|picker|extract|refine|class|export/i.test(text)));
+      const PLAN_NUDGE = '(System note: you asked the person to confirm a cryoSPARC job or export, but no plan tool was called, so there is '
+        + `nothing for their click to start. Call ${planFns.join(' or ')} now with exactly those settings, then ask with ask_user `
+        + `("${cryoemTools.CONFIRM}", "No, change something", "Cancel"). Do not repeat the plan before the tool has returned it.)`;
       for (let round = 0; ; round++) {
         arm(limits.firstTokenTimeoutS, 'The AI did not start answering in time.');
         const roundFrom = g.content.length + (g.pending.content || '').length;
         const r = await vllm.streamChat(o.cfg, body, handlers);
         if (r.finishReason === 'length') status = 'length';
+        if (!r.toolCalls.length && status !== 'length' && body.tools) {
+          gens.flush(g);
+          const said = g.content.slice(roundFrom);
+          if (confirmsUnplanned(said, null)) {
+            nudged = true;
+            body.messages.push({ role: 'assistant', content: said }, { role: 'user', content: PLAN_NUDGE });
+            continue;
+          }
+        }
         if (!r.toolCalls.length || status === 'length') break;
         if (!body.tools) break; // a tool call although none were offered: ignore it
         // The AI asks the person something: the answer ends here, and the reply is the next message.
         const askCall = r.toolCalls.find(c => c.name === 'ask_user');
         if (askCall) {
           const ask = askOf(askCall.arguments);
+          if (ask && confirmsUnplanned(g.content.slice(roundFrom), ask)) {
+            nudged = true;
+            gens.flush(g);
+            body.messages.push({ role: 'assistant', content: g.content.slice(roundFrom) }, { role: 'user', content: PLAN_NUDGE });
+            continue;
+          }
           if (ask) {
             gens.flush(g);
             if (!g.content.includes(ask.question)) gens.add(g, 'content', `${g.content.trim() ? '\n\n' : ''}${ask.question}`);
@@ -398,6 +452,20 @@ function startAnswer(coreApi, { user, root, chatId, think, limits }) {
         }
       }
       gens.flush(g);
+      // A cryoSPARC plan was made but the model did not ask: the backend asks, with the click choices,
+      // so the person can confirm (the start tools need exactly that click as the next message).
+      const planned = g.tools.some(t => t.ok && (t.fn === 'cryosparc_job_plan' || t.fn === 'cryosparc_export_plan'));
+      const startedNow = g.tools.some(t => t.ok && (t.fn === 'cryosparc_job_start' || t.fn === 'cryosparc_export_start'));
+      if (planned && !startedNow && !(g.ask && g.ask.question)) {
+        // A question already written at the end is kept; otherwise the backend writes one.
+        const askText = endsWithQuestion(g.content) ? null : 'Queue this in cryoSPARC?';
+        if (askText) gens.add(g, 'content', `${g.content.trim() ? '\n\n' : ''}${askText}`);
+        g.ask = { question: askText, choices: [cryoemTools.CONFIRM, 'No, change something', 'Cancel'] };
+        gens.flush(g);
+      } else if (planned && !startedNow && Array.isArray(g.ask.choices) && !g.ask.choices.includes(cryoemTools.CONFIRM)) {
+        // It asked something else after the plan: the click to confirm is offered too.
+        g.ask = { ...g.ask, choices: [cryoemTools.CONFIRM, ...g.ask.choices].slice(0, 8) };
+      }
       // Tools were used but the model ended without a word: ask it once more, without tools, to answer.
       if (!g.content.trim() && !g.ask && calls > 0 && status === 'done' && !g.abort.signal.aborted) {
         delete body.tools;

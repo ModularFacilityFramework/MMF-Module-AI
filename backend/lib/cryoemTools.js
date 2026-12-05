@@ -32,7 +32,11 @@ async function call(ctx, method, path, opts = {}) {
   if (r.status === 404 && (!r.data || !r.data.error)) throw new Error('the CryoEM module does not have this yet (a newer CryoEM module is needed)');
   const why = (r.data && (r.data.error || r.data.message)) || r.error || `the CryoEM module answered ${r.status}`;
   const problems = r.data && Array.isArray(r.data.problems) && r.data.problems.length ? ` Problems: ${r.data.problems.join('; ')}` : '';
-  throw new Error(`${why}${problems}`);
+  const err = new Error(`${why}${problems}`);
+  err.status = r.status;
+  err.code = r.data && r.data.code;
+  err.data = r.data;
+  throw err;
 }
 
 const line = (...parts) => parts.filter(x => x !== undefined && x !== null && x !== '').join(' · ');
@@ -70,6 +74,17 @@ function summaryText(s) {
 
 // The person's latest message in this chat (the question of this answer).
 const latestQuestion = ctx => [...(ctx.history || [])].reverse().find(m => m.role === 'user');
+
+// The newest plan of this person in this chat that is not used and not older than 15 minutes:
+// { id, kind: 'export'|'job' } or null. Used by the answer loop when the person clicks "Yes, queue it".
+function pendingFor(userId, chatId) {
+  let best = null;
+  for (const [id, p] of plans) {
+    if (p.userId !== userId || p.chatId !== chatId || p.used || Date.now() - p.at > PLAN_MS) continue;
+    if (!best || p.at > best.at) best = { id, kind: p.kind === 'job' ? 'job' : 'export', at: p.at };
+  }
+  return best;
+}
 
 function forget() {
   const now = Date.now();
@@ -266,7 +281,7 @@ const TOOLS = [
       };
       const d = await call(ctx, 'POST', `/external/rawdata/datasets/${id}/export-plans`, { body });
       if (!d.planId) throw new Error('the CryoEM module did not return a plan');
-      plans.set(String(d.planId), { userId: ctx.userId, chatId: ctx.chatId, at: Date.now(), used: false });
+      plans.set(String(d.planId), { kind: 'export', userId: ctx.userId, chatId: ctx.chatId, at: Date.now(), used: false });
       return [
         `PLAN ${d.planId} (checked by the CryoEM module; nothing is made yet, it expires in 15 minutes):`,
         summaryText(d.summary),
@@ -357,7 +372,7 @@ const JOB_TYPES = {
   pick_blob: { label: 'Blob Picker', inputs: ['exposures'], settings: 'min_diameter_A, max_diameter_A' },
   extract: { label: 'Extract From Micrographs', inputs: ['exposures', 'particles'], settings: 'box_px, fourier_crop_px (optional)' },
   class2d: { label: '2D Classification', inputs: ['particles'], settings: 'classes, mask_diameter_A' },
-  select2d: { label: 'Select 2D Classes', inputs: ['particles', 'classes'], settings: 'keep (the class numbers the person chose)' },
+  select2d: { label: 'Select 2D Classes', inputs: ['classes'], optional: ['particles'], settings: 'keep (the class numbers the person chose, from 0)' },
   abinit: { label: 'Ab-Initio Reconstruction (1 class, C1)', inputs: ['particles'], settings: 'none' },
   nu_refine: { label: 'Non-Uniform Refinement (symmetry O)', inputs: ['particles', 'volume'], settings: 'ctf_refine (true/false)' },
   ctf_global: { label: 'Global CTF Refinement', inputs: ['particles', 'volume'], settings: 'none (defaults)' },
@@ -395,21 +410,51 @@ function jobSettings(type, given) {
   return out;
 }
 
+function jobPlanText(s) {
+  if (!s || typeof s !== 'object' || !s.project) return summaryText(s);
+  const name = n => Object.keys(SETTING_KEYS).find(k => SETTING_KEYS[k] === n) || n;
+  return [
+    `- Job: ${s.label || s.type}${s.cryosparcType ? ` (${s.cryosparcType})` : ''}${s.title ? `, title "${s.title}"` : ''}`,
+    `- Where: ${line(`${s.project.uid}${s.project.title ? ` ${s.project.title}` : ''}`, s.workspace && `${s.workspace.uid}${s.workspace.title ? ` ${s.workspace.title}` : ''}`)}`,
+    ...(Array.isArray(s.inputs) ? s.inputs.map(i => `- Input ${i.key || i.slot}: ${line(i.job, i.output, i.items !== undefined && i.items !== null && `${i.items} items`)}`) : []),
+    `- Settings: ${s.params && Object.keys(s.params).length ? Object.entries(s.params).map(([k, v]) => `${name(k)} ${Array.isArray(v) ? v.join(', ') : v}`).join('; ') : 'defaults'}`,
+    s.lane || s.gpus ? `- Runs on: ${line(s.lane && `lane ${s.lane}`, s.gpus && `${s.gpus} GPU`)}` : ''
+  ].filter(Boolean).join('\n');
+}
+
+const COUNT_LABEL = { exposuresIn: 'exposures in', exposuresAccepted: 'exposures accepted', particlesPicked: 'particles picked', particlesExtracted: 'particles extracted', particlesSelected: 'particles selected', particles: 'particles' };
+function inputsText(inputs) {
+  if (!inputs) return '';
+  if (Array.isArray(inputs)) return inputs.length ? `Inputs: ${inputs.map(i => line(i.slot, i.job, i.output)).join('; ')}` : '';
+  return Object.keys(inputs).length ? `Inputs: ${Object.entries(inputs).map(([k, v]) => `${k} ${Array.isArray(v) ? v.join(', ') : v}`).join('; ')}` : '';
+}
+function countsText(c) {
+  const parts = Object.entries(c || {}).filter(([k, v]) => k !== 'outputs' && v !== null && v !== undefined).map(([k, v]) => `${COUNT_LABEL[k] || k} ${v}`);
+  if (c && c.outputs && typeof c.outputs === 'object') parts.push(...Object.entries(c.outputs).filter(([, v]) => v !== null && v !== undefined).map(([k, v]) => `output ${k} ${v}`));
+  return parts.length ? `Counts: ${parts.join(', ')}` : '';
+}
+function fscText(f) {
+  if (!f || typeof f !== 'object' || !Object.keys(f).length) return '';
+  const one = (k, v) => (v && typeof v === 'object' ? `${k}: ${line(ang(v.at05) && `0.5 at ${ang(v.at05)}`, ang(v.at0143) && `0.143 at ${ang(v.at0143)}`) || '-'}` : `${k} ${v}`);
+  return `FSC: ${Object.entries(f).filter(([, v]) => v !== null && v !== undefined).map(([k, v]) => one(k === 'noMask' ? 'no mask' : k, v)).join('; ')}`;
+}
+
 function resultsText(r) {
   const c = r.counts || {};
   const f = r.fsc || {};
-  const lr = r.localResolution || {};
+  const lr = r.localResolution || null;
   const lines = [
     `${r.uid || '?'} · ${r.type || '?'}${r.title ? ` · ${r.title}` : ''} · ${r.status || '?'}${r.error ? ` · error: ${r.error}` : ''}`,
     line(r.createdAt && `made ${formatDateTime(r.createdAt)}`, r.endedAt && `ended ${formatDateTime(r.endedAt)}`),
-    r.inputs && Object.keys(r.inputs).length ? `Inputs: ${Object.entries(r.inputs).map(([k, v]) => `${k} ${Array.isArray(v) ? v.join(', ') : v}`).join('; ')}` : '',
-    Object.keys(c).length ? `Counts: ${Object.entries(c).filter(([, v]) => v !== null && v !== undefined).map(([k, v]) => `${k} ${v}`).join(', ')}` : '',
+    inputsText(r.inputs),
+    countsText(c),
     r.resolutionA !== undefined && r.resolutionA !== null ? `Resolution (GSFSC 0.143): ${ang(r.resolutionA)}` : '',
-    Object.keys(f).length ? `FSC: ${Object.entries(f).filter(([, v]) => v !== null && v !== undefined && typeof v !== 'object').map(([k, v]) => `${k} ${v}`).join(', ')}` : '',
+    fscText(f),
     r.bFactor !== undefined && r.bFactor !== null ? `B-factor (Guinier): ${num(r.bFactor, 1)} Å²` : '',
-    lr.medianA !== undefined ? `Local resolution: ${line(ang(lr.minA) && `min ${ang(lr.minA)}`, ang(lr.medianA) && `median ${ang(lr.medianA)}`, ang(lr.maxA) && `max ${ang(lr.maxA)}`)}` : '',
-    Array.isArray(r.classes2d) && r.classes2d.length ? `2D classes (number · particles · resolution), largest first:\n${list([...r.classes2d].sort((a, b) => (b.particles || 0) - (a.particles || 0)), k => line(`class ${k.number}`, k.particles !== undefined && `${k.particles} particles`, ang(k.resolutionA)), 200)}` : '',
-    r.link ? `Job page: ${r.link}` : ''
+    lr && lr.medianA !== undefined && lr.medianA !== null ? `Local resolution: ${line(ang(lr.minA) && `min ${ang(lr.minA)}`, ang(lr.p25A) && `25 % ${ang(lr.p25A)}`, ang(lr.medianA) && `median ${ang(lr.medianA)}`, ang(lr.p75A) && `75 % ${ang(lr.p75A)}`, ang(lr.maxA) && `max ${ang(lr.maxA)}`)}` : '',
+    r.classCount !== undefined && r.classCount !== null ? `2D classes: ${r.classCount}${Array.isArray(r.classes2d) && r.classes2d.length ? '' : ' (cryoSPARC gives per-class numbers only after a Select 2D: the person looks at the classes in cryoSPARC and names the ones to keep)'}` : '',
+    Array.isArray(r.classes2d) && r.classes2d.length ? `2D classes (number · particles · resolution · kept), largest first:\n${list([...r.classes2d].sort((a, b) => (b.particles || 0) - (a.particles || 0)), k => line(`class ${k.number}`, k.particles !== undefined && k.particles !== null && `${k.particles} particles`, ang(k.resolutionA), k.kept === true ? 'kept' : k.kept === false ? 'not kept' : null), 200)}` : '',
+    r.link ? `Workspace page in cryoSPARC: ${r.link}` : ''
   ];
   return lines.filter(Boolean).join('\n');
 }
@@ -431,12 +476,21 @@ const JOB_TOOLS = [
     run: async (args, ctx) => {
       const d = await call(ctx, 'GET', '/external/cryosparc/job-types');
       const types = Array.isArray(d.types) ? d.types : Object.entries(d.types || {}).map(([key, t]) => ({ key, ...t }));
+      const inputText = i => (typeof i === 'object' ? `${i.key || i.name}${i.optional ? ' (optional)' : ''}${Array.isArray(i.from) && i.from.length ? ` from ${i.from.join('/')}` : ''}` : i);
+      const paramText = (x) => {
+        if (typeof x !== 'object') return String(x);
+        const range = x.min !== undefined || x.max !== undefined ? ` ${x.min ?? ''}-${x.max ?? ''}` : '';
+        return `${x.name} (${x.kind || '?'}${range}${x.even ? ', even' : ''}${x.required ? ', required' : ''}${x.default !== undefined ? `, default ${x.default}` : ''})`;
+      };
+      const settingsName = n => Object.keys(SETTING_KEYS).find(k => SETTING_KEYS[k] === n) || n;
       return [
         `cryoSPARC job types the AI may run${d.aiJobs ? ` (your AI jobs queued or running: ${d.aiJobs.active ?? '?'} of ${d.aiJobs.limit ?? '?'})` : ''}:`,
-        list(types, t => line(t.key, t.label || (JOB_TYPES[t.key] || {}).label, t.cryosparcType && `(${t.cryosparcType})`,
-          t.inputs && `inputs: ${(Array.isArray(t.inputs) ? t.inputs : Object.keys(t.inputs)).map(i => (typeof i === 'object' ? i.name || i.key : i)).join(', ')}`,
-          t.params && Object.keys(t.params).length ? `settings: ${JSON.stringify(t.params)}` : 'settings: none'), 40)
-      ].join('\n');
+        d.cannotQueueWhy ? `This person cannot queue jobs: ${d.cannotQueueWhy}` : '',
+        list(types, t => line(t.type || t.key, t.label || (JOB_TYPES[t.type || t.key] || {}).label, t.cryosparcType && `(${t.cryosparcType})`,
+          t.inputs && `inputs: ${(Array.isArray(t.inputs) ? t.inputs : Object.keys(t.inputs)).map(inputText).join(', ')}`,
+          Array.isArray(t.params) ? (t.params.length ? `settings: ${t.params.map(x => paramText({ ...x, name: settingsName(x.name) })).join('; ')}` : 'settings: none')
+            : t.params && Object.keys(t.params).length ? `settings: ${JSON.stringify(t.params)}` : 'settings: none'), 40)
+      ].filter(Boolean).join('\n');
     }
   },
   {
@@ -451,6 +505,7 @@ const JOB_TOOLS = [
     definition: {
       name: 'cryosparc_job_plan',
       description: 'Prepares ONE cryoSPARC job of the approved list in an existing workspace, from completed jobs of that workspace: the CryoEM module checks it and keeps it as a plan; NOTHING is made yet. '
+        + 'Only what this tool returns is a plan: never describe a plan to the person, or ask them to confirm one, without calling this tool first. '
         + `Afterwards show the plan and call ask_user with the choices "${CONFIRM}", "No, change something" and "Cancel", and stop. Only after the person clicks "${CONFIRM}" may cryosparc_job_start be called. `
         + `Types: ${Object.entries(JOB_TYPES).map(([k, t]) => `${k} = ${t.label} (inputs ${t.inputs.join(' + ')}; settings ${t.settings})`).join('; ')}.`,
       parameters: {
@@ -497,15 +552,21 @@ const JOB_TOOLS = [
         if (!JUID_RE.test(j)) throw new Error(`${t.label} needs ${t.inputs.join(' and ')}: give ${name} as the uid of a completed job in ${p} ${w} (e.g. J12)`);
         inputs[name] = j;
       }
-      for (const name of Object.keys(given)) if (!t.inputs.includes(name)) throw new Error(`${t.label} takes no ${name} input`);
+      for (const name of t.optional || []) {
+        if (!given[name]) continue;
+        const j = String(given[name]).trim().toUpperCase();
+        if (!JUID_RE.test(j)) throw new Error(`give ${name} as a job uid, e.g. J12`);
+        inputs[name] = j;
+      }
+      for (const name of Object.keys(given)) if (!t.inputs.includes(name) && !(t.optional || []).includes(name)) throw new Error(`${t.label} takes no ${name} input`);
       const params = jobSettings(type, args.settings);
       const body = { type, inputs, params, ...(args.title ? { title: String(args.title).slice(0, 120) } : {}) };
       const d = await call(ctx, 'POST', `/external/cryosparc/projects/${p}/workspaces/${w}/job-plans`, { body });
       if (!d.planId) throw new Error(`the CryoEM module did not make a plan${(d.problems || []).length ? `: ${d.problems.join('; ')}` : ''}`);
       plans.set(String(d.planId), { kind: 'job', userId: ctx.userId, chatId: ctx.chatId, at: Date.now(), used: false });
       return [
-        `PLAN ${d.planId} (checked by the CryoEM module; nothing is made yet, it expires in 15 minutes): ${t.label} in ${p} ${w}`,
-        summaryText(d.summary),
+        `PLAN ${d.planId} (checked by the CryoEM module; nothing is made yet, it expires in ${Math.round((d.expiresInSeconds || 900) / 60)} minutes): ${t.label} in ${p} ${w}`,
+        jobPlanText(d.summary),
         (d.problems || []).length ? `Problems: ${d.problems.join('; ')}` : '',
         '',
         `Now show this plan to the person in a short list and call ask_user with the question "Queue this job in cryoSPARC?" and the choices "${CONFIRM}", "No, change something", "Cancel". Then stop: do not call cryosparc_job_start in this answer.`
@@ -548,8 +609,13 @@ const JOB_TOOLS = [
         const clickToken = await clicks.record(pool, { userId: ctx.userId, planId: id, chatId: ctx.chatId, answerId: ctx.answerId, confirmation: said, clickedAt: askedAt });
         d = await call(ctx, 'POST', `/external/cryosparc/job-plans/${encodeURIComponent(id)}/start`, { body: { confirmed: true, confirmation: said, answerId: ctx.answerId, clickToken } });
       } catch (err) {
-        // A refused start can be asked again (a new click is recorded); a lost answer must not be sent twice.
-        if (!/timed out|cannot be reached|ECONN|socket/i.test(err.message)) p.used = false;
+        // Only a start the CryoEM module refused before doing anything, with the plan still usable, may be
+        // clicked again (a new click is recorded). Never after a 502 or a lost answer: the job may exist.
+        if (err.status === 409 && err.code === 'not_confirmed') p.used = false;
+        if (err.status === 502) {
+          const jj = err.data && err.data.job;
+          throw new Error(`${err.message}${jj ? ` (job ${line(jj.uid, jj.project, jj.workspace)})` : ''}. Do NOT try again: ${err.code === 'unknown' ? 'whether the job was queued is unknown; the person must look in the workspace in cryoSPARC' : 'the job was not queued'}.`);
+        }
         throw err;
       }
       const j = d.job || {};
@@ -587,4 +653,4 @@ const JOB_TOOLS = [
 TOOLS.push(...JOB_TOOLS);
 
 
-module.exports = { TOOLS, CONFIRM, plans, JOB_TYPES };
+module.exports = { TOOLS, CONFIRM, plans, JOB_TYPES, pendingFor };

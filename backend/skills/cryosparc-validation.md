@@ -28,7 +28,7 @@ examples:
 | Curate | kept fraction at least 60 % of the micrographs |
 | Particles in the map | within 20 % of the reference |
 | Resolution (GSFSC 0.143) | within 0.2 Å of the reference, and plausible for the instrument |
-| B-factor | within 30 % of the reference |
+| B-factor | within 30 % of the reference (compare the size: cryoSPARC gives it as a negative number) |
 | Local resolution | median within 0.3 Å of the global resolution |
 Without a reference, give the numbers and the instrument's plausible range, and say there is no reference.
 

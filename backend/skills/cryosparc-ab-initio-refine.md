@@ -18,7 +18,7 @@ Only these jobs, through the cryoSPARC job tools, in an existing workspace the p
 - `nu_refine` (Non-Uniform Refinement, symmetry O): inputs particles and volume = both the Ab-Initio job (class 0), or a
   previous refinement or CTF refinement job; ctf_refine = true turns on its per-particle defocus and global CTF refinement.
 - `ctf_global` / `ctf_local` (Global / Local CTF Refinement, defaults): inputs particles and volume = both a completed refinement.
-Each job: `cryosparc_job_plan` -> show the plan -> `ask_user` with "Yes, queue it", "No, change something", "Cancel" -> stop.
+Each job: call `cryosparc_job_plan` at once (it makes nothing; only its PLAN is a plan, never write one yourself) -> show that plan -> `ask_user` with "Yes, queue it", "No, change something", "Cancel" -> stop.
 Only after the person's click: `cryosparc_job_start`. The next job needs the previous one **completed** (`cryosparc_jobs`).
 At most 4 AI jobs per person at once. Never other types or settings; never kill, clear or delete.
 

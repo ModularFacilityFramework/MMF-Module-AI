@@ -8,7 +8,7 @@ examples:
   - /pick
   - Pick particles on the curated micrographs
   - Extract the particles with a 256 box and run 2D classes
-  - Which 2D classes look good in J7?
+  - Help me choose the 2D classes of J7
   - Keep classes 0, 2 and 5 of the 2D job
 ---
 # cryoSPARC: picking and 2D classes
@@ -18,8 +18,8 @@ Only these jobs, through the cryoSPARC job tools, in an existing workspace the p
 - `pick_blob` (Blob Picker): input exposures = the Curate Exposures job (accepted exposures) or the Micrograph Denoiser job.
 - `extract` (Extract From Micrographs): inputs exposures and particles = both the Blob Picker job.
 - `class2d` (2D Classification): input particles = the Extract job.
-- `select2d` (Select 2D Classes): inputs particles and classes = both the 2D Classification job; keep = the class numbers the person chose.
-Each job: `cryosparc_job_plan` -> show the plan -> `ask_user` with "Yes, queue it", "No, change something", "Cancel" -> stop.
+- `select2d` (Select 2D Classes): input classes = the 2D Classification job (particles optional, the same job); keep = the class numbers the person chose.
+Each job: call `cryosparc_job_plan` at once (it makes nothing; only its PLAN is a plan, never write one yourself) -> show that plan -> `ask_user` with "Yes, queue it", "No, change something", "Cancel" -> stop.
 Only after the person's click: `cryosparc_job_start`. One job per plan; the next job needs the previous one **completed**
 (check with `cryosparc_jobs`, or ask the person to come back when it is done). At most 4 AI jobs per person run at once.
 You never create other job types, never change other settings, and never kill, clear or delete anything.
@@ -31,15 +31,18 @@ You never create other job types, never change other settings, and never kill, c
    micrographs' pixels are half the movie pixel size (e.g. 0.574 Å -> 0.287 Å).
 
 ## Defaults (change them here)
-- **Particle diameter:** the person's protein; apoferritin: min 120 Å, max 150 Å.
+- **Particle diameter:** the person's protein; apoferritin: min 120 Å, max 150 Å (nothing to calculate: use these).
 - **Box (px):** about 1.5 to 2 times the largest diameter divided by the micrograph pixel size, rounded to an even number
   (apoferritin at 0.287 Å/px: 600). Fourier crop (optional) to a smaller even box so the final pixel is about 0.6 to 1 Å
   (600 -> 256 gives 0.67 Å/px). Say the final pixel size and its Nyquist limit (2 × pixel) in the plan.
+  Apoferritin, ready to use: micrographs 0.287 Å/px -> box 600, crop 256 (0.67 Å/px); 0.349 Å/px -> box 600, crop 300 (0.70 Å/px);
+  0.9 Å/px (no upsampling) -> box 256, no crop. Use the calculator only for another pixel size, once.
 - **2D classes:** 50 classes; mask diameter about 1.1 × the largest diameter (apoferritin 160 Å), or none.
-- **Select 2D:** never choose classes yourself. Read the 2D job with `cryosparc_job_results`, list the classes (number, particles,
-  resolution), suggest the ones with many particles and a good resolution (apoferritin: about 3 to 4 Å, the shell clearly visible),
-  and ask the person with `ask_user` which to keep, giving the class page link to look at the class images. Class numbers are
-  cryoSPARC's (0-based).
+- **Select 2D:** never choose classes yourself. A 2D Classification's results give only the number of classes: cryoSPARC
+  gives per-class particles and resolution only after a selection. Give the person the workspace link, ask them to look at
+  the class images in cryoSPARC (good apoferritin classes: a clear round shell with the 24-mer's detail, many particles) and
+  to name the classes to keep, with `ask_user`. Class numbers are cryoSPARC's index from 0: ask the person to check that the
+  numbers they give match the class cards. After the Select 2D job, `cryosparc_job_results` lists each class and whether it was kept.
 
 ## Steps
 1. Inputs (above). 2. Plan the Blob Picker with the Defaults; click; start. 3. When it is completed: Extract (box and crop); click; start.
