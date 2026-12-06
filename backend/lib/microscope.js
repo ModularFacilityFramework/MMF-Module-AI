@@ -22,21 +22,24 @@ function kv(e) {
 const where = e => [e.source, e.file && `file ${e.file}`].filter(Boolean).join(', ');
 const said = e => `${e.field} = ${e.value}${e.unit ? ` ${e.unit}` : ''} (${where(e)}${e.note ? `; ${e.note}` : ''})`;
 
-// The words a microscope is known by: its name, model(s), EPU instrument model(s) and serial / ID(s).
+// The words a microscope is known by: its name, model(s) and EPU instrument model(s).
 function namesOf(m) {
-  const all = [m.name, m.model, ...(m.models || []), ...(m.instrumentModels || []), ...(m.instrumentIds || []), ...(m.ids || []), ...(m.serials || []), m.instrumentId, m.serial];
+  const all = [m.name, m.model, ...(m.models || []), ...(m.instrumentModels || [])]; // IDs: idsOf, matched on their own
   return [...new Set(all.map(norm).filter(x => x.length >= 3))];
 }
 const idsOf = m => [...new Set([...(m.instrumentIds || []), ...(m.ids || []), ...(m.serials || []), m.instrumentId, m.serial].map(norm).filter(x => x.length >= 3))];
 const voltsOf = m => (Array.isArray(m.voltagesKv) ? m.voltagesKv : m.voltageKv !== undefined ? [m.voltageKv] : []).map(Number).filter(Number.isFinite);
 
-// Which facility microscopes a naming value points to. A serial/ID match wins over a model-name match.
-function matchName(value, microscopes) {
+// Which facility microscopes a naming value points to. An ID field (InstrumentID, MicroscopeID: EPU writes a
+// serial, or for some models only its last digits) must equal a listed ID; a model field may contain a listed
+// model, name or a long ID (TUNDRA-9963484). A serial/ID match wins over a model-name match.
+function matchName(value, microscopes, field = '') {
   const v = norm(value);
   if (!v) return [];
-  const byId = microscopes.filter(m => idsOf(m).some(x => v.includes(x) || x.includes(v)));
+  if (/id$/i.test(field)) return microscopes.filter(m => idsOf(m).includes(v));
+  const byId = microscopes.filter(m => idsOf(m).some(x => x.length >= 6 && v.includes(x)));
   if (byId.length) return byId;
-  return microscopes.filter(m => namesOf(m).some(x => v.includes(x) || (v.length >= 4 && x.includes(v))));
+  return microscopes.filter(m => namesOf(m).some(x => v === x || v.includes(x) || (v.length >= 4 && x.includes(v))));
 }
 
 function decide(microscopes, evidence) {
@@ -72,7 +75,7 @@ function decide(microscopes, evidence) {
   }
 
   // Each naming field points to facility microscopes; they must all point to the same one.
-  const hits = naming.map(e => ({ e, ms: matchName(e.value, list) }));
+  const hits = naming.map(e => ({ e, ms: matchName(e.value, list, e.field) }));
   const unknown = hits.filter(h => !h.ms.length);
   const named = [...new Set(hits.flatMap(h => h.ms.map(m => m.name)))];
   if (!named.length) {
