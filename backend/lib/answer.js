@@ -163,6 +163,13 @@ function numberProblems(text, pixels) {
     const nm = [...seg.matchAll(/Nyquist[^\d\n]{0,12}(\d+(?:\.\d+)?)\s*(?:Å|A\b)/gi)];
     if (pm.length === 1 && nm.length === 1 && !near(Number(nm[0][1]), 2 * Number(pm[0][1]))) probs.push(`"${seg.trim().slice(0, 80)}": Nyquist should be 2 x ${pm[0][1]} = ${Math.round(2 * Number(pm[0][1]) * 1000) / 1000} A, not ${nm[0][1]}`);
   }
+  // "the same 1.5 A/px" when the paragraph gives another pixel for what it compares with.
+  for (const para of String(text).split(/\n{2,}/)) {
+    const same = /\bsame\s+(\d+(?:\.\d+)?)\s*(?:Å|A)\s*\/?\s*px/i.exec(para);
+    if (!same) continue;
+    const others = [...para.matchAll(/(\d+\.\d+)\s*(?:Å|A)\s*\/?\s*px/g)].map(m => Number(m[1])).filter(v => !near(v, Number(same[1])));
+    if (others.length) probs.push(`"${same[0]}": the paragraph also gives ${others.join(', ')} A/px, so it is not the same`);
+  }
   // Written sums: "120 / 0.287 = 418", "2 x 0.67 = 1.34", "836 × 0.287 / 160 = 1.5".
   for (const m of String(text).matchAll(/(?<![\d.])(\d+(?:\.\d+)?)\s*([×x*\/])\s*(\d+(?:\.\d+)?)(?:\s*([×x*\/])\s*(\d+(?:\.\d+)?))?\s*(?:=|≈|~)\s*(\d+(?:\.\d+)?)/g)) {
     const op = (a, o, b) => (o === '/' ? a / b : a * b);
@@ -893,8 +900,14 @@ function startAnswer(coreApi, { user, root, chatId, think, limits }) {
         && (SPECIFIC_RE.test(`${question || ''}\n${g.content}`) || entriesNow().some(t => t.fn === 'cryoem_microscope' || t.fn === 'cryoem_camera'))) {
         const left = scopesUnverified(g.content, entriesNow());
         if (left.length) {
+          // The lines (or sentences) that make the unsupported claim are taken out, so it never stands in the answer.
+          const names = left.map(x => x.replace(/ \(for [^)]*\)$/, '').toLowerCase());
+          const hit = s => names.some(n => new RegExp(`\\b${n.replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(/\s+/g, '\\s*')}\\b`, 'i').test(s)) && !NEGATED.test(s);
+          const kept = g.content.split('\n').map(l => (/^\s*(?:[-*|]|\d+\.)/.test(l) && hit(l) ? null
+            : l.split(/(?<=[.!?])\s+(?=[A-Z*])/).filter(s => !hit(s)).join(' '))).filter(l => l !== null).join('\n');
+          if (kept.trim()) gens.set(g, 'content', kept);
           const v = verified();
-          gens.add(g, 'content', `\n\n(Checked by the system: the data's own records do not show ${left.join(', ')} for this data`
+          gens.add(g, 'content', `\n\n(Checked by the system: a statement naming ${left.join(', ')} was removed: the data's own records do not show it for this data`
             + `${v.length ? `; the records identify only: ${v.join(', ')}` : '; no microscope has been identified from the records in this chat'}.)`);
           gens.flush(g);
         }

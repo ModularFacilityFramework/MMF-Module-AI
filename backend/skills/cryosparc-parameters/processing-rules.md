@@ -70,6 +70,10 @@
 - A gap of more than about 0.5 A between the loose and the tight-mask FSC, or a dip in the corrected curve, points to
   the mask.
 
+## Cameras and movie formats
+- EER movies are written only by Thermo Fisher Falcon cameras (Falcon 4, 4i, C); never by a Gatan camera. Falcons also
+  write TIFF and MRC, so a TIFF or MRC file does not tell the camera. The camera of a dataset: `cryoem_camera`.
+
 ## Statistics from cryoSPARC's records
 - The exposure statistics (CTF fit, defocus, astigmatism, ice) come from histograms: the quantiles are approximate.
 - Total motion is not usable for EER movies (the record is wrong there): say so instead of judging motion.
