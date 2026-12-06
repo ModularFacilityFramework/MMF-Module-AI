@@ -249,6 +249,9 @@ function startAnswer(coreApi, { user, root, chatId, think, limits }) {
         available = available.filter(t => !docs.TOOLS.includes(t));
         docsMissing = true;
       }
+      // Why a tool a skill names is not offered (not installed, off, roles, audience): said in the skill's note.
+      const offWhy = caps.includes('tools') ? await tools.whyOff(coreApi, user, level).catch(() => ({})) : {};
+      if (docsMissing) for (const t of docs.TOOLS) if (t.definition) offWhy[t.definition.name] = 'no docs on this server';
       const toolDefs = available.map(t => ({ type: 'function', function: t.definition }));
       const toolReserve = available.length
         ? await context.countTokens(o.cfg, o.vllm.modelId, JSON.stringify(toolDefs)) + TOOL_PROMPT_OVERHEAD + TOOL_RESULT_RESERVE : 0;
@@ -266,7 +269,7 @@ function startAnswer(coreApi, { user, root, chatId, think, limits }) {
           + `${slash[2] && slash[2].trim() ? ` and gave: ${slash[2].trim()}` : ' and gave nothing else'}. Its full text is below: follow it now, without load_skill. `
           + 'Use its Defaults for everything the person did not say; ask only for what you cannot find out, with ask_user and clickable choices. '
           + `Start your answer with "(Skill: ${started.name})".)\n\n${started.body}`
-          + skills.missingTools(started.body, { offered: available.map(t => t.definition.name), known: tools.CATALOGUE.filter(t => t.definition).map(t => t.definition.name) })
+          + skills.missingTools(started.body, { offered: available.map(t => t.definition.name), known: tools.CATALOGUE.filter(t => t.definition).map(t => t.definition.name), why: offWhy })
       }] : history, { system: fullSystem, answerReserve: maxTokens + toolReserve });
       built.notices.forEach(n => gens.notice(g, n));
       if (g.abort.signal.aborted) throw new Error('aborted');
@@ -279,7 +282,7 @@ function startAnswer(coreApi, { user, root, chatId, think, limits }) {
       const toolCtx = () => ({
         root, chatId, history, limits, created: g.files, pool: coreApi.pool, userId: user.id, answerId: assistantId, keyword,
         coreApi, cfg: o.cfg, level, guardOn: pol.guard, guardDown: sset.guardDown, user,
-        offered: available.map(t => t.definition.name), known: tools.CATALOGUE.filter(t => t.definition).map(t => t.definition.name)
+        offered: available.map(t => t.definition.name), known: tools.CATALOGUE.filter(t => t.definition).map(t => t.definition.name), why: offWhy
       });
       const logTool = (name, res) => coreApi.pool.query('INSERT INTO ai_tool_use (answer_id, user_id, level, tool, target, ok, keyword) VALUES (?, ?, ?, ?, ?, ?, ?)',
         [assistantId, user.id, level, tools.logName(name), res.target || null, res.ok ? 1 : 0, keyword]).catch(() => {});

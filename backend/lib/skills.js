@@ -87,8 +87,11 @@ function missingTools(body, ctx) {
   const named = [...new Set((String(body).match(/`([a-z][a-z0-9]*(?:_[a-z0-9]+)+)`/g) || []).map(x => x.slice(1, -1)))];
   const off = named.filter(n => ctx.known.includes(n) && !ctx.offered.includes(n));
   if (!off.length) return '';
-  return `\n\nNot switched on for this person: ${off.join(', ')}. Where the steps need one of these, tell the person it is not switched on `
-    + '(an administrator switches tools on in Setup -> Tools) and do not try to get the same data another way, for example with database queries.';
+  const why = ctx.why && typeof ctx.why === 'object' ? ctx.why : {};
+  return `\n\nNot available to this person (checked by the system for this answer): ${off.map(n => (why[n] ? `${n} (${why[n]})` : n)).join(', ')}. `
+    + 'Where the steps need one of these, tell the person exactly that, with the reason given here, and that an administrator installs '
+    + 'and switches tools on in the AI module, on its Setup -> Tools page (not in another module). '
+    + 'Do not try to get the same data another way, for example with database queries.';
 }
 
 const SKILL_TOOLS = ['load_skill', 'find_skill', 'read_skill_file', 'no_skill'];

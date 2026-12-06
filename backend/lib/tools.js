@@ -316,6 +316,23 @@ async function forUser(coreApi, user, level = 'standard') {
   });
 }
 
+// Why each catalogue tool is not offered to this person (by its definition name): not installed,
+// switched off, not for their roles, or not for their audience level. Offered tools are left out.
+async function whyOff(coreApi, user, level = 'standard') {
+  const state = await getState(coreApi.pool).catch(() => ({}));
+  const roles = await coreApi.getUserRoles(user).catch(() => []);
+  const why = {};
+  for (const t of await catalogue(coreApi.pool)) {
+    if (!t.definition) continue;
+    const s = state[t.key];
+    const r = !s ? 'not installed' : !s.enabled ? 'installed but switched off'
+      : s.roles.length && !s.roles.some(x => roles.includes(x)) ? `limited to roles this person does not have (${s.roles.join(', ')})`
+      : !safety.allowed(levelOf(t, s), level) ? 'for a higher audience than this person' : null;
+    if (r) why[t.definition.name] = r;
+  }
+  return why;
+}
+
 async function call(available, name, rawArgs, ctx) {
   const tool = available.find(t => t.definition.name === name);
   if (!tool) return { ok: false, text: `Error: there is no tool "${String(name).slice(0, 60)}".` };
@@ -342,4 +359,4 @@ const card = t => ({
   status: t.status || 'tested', mcp: t.mcp || null, kind: kindOf(t), forModel: Boolean(t.definition)
 });
 
-module.exports = { CATALOGUE, UNAVAILABLE, catalogue, getState, change, forUser, call, card, kindOf, levelOf, logName };
+module.exports = { CATALOGUE, UNAVAILABLE, catalogue, getState, change, forUser, whyOff, call, card, kindOf, levelOf, logName };
