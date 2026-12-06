@@ -124,7 +124,7 @@ function numberProblems(text, pixels) {
   const lines = String(text).split('\n');
   // Markdown tables with box / crop / pixel / Nyquist / field-of-view columns.
   for (let i = 0; i < lines.length; i++) {
-    if (!/^\s*\|/.test(lines[i]) || !/box/i.test(lines[i]) || !/(crop|pixel|nyquist)/i.test(lines[i])) continue;
+    if (!/^\s*\|/.test(lines[i]) || !/box/i.test(lines[i]) || !/(crop|pixel|nyquist)/i.test(lines[i]) || !/^\s*\|[\s:|-]+$/.test(lines[i + 1] || '')) continue;
     const head = lines[i].split('|').map(c => c.trim().toLowerCase());
     const col = re => head.findIndex(c => re.test(c));
     const cBox = head.findIndex(c => /box/.test(c) && !/factor|multipl/.test(c));
@@ -902,6 +902,28 @@ function startAnswer(coreApi, { user, root, chatId, think, limits }) {
         arm(limits.firstTokenTimeoutS, 'The AI did not start answering in time.');
         await vllm.streamChat(o.cfg, body, handlers);
         gens.flush(g);
+      }
+      // A /diagnose, /params or /assess answer that never searched (for example its tool rounds ran out): the backend
+      // searches the forum and guide itself (the job's error line, or the question) and lists what it read.
+      const procUsed = g.tools.some(t => t.ok && t.fn === 'load_skill' && /cryosparc-(troubleshoot|assess|parameters)/.test(t.call || ''))
+        || /cryosparc-(troubleshoot|assess|parameters)/.test(String((started && started.name) || ''));
+      if (g.content && procUsed && !clickHandled && !g.tools.some(t => t.ok && t.fn === 'cryoem_search') && available.some(t => t.definition && t.definition.name === 'cryoem_search')) {
+        const err = toolTexts.map(t => /^ERROR: [\s\S]*?([A-Za-z]+(?:Error|Exception|Failed)\b[^\n]*)\s*$/m.exec(t)).find(Boolean);
+        const query = (err ? err[1] : String(question || '').replace(/^\/\S+\s*/, ''))
+          .replace(/'[^']*'|"[^"]*"|\S*[\/\\]\S*|\b[A-Za-z0-9]+(?:_[A-Za-z0-9]+){2,}\b|\b[PWJ]\d+\b/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 120);
+        if (query.length > 3) {
+          const args = JSON.stringify({ query });
+          const res = await tools.call(available, 'cryoem_search', args, toolCtx());
+          logTool('cryoem_search', res);
+          gens.tool(g, { fn: 'cryoem_search', call: args, name: res.label || 'cryoem_search', args, ok: res.ok, result: String(res.text).slice(0, 600) });
+          if (res.ok) searchRead.push(...[...res.text.matchAll(/^\[\d+\] ([^\n]+)\n(https?:\/\/\S+)$/gm)].map(m => ({ title: m[1], url: m[2] })));
+        }
+      }
+      // Skill lines only for skills this answer used.
+      if (g.content) {
+        const used = new Set([...g.tools.filter(t => t.ok && t.fn === 'load_skill').map(t => { try { return JSON.parse(t.call || '{}').name; } catch (e) { return ''; } }), started && started.name].filter(Boolean).map(n => n.toLowerCase().replace(/[^a-z0-9]+/g, '')));
+        const cleaned = g.content.replace(/^\**\s*\(Skill: ([^)]+)\)\s*\**\s*$\n?/gm, (m, n) => (used.has(n.toLowerCase().replace(/[^a-z0-9]+/g, '')) ? m : ''));
+        if (cleaned !== g.content) gens.set(g, 'content', cleaned.replace(/^\n+/, ''));
       }
       // cryoem_search read pages, but the answer links none of them: the backend lists them, so every answer is sourced.
       if (searchRead.length && g.content && !searchRead.some(s => g.content.includes(s.url.replace(/^https?:\/\//, '').split('/').slice(0, 3).join('/')))) {
