@@ -164,19 +164,18 @@ function numberProblems(text, pixels) {
   return [...new Set(probs)].slice(0, 8);
 }
 // Narration before the answer ("Let me ...", "I'll ...") is not part of it.
-const CHATTER = /^(?:let me|now let me|now i('ll| will)|i('ll| will) (?:now |first |start|check|look|get|read|load|search|find|work)|i need to|first,? (?:i|let)|ok(?:ay)?[,.]|good[,.—]|great[,.]|alright)/i;
+const CHATTER = /^(?:let me(?! know)|now let me|now i('ll| will)|i('ll| will) (?:now |first |start|check|look|get|read|load|search|find|work)|i need to|first,? (?:i|let)|ok(?:ay)?[,.]|good[,.—]|great[,.]|alright)/i;
 function dropChatter(text) {
-  const paras = String(text).split(/\n{2,}/);
   const keep = [];
-  let started = false;
-  for (const p of paras) {
+  for (const p of String(text).split(/\n{2,}/)) {
     const t = p.trim();
-    if (!started && (/^\(Skill: [^)]+\)$/.test(t))) { if (!keep.includes(t)) keep.push(t); continue; }
-    if (!started && t && t.length < 400 && CHATTER.test(t)) continue;
-    if (t) started = true;
+    if (!t) continue;
+    if (/^\(Skill: [^)]+\)$/.test(t)) { if (!keep.some(k => k.trim() === t)) keep.push(t); continue; } // once
+    if (t.length < 400 && !/\n\s*[-*|#\d]/.test(t) && CHATTER.test(t)) continue; // a narration paragraph, anywhere
     keep.push(p);
   }
-  return keep.join('\n\n');
+  // "(Skill: ...)" lines first.
+  return [...keep.filter(k => /^\(Skill: /.test(k.trim())), ...keep.filter(k => !/^\(Skill: /.test(k.trim()))].join('\n\n');
 }
 const NEGATED = /(?:\b(?:not|no|never|neither|nor|cannot|rather than|instead of)\b|n't\b)[^.;:|]*$/i;
 const CHECKS = [
@@ -589,6 +588,7 @@ function startAnswer(coreApi, { user, root, chatId, think, limits }) {
       const toolTexts = []; // results of this answer's tools: the micrograph pixel sizes the number check uses
       let lastRoundStart = 0;
       let numNudged = false;
+      let srcNudged = false;
       const handlers = {
         signal: g.abort.signal,
         onUsage: (u) => {
@@ -673,6 +673,17 @@ function startAnswer(coreApi, { user, root, chatId, think, limits }) {
             body.messages.push({ role: 'assistant', content: said }, { role: 'user', content: `(System note: these numbers do not add up: ${numProbs.join('; ')}. `
               + 'Call cryoem_box_plan (with the job, or the pixel size given) and copy its numbers exactly; do not compute box, crop, pixel or Nyquist values yourself. '
               + 'Write the whole answer again as if for the first time: no narration, do not mention this note.)' });
+            continue;
+          }
+          // A cryo-EM processing answer with no forum/guide search: once, back to search and cite.
+          const procSkill = g.tools.some(t => t.ok && t.fn === 'load_skill' && /cryosparc-(troubleshoot|assess|parameters)/.test(t.call || ''))
+            || /cryosparc-(troubleshoot|assess|parameters)/.test(String(started && started.name || ''));
+          if (procSkill && !srcNudged && !clickHandled && !g.tools.some(t => t.ok && t.fn === 'cryoem_search')
+            && (body.tools || []).some(d => d.function && d.function.name === 'cryoem_search')) {
+            srcNudged = true;
+            replaceFrom = roundFrom;
+            body.messages.push({ role: 'assistant', content: said }, { role: 'user', content: '(System note: before answering, search the cryoSPARC forum and guide with cryoem_search '
+              + 'for this problem or choice, then give the whole answer again with the links of the pages you used. No narration; do not mention this note.)' });
             continue;
           }
           const scopeNote = scopeProblem(g.content);
@@ -765,8 +776,7 @@ function startAnswer(coreApi, { user, root, chatId, think, limits }) {
       // The answer is the last round's text: narration written before tool calls ("Let me check ...") is dropped,
       // and so is narration at its start.
       if (g.content && status !== 'length') {
-        const finalPart = g.content.slice(lastRoundStart);
-        const cleaned = dropChatter(finalPart.trim().length >= 150 && lastRoundStart > 0 ? finalPart : g.content).trim();
+        const cleaned = dropChatter(g.content).trim();
         if (cleaned && cleaned !== g.content.trim()) gens.set(g, 'content', cleaned);
       }
       // A cryoSPARC plan was made but the model did not ask: the backend asks, with the click choices,

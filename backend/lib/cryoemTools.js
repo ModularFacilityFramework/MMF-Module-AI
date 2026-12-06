@@ -920,7 +920,8 @@ const BOX_TOOL = {
     lines.push('Box options (box = factor x diameter / micrograph pixel, even; a Fourier crop keeps the field of view and enlarges the pixel: pixel = box x micrograph pixel / crop; Nyquist = 2 x pixel):');
     lines.push('| box factor | box (px) | field of view (A) | Fourier crop (px) | pixel (A) | Nyquist (A) | use |');
     for (const x of rows) lines.push(`| ${x.factor}x | ${x.box} | ${x.fov} | ${x.crop || 'none'} | ${x.pixel} | ${x.nyquist} | ${x.use} |`);
-    lines.push('Computed by MFF: copy these numbers exactly; do not compute other box, crop, pixel or Nyquist values. A resolution hoped for needs a Nyquist well below it.');
+    lines.push('Computed by MFF: copy these numbers exactly; do not compute other box, crop, pixel or Nyquist values. '
+      + 'Nyquist is the best resolution the pixel allows; in practice a map reaches about 1.2 to 1.5 x Nyquist at best (so a resolution hoped for needs a Nyquist well below it). A Fourier crop makes the pixel larger (coarser), never smaller.');
     return lines.join('\n');
   }
 };

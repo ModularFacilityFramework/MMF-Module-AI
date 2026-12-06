@@ -1,6 +1,8 @@
 # Rules of thumb for cryoSPARC parameters (check unusual cases with cryoem_search)
 
 ## Pixel size
+- Nyquist (2 x pixel) is the best resolution the pixel allows; maps reach about 1.2 to 1.5 x Nyquist at best. A Fourier
+  crop makes the pixel larger (coarser).
 - Use the pixel size of the Import Movies job. EER with upsampling 2: the micrographs' pixel is half the movie pixel.
 - Nyquist = 2 x pixel size. The final pixel (after Fourier crop) must give a Nyquist well below the resolution hoped
   for: aim for a final pixel of about 1/3 of the target resolution (3 A target -> about 1 A/px or less).
