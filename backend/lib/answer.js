@@ -43,12 +43,59 @@ const ASK_TOOL = {
 // A microscope model named in an answer about someone's data (cryoem_microscope must decide it).
 const SCOPE_RE = /\b(tundra|krios|glacios|talos|arctica|titan|tecnai|polara|cryo ?arm|jem[- ]?\d{3,4})\b/i;
 const DATA_RE = /\b(dataset|data ?set|session|workspace|project|movies|collected|recorded|acquired|P\d+|W\d+|J\d+|materials and methods|methods)\b/i;
-const SCOPE_NUDGE = '(System note: you named a microscope for this data, but cryoem_microscope was not called. Which microscope recorded data '
-  + 'comes only from that tool\'s VERDICT - never from titles, the voltage alone, the pixel size, the person\'s guess or what is usual. '
-  + 'Call cryoem_microscope now for each dataset or workspace concerned, then give the answer again with the microscope exactly as its VERDICT says '
-  + '(and the field it came from), or say you cannot tell and why. If you named a microscope only in general (not as the one that recorded '
-  + 'this data), keep it and say nothing about this note.)';
-const ASK_RULE ='When you need the person to choose or to give a missing detail before you can go on, call the ask_user tool with your question '
+// A site named as where data was collected, or a site's microscope: the tools never give a site.
+const SITE_RE = /\b(?:(?:collected|recorded|acquired|imaged|taken|microscope|scope|talos|arctica|krios|glacios|titan|tundra|data)\b[^.\n|]{0,60}?\b(?:at|in|from)\s+(?:the\s+)?(eBIC|Diamond|ESRF|EMBL)|(eBIC|Diamond)(?:'s)?\s+(?:Talos|Arctica|Krios|Glacios|Titan|Tundra|microscope|scope))\b/gi;
+const words = s => String(s).toLowerCase().split(/[^a-z0-9]+/).filter(Boolean);
+// What cryoem_microscope said (in this answer or earlier in the chat), per target: the target's tokens (P67, W4,
+// dataset 519, NCL_ApoFerritin_291026) from the result's first line, and the words of the microscope it identified
+// (none for "cannot tell").
+const TARGET_RE = /\b(?:[PWJ]\d{1,7}|dataset \d+|[A-Za-z0-9]+(?:_[A-Za-z0-9]+){2,})\b/g;
+// Camera and detector names (cryoem_camera must decide them).
+const CAMERA_RE = /\b(bm-falcon|ef-falcon|falcon(?:\s?(?:4i|4|3ec|3|c|ii|iii|iv))?|k2|k3|ceta(?:-?[fdm])?|bioquantum|selectris(?:\s?x)?|gatan|apollo|eagle)\b/i;
+const CHECKS = [
+  { fn: 'cryoem_microscope', head: 'Microscope', re: new RegExp(SCOPE_RE.source, 'gi'), sites: true },
+  { fn: 'cryoem_camera', head: 'Camera', re: new RegExp(CAMERA_RE.source, 'gi'), sites: false }
+];
+// What a deciding tool said (in this answer or earlier in the chat), per target: the target's tokens (W4, dataset 519,
+// NCL_ApoFerritin_291026) from the result's first line, and what it identified (null for "cannot tell").
+function verdictsOf(entries, c) {
+  const out = [];
+  for (const t of entries) {
+    if (!t || t.fn !== c.fn || !t.ok) continue;
+    const r = String(t.result || '');
+    const head = new RegExp(`^${c.head} of ([^\\n]+?):\\s*$`, 'm').exec(r);
+    const targets = head ? [...head[1].matchAll(TARGET_RE)].map(m => m[0].toLowerCase()).filter(x => !/^p\d+$/.test(x)) : [];
+    // confirmed / inferred: that one; cannot tell: the candidates it left (named as candidates, never as the answer).
+    const id = /VERDICT: (?:identified|confirmed|inferred \([a-z]+ confidence\)) - ([^.\n]+?)(?: \(\d+(?: or \d+)* kV\)| \(EPU camera name [^)]*\))?\.(?:\s|$)/m.exec(r);
+    const camName = /\(EPU camera name ([^)]+)\)/.exec(r);
+    const rec = /VERDICT: recorded, not matched - [^\n]*?InstrumentModel = ([^\s(;]+)/.exec(r);
+    const left = /^Candidates left: ([^\n]+?)\.?$/m.exec(r);
+    const name = id ? `${id[1].trim()}${camName ? ` ${camName[1]}` : ''}` : rec ? rec[1].replace(/[-_]?\d+$/, '') : left ? left[1] : null;
+    out.push({ targets, name });
+  }
+  return out;
+}
+const scopesVerified = entries => [...new Set(verdictsOf(entries, CHECKS[0]).map(v => v.name).filter(Boolean))];
+// Microscopes, cameras and sites named in a text that no verdict supports. A line or sentence that names a workspace
+// or dataset the tool checked may only name what the tool identified for that target; one that names none, only what
+// it identified for any target.
+function scopesUnverified(text, entries) {
+  const found = [];
+  for (const c of CHECKS) {
+    const verdicts = verdictsOf(entries, c);
+    const all = new Set(verdicts.filter(v => v.name).flatMap(v => words(v.name)));
+    const checked = new Set(verdicts.flatMap(v => v.targets));
+    for (const seg of String(text).split(/\n|(?<=[.!?])\s+/)) {
+      const ts = [...seg.matchAll(TARGET_RE)].map(m => m[0].toLowerCase()).filter(x => checked.has(x));
+      const ok = ts.length ? new Set(verdicts.filter(v => v.name && v.targets.some(x => ts.includes(x))).flatMap(v => words(v.name))) : all;
+      for (const m of seg.matchAll(c.re)) if (!words(m[0]).every(x => ok.has(x))) found.push(ts.length ? `${m[0]} (for ${ts[0].toUpperCase()})` : m[0]);
+      if (c.sites) for (const m of seg.matchAll(SITE_RE)) found.push(m[1] || m[2]);
+    }
+  }
+  const seen = new Set();
+  return found.filter((w) => { const k = w.toLowerCase(); if (seen.has(k)) return false; seen.add(k); return true; });
+}
+const ASK_RULE = 'When you need the person to choose or to give a missing detail before you can go on, call the ask_user tool with your question '
   + '(and a few short choices when there are clear options), and stop there. Every question to the person goes through ask_user, also a yes/no one (choices "Yes" and "No"), '
   + 'so they can answer with a click. Never ask the person a question and then keep using other tools in the same answer.';
 // The question and choices of an ask_user call, cleaned; null when it has no question.
@@ -374,14 +421,25 @@ function startAnswer(coreApi, { user, root, chatId, think, limits }) {
       const PLAN_NUDGE = '(System note: you asked the person to confirm a cryoSPARC job or export, but no plan tool was called, so there is '
         + `nothing for their click to start. Call ${planFns.join(' or ')} now with exactly those settings, then ask with ask_user `
         + `("${cryoemTools.CONFIRM}", "No, change something", "Cancel"). Do not repeat the plan before the tool has returned it.)`;
-      // The model names a microscope for someone's data without cryoem_microscope's verdict (in this answer or an
-      // earlier one of the chat): once per answer it is sent back to check, or to say it cannot tell.
+      // The model names a microscope, camera or site for someone's data that no verdict of cryoem_microscope or
+      // cryoem_camera supports (in this answer or earlier in the chat), for example "Talos Arctica at eBIC": once per
+      // answer it is sent back to check, or to say it cannot tell; what is still left is flagged after the answer.
       const scopeFn = toolDefs.some(d => d.function.name === 'cryoem_microscope');
-      const checkedBefore = history.some(h => (h.tools || []).some(t => t.fn === 'cryoem_microscope' && t.ok));
+      const entriesNow = () => [...history.flatMap(h => h.tools || []), ...g.tools];
+      const verified = () => scopesVerified(entriesNow());
       let scopeNudged = false;
-      const namesScopeUnchecked = text => scopeFn && !scopeNudged && !checkedBefore && !clickHandled
-        && SCOPE_RE.test(text) && DATA_RE.test(`${question || ''}\n${text}`)
-        && !g.tools.some(t => t.ok && t.fn === 'cryoem_microscope');
+      const camFn = toolDefs.some(d => d.function.name === 'cryoem_camera');
+      const scopeProblem = (text) => {
+        if (scopeNudged || clickHandled || !DATA_RE.test(`${question || ''}\n${text}`)) return null;
+        const left = scopesUnverified(text, entriesNow());
+        if (!left.length) return null;
+        const have = [scopeFn && 'cryoem_microscope', camFn && 'cryoem_camera'].filter(Boolean);
+        return `(System note: you named ${left.join(', ')}, which no record supports for this data. A microscope or site needs cryoem_microscope's `
+          + 'VERDICT, and a camera or detector needs cryoem_camera\'s VERDICT, for the same dataset or workspace; neither tool ever gives a site. '
+          + (have.length ? `Call ${have.join(' and/or ')} for each dataset or workspace concerned if you have not, then give` : 'Those tools are not switched on, so give')
+          + ' the answer again naming only what a VERDICT identified; where it cannot tell (or no tool can check), say so without naming one. '
+          + 'A title, a dataset name, the person\'s words, the microscope (for a camera), the voltage or what is usual is not evidence.)';
+      };
       for (let round = 0; ; round++) {
         arm(limits.firstTokenTimeoutS, 'The AI did not start answering in time.');
         const roundFrom = g.content.length + (g.pending.content || '').length;
@@ -395,10 +453,13 @@ function startAnswer(coreApi, { user, root, chatId, think, limits }) {
             body.messages.push({ role: 'assistant', content: said }, { role: 'user', content: PLAN_NUDGE });
             continue;
           }
-          if (namesScopeUnchecked(g.content)) {
+          const scopeNote = scopeProblem(g.content);
+          if (scopeNote) {
             scopeNudged = true;
+            // The draft that named a microscope without evidence is taken off the screen; the checked answer replaces it.
+            gens.set(g, 'content', g.content.slice(0, roundFrom));
             gens.notice(g, 'Checking the microscope against the data\'s own records.');
-            body.messages.push({ role: 'assistant', content: said }, { role: 'user', content: SCOPE_NUDGE });
+            body.messages.push({ role: 'assistant', content: said }, { role: 'user', content: scopeNote });
             continue;
           }
         }
@@ -491,6 +552,17 @@ function startAnswer(coreApi, { user, root, chatId, think, limits }) {
         // It asked something else after the plan: the click to confirm is offered too.
         g.ask = { ...g.ask, choices: [cryoemTools.CONFIRM, ...g.ask.choices].slice(0, 8) };
       }
+      // Still a microscope or site no verdict supports (after the one chance to fix it): the person is told, so it never
+      // stands as a fact from the records.
+      if (g.content && !clickHandled && DATA_RE.test(`${question || ''}\n${g.content}`)) {
+        const left = scopesUnverified(g.content, entriesNow());
+        if (left.length) {
+          const v = verified();
+          gens.add(g, 'content', `\n\n(Checked by the system: the data's own records do not show ${left.join(', ')} for this data`
+            + `${v.length ? `; the records identify only: ${v.join(', ')}` : '; no microscope has been identified from the records in this chat'}.)`);
+          gens.flush(g);
+        }
+      }
       // Tools were used but the model ended without a word: ask it once more, without tools, to answer.
       if (!g.content.trim() && !g.ask && calls > 0 && status === 'done' && !g.abort.signal.aborted) {
         delete body.tools;
@@ -549,4 +621,4 @@ function startAnswer(coreApi, { user, root, chatId, think, limits }) {
   });
 }
 
-module.exports = { startAnswer, requireReady, DEFAULT_SYSTEM, dateLine, askOf, endsWithQuestion };
+module.exports = { startAnswer, requireReady, DEFAULT_SYSTEM, dateLine, askOf, endsWithQuestion, scopesVerified, scopesUnverified };

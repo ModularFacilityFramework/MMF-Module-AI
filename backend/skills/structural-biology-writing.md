@@ -13,7 +13,7 @@ examples:
 
 ## 1. Facts first, from the facility
 Before writing, gather the facts with the tools and skills of the module concerned (read the matching skill first):
-- cryo-EM: microscope (only from `cryoem_microscope`; if it cannot tell, **[to check: microscope]**), detector, voltage (kV), pixel size (Å), total dose (e/Å²), number of movies, defocus range,
+- cryo-EM: microscope (only from `cryoem_microscope`) and camera/detector (only from `cryoem_camera`): confirmed -> as given; inferred -> the name with **[to check: ..., inferred from ...]**; cannot tell -> **[to check: microscope]** / **[to check: detector]**; voltage (kV), pixel size (Å), total dose (e/Å²), number of movies, defocus range,
   software and versions (e.g. cryoSPARC 5.1.2), the jobs run and their key settings, particles, resolution (FSC 0.143), B-factor;
 - MX: beamline or source, wavelength, detector, temperature, processing software, space group, cell, resolution, Rmerge/CC1/2, completeness,
   refinement R/Rfree, geometry;

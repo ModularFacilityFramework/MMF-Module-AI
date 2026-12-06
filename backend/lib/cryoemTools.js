@@ -21,7 +21,7 @@ const page = (ctx, path) => (ctx && ctx.cfg && ctx.cfg.cryosparcUrl ? `${ctx.cfg
 const WUID_RE = /^W\d{1,6}$/i;
 const JUID_RE = /^J\d{1,7}$/i;
 const clicks = require('./clicks');
-const microscope = require('./microscope');
+const provenance = require('./provenance');
 const { formatDateTime } = require('./dates');
 const plans = new Map(); // planId -> { kind: 'export'|'job', userId, chatId, at, summary, used }
 
@@ -654,6 +654,32 @@ const JOB_TOOLS = [
 // Which microscope recorded a dataset or a cryoSPARC workspace's data: cryoem reads the records (EPU session and
 // movie XML, a movie header, the Import Movies job's settings, the dataset record) and the facility's microscopes;
 // microscope.js decides here, so the model only reports the verdict and the field it came from.
+async function evidenceFor(args, ctx) {
+  const params = {};
+  let target;
+  if (args.dataset !== undefined && args.dataset !== null && args.dataset !== '') {
+    const id = Number(args.dataset);
+    if (!Number.isInteger(id) || id < 1) throw new Error('give the dataset id from rawdata_datasets');
+    params.dataset = id;
+    target = `dataset ${id}`;
+  } else {
+    const p = String(args.project || '').trim().toUpperCase();
+    const w = String(args.workspace || '').trim().toUpperCase();
+    if (!UID_RE.test(p) || !WUID_RE.test(w)) throw new Error('give a dataset id, or a project and workspace (e.g. P67 and W2)');
+    params.project = p;
+    params.workspace = w;
+    if (args.job) {
+      const j = String(args.job).trim().toUpperCase();
+      if (!JUID_RE.test(j)) throw new Error('give the job as J<number>, e.g. J1');
+      params.job = j;
+    }
+    target = [p, w, params.job].filter(Boolean).join(' ');
+  }
+  const d = await call(ctx, 'GET', '/external/microscope-evidence', { params });
+  return { target, d };
+}
+
+
 const MICROSCOPE_TOOL = {
   ...ro,
   key: 'cryoem_microscope',
@@ -664,7 +690,7 @@ const MICROSCOPE_TOOL = {
   definition: {
     name: 'cryoem_microscope',
     description: 'Which microscope recorded the data, from its own records, matched against the facility\'s microscopes. Give a dataset id (rawdata_datasets), or a cryoSPARC project and workspace (and job, optional). '
-      + 'Returns a VERDICT (identified, with the field used, or cannot tell, with why), every record read, and the facility\'s microscopes. The only source for naming a microscope.',
+      + 'Returns a VERDICT: confirmed (the XML names it), inferred with a confidence and the clues used (voltage, camera, EPU version, pixel size, the collection document), or cannot tell with the candidates left; contradictions; every record read; the facility\'s microscopes. The only source for naming a microscope.',
     parameters: { type: 'object', properties: {
       dataset: { type: 'integer', description: 'Dataset id (rawdata_datasets)' },
       project: { type: 'string', description: 'cryoSPARC project uid, e.g. P67' },
@@ -676,39 +702,52 @@ const MICROSCOPE_TOOL = {
   target: a => (a.dataset ? `dataset ${a.dataset}` : [a.project, a.workspace, a.job].filter(Boolean).join(' ')).slice(0, 100),
   maxResultChars: 8000,
   run: async (args, ctx) => {
-    const params = {};
-    let target;
-    if (args.dataset !== undefined && args.dataset !== null && args.dataset !== '') {
-      const id = Number(args.dataset);
-      if (!Number.isInteger(id) || id < 1) throw new Error('give the dataset id from rawdata_datasets');
-      params.dataset = id;
-      target = `dataset ${id}`;
-    } else {
-      const p = String(args.project || '').trim().toUpperCase();
-      const w = String(args.workspace || '').trim().toUpperCase();
-      if (!UID_RE.test(p) || !WUID_RE.test(w)) throw new Error('give a dataset id, or a project and workspace (e.g. P67 and W2)');
-      params.project = p;
-      params.workspace = w;
-      if (args.job) {
-        const j = String(args.job).trim().toUpperCase();
-        if (!JUID_RE.test(j)) throw new Error('give the job as J<number>, e.g. J1');
-        params.job = j;
-      }
-      target = [p, w, params.job].filter(Boolean).join(' ');
-    }
-    const d = await call(ctx, 'GET', '/external/microscope-evidence', { params });
+    const { target, d } = await evidenceFor(args, ctx);
     const microscopes = Array.isArray(d.microscopes) ? d.microscopes : [];
     const evidence = Array.isArray(d.evidence) ? d.evidence : [];
-    const name = d.dataset && (d.dataset.name || d.dataset) ? ` (${d.dataset.name || d.dataset})` : '';
+    const name = d.dataset && (d.dataset.name || d.dataset) ? ` (${d.dataset.name || d.dataset})`
+      : (d.datasets || []).length ? ` (${d.datasets.map(x => x.name).join(', ')})` : '';
     const from = [
       (d.imports || []).length ? `Import Movies jobs read: ${d.imports.map(i => `${i.job}${i.datasetId ? ` (dataset ${i.datasetId})` : ' (movies in no dataset MFF lists)'}`).join(', ')}` : '',
       (d.datasets || []).length ? `Datasets read: ${d.datasets.map(x => `${x.name} (id ${x.id})`).join(', ')}` : ''
+      (d.imports || []).some(i => !i.datasetId) && !(d.datasets || []).length
+        ? 'The movies\' own files could not be read through this workspace (not in a dataset MFF lists, for example a renamed raw data folder): '
+          + 'find the dataset by its name with rawdata_datasets (the workspace or session name) and call cryoem_microscope again with its id.' : ''
     ].filter(Boolean).join('\n');
-    const out = microscope.text(`${target}${name}`, microscopes, evidence, d.problems || [], microscope.decide(microscopes, evidence));
+    const out = provenance.scopeText(`${target}${name}`, microscopes, evidence, d.problems || [], provenance.assess(microscopes, evidence));
     return from ? `${out}\n${from}` : out;
   }
 };
-TOOLS.push(MICROSCOPE_TOOL);
+// Which camera recorded the data: the same records (cryoem's microscope-evidence route); camera.js decides.
+const CAMERA_TOOL = {
+  ...ro,
+  key: 'cryoem_camera',
+  name: 'Cryo-EM: which camera',
+  what: 'Finds which camera (detector) recorded a dataset or a cryoSPARC workspace\'s movies, from the per-movie EPU XML (camera name, model, location, counting, energy filter) and the movie files (format, frames, size), and says which field it used - or that it cannot tell, and why.',
+  example: 'Which camera recorded P67 W4?',
+  sees: 'Only datasets and projects the CryoEM module shows this person.',
+  definition: {
+    name: 'cryoem_camera',
+    description: 'Which camera/detector recorded the data, from its own records only (never from the microscope or the voltage). Give a dataset id (rawdata_datasets), or a cryoSPARC project and workspace (and job, optional). '
+      + 'Returns a VERDICT: confirmed (the XML names it), inferred with a confidence and the clues used (frame size, format with other clues, gain file, the microscope\'s cameras, the collection document), or cannot tell with the candidates left; contradictions; the camera settings and energy filter values. The only source for naming a camera.',
+    parameters: MICROSCOPE_TOOL.definition.parameters
+  },
+  labelFor: a => `Camera of ${a.dataset ? `dataset ${a.dataset}` : [a.project, a.workspace, a.job].filter(Boolean).join(' ')}`,
+  target: MICROSCOPE_TOOL.target,
+  maxResultChars: 8000,
+  run: async (args, ctx) => {
+    const { target, d } = await evidenceFor(args, ctx);
+    const name = d.dataset && (d.dataset.name || d.dataset) ? ` (${d.dataset.name || d.dataset})`
+      : (d.datasets || []).length ? ` (${d.datasets.map(x => x.name).join(', ')})` : '';
+    const evidence = Array.isArray(d.evidence) ? d.evidence : [];
+    const problems = (d.problems || []).filter(p => !/list of the facility's microscopes/i.test(p));
+    const unread = (d.imports || []).some(i => !i.datasetId) && !(d.datasets || []).length
+      ? '\nThe movies\' own files could not be read through this workspace (not in a dataset MFF lists): find the dataset by its name with rawdata_datasets and call cryoem_camera again with its id.' : '';
+    const microscopes = Array.isArray(d.microscopes) ? d.microscopes : [];
+    return provenance.cameraText(`${target}${name}`, evidence, problems, provenance.assess(microscopes, evidence)) + unread;
+  }
+};
+TOOLS.push(MICROSCOPE_TOOL, CAMERA_TOOL);
 TOOLS.push(...JOB_TOOLS);
 
 
