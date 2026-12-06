@@ -82,9 +82,22 @@ const groupRule = label => `The ${label} skills come FIRST for this question: be
 
 // Tools that a skill's steps name (`tool_name`) but that are not switched on for this person:
 // the model is told, so it says so instead of getting the same data another way.
+// Names in backticks that look like tool names (snake_case), each once.
+const namedTools = body => [...new Set((String(body).match(/`([a-z][a-z0-9]*(?:_[a-z0-9]+)+)`/g) || []).map(x => x.slice(1, -1)))];
+
+// For Setup -> Skills: the tools a skill's steps name that are not installed or are switched off on
+// Setup -> Tools (the same saved state the chat offers tools from), as [{ tool, why }].
+// byName: definition name -> tool key; state: tools.getState().
+function toolsNeeded(body, byName, state) {
+  return namedTools(body).filter(n => byName.has(n)).map((n) => {
+    const s = state[byName.get(n)];
+    return { tool: n, why: !s ? 'not installed' : !s.enabled ? 'switched off' : null };
+  }).filter(x => x.why);
+}
+
 function missingTools(body, ctx) {
   if (!ctx || !Array.isArray(ctx.offered) || !Array.isArray(ctx.known)) return '';
-  const named = [...new Set((String(body).match(/`([a-z][a-z0-9]*(?:_[a-z0-9]+)+)`/g) || []).map(x => x.slice(1, -1)))];
+  const named = namedTools(body);
   const off = named.filter(n => ctx.known.includes(n) && !ctx.offered.includes(n));
   if (!off.length) return '';
   const why = ctx.why && typeof ctx.why === 'object' ? ctx.why : {};
@@ -524,4 +537,4 @@ function ready() {
   });
 }
 
-module.exports = { MAX, TEMPLATE, parse, check, list, get, save, setEnabled, remove, forAnswer, ready, versions, version, restore, quick, byCommand, view, score, groupPick, missingTools, SKILL_TOOLS, alwaysOn, setAlwaysOn, COMMAND_RE };
+module.exports = { MAX, TEMPLATE, parse, check, list, get, save, setEnabled, remove, forAnswer, ready, versions, version, restore, quick, byCommand, view, score, groupPick, missingTools, toolsNeeded, SKILL_TOOLS, alwaysOn, setAlwaysOn, COMMAND_RE };

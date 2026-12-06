@@ -385,10 +385,14 @@ module.exports = function buildSetupRouter(coreApi) {
       coreApi.pool.query('SELECT s.name, s.content, f.name AS file, f.content AS file_content FROM ai_skills s LEFT JOIN ai_skill_files f ON f.skill_id = s.id')
     ]);
     const textOf = new Map(texts.map(t => [t.name, t.content]));
+    // Tools a skill names that are not installed or switched off on Setup -> Tools: shown with the skill.
+    const [toolState, toolList] = await Promise.all([tools.getState(coreApi.pool), tools.catalogue(coreApi.pool)]);
+    const byName = new Map(toolList.filter(t => t.definition).map(t => [t.definition.name, t.key]));
+    const bodyOf = (content) => { try { return skills.parse(content || '').body; } catch (err) { return String(content || ''); } };
     const fileOf = new Map(texts.filter(t => t.file).map(t => [`${t.name}/${t.file}`, t.file_content]));
     const who = id => (id === null || id === undefined ? 'unknown' : people.get(Number(id)) || 'a removed user');
     res.json({
-      skills: list.map(s => ({ ...s, updatedBy: s.updatedBy === null ? null : who(s.updatedBy) })),
+      skills: list.map(s => ({ ...s, updatedBy: s.updatedBy === null ? null : who(s.updatedBy), toolsMissing: skills.toolsNeeded(bodyOf(textOf.get(s.name)), byName, toolState) })),
       overview: await capabilities.skills(coreApi.pool),
       max: skills.MAX,
       template: skills.TEMPLATE,

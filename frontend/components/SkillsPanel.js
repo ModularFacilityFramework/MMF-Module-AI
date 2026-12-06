@@ -9,6 +9,7 @@ import SortedTable from './SortedTable';
 import * as S from './styles';
 import { formatDateTime } from './dates';
 import useHold from './holdReload';
+import useHelp from './help';
 
 const text = err => err.response?.data?.error || 'That did not work. Try again.';
 const SHOW = [['all', 'All'], ['on', 'On'], ['off', 'Off']];
@@ -308,6 +309,7 @@ function Editor({ coreApi, api, data, draft, setDraft, resetDraft, tooBig, readO
 
 function SkillsPanel({ coreApi }) {
   const { api, usePageState } = coreApi;
+  const { HelpTip } = useHelp(coreApi);
   const [data, setData] = useState(null);
   const [error, setError] = useState('');
   const [filter, setFilter] = usePageState('ai.setup.skills.filter', FILTER, validFilter);
@@ -340,6 +342,8 @@ function SkillsPanel({ coreApi }) {
   const shown = data.skills.filter(s => (!q || `${s.name} ${s.description}`.toLowerCase().includes(q))
     && (!tag || s.tag === tag) && (filter.show === 'all' || (filter.show === 'on') === s.enabled));
   const onCount = data.skills.filter(s => s.enabled).length;
+  // Skills that are on but name tools that are not installed or are switched off on Setup -> Tools.
+  const lacking = data.skills.filter(s => s.enabled && (s.toolsMissing || []).length);
   const open = s => setDraft({ id: s.id, content: '', tag: '', enabled: s.enabled, files: [], loading: true });
 
   return (
@@ -359,6 +363,16 @@ function SkillsPanel({ coreApi }) {
       )}
       {onCount > data.max.listed && (
         <div style={S.warningBanner}>{onCount} skills are on; the AI is shown only the first {data.max.listed} (by name).</div>
+      )}
+      {lacking.length > 0 && (
+        <div style={S.warningBanner} data-testid="skills-tools-missing">
+          <HelpTip tab="setup" tipKey="skill_tools_missing" anchor="skills">
+            {lacking.length === 1 ? 'A skill that is on needs' : `${lacking.length} skills that are on need`} tools that are not installed or are switched off,
+            so the AI cannot use them and tells people so:
+          </HelpTip>
+          {lacking.map(s => <div key={s.id}><b>{s.name}</b>: {s.toolsMissing.map(t => `${t.tool} (${t.why})`).join(', ')}</div>)}
+          Install and switch them on in Setup → Tools.
+        </div>
       )}
       {error && <div style={S.errorBanner}>{error}</div>}
       <AlwaysOnGroups api={api} data={data} reload={load} usePageState={usePageState} />
@@ -411,7 +425,14 @@ function SkillsPanel({ coreApi }) {
                   <td style={S.td}>{s.tag || '-'}</td>
                   <td style={S.td}>{AUDIENCE[levelOf(s.audience)]}</td>
                   <td style={S.td}>{s.files.length || '-'}</td>
-                  <td style={S.td}><span style={S.chip(s.enabled ? S.GREEN : S.GREY)}>{s.enabled ? 'on' : 'off'}</span></td>
+                  <td style={S.td}>
+                    <span style={S.chip(s.enabled ? S.GREEN : S.GREY)}>{s.enabled ? 'on' : 'off'}</span>
+                    {(s.toolsMissing || []).length > 0 && (
+                      <div style={{ ...S.small, color: S.C.warn }} title={s.toolsMissing.map(t => `${t.tool}: ${t.why}`).join('\n')}>
+                        <HelpTip tab="setup" tipKey="skill_tools_missing" anchor="skills">{s.toolsMissing.length} tool{s.toolsMissing.length === 1 ? '' : 's'} missing</HelpTip>
+                      </div>
+                    )}
+                  </td>
                   <td style={{ ...S.td, whiteSpace: 'nowrap' }}>
                     {!draft && <button type="button" style={S.button(S.GREY)} onClick={() => open(s)}>{data.canEdit ? 'Edit' : 'View'}</button>}
                     {data.canEdit && (
