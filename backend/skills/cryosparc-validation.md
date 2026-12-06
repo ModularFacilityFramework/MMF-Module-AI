@@ -33,6 +33,7 @@ examples:
 Without a reference, give the numbers and the instrument's plausible range, and say there is no reference.
 
 ## Writing it up
+- The microscope: call `cryoem_microscope` for the workspace first and write it only as its VERDICT says; otherwise **[to check: microscope]**.
 - The validation table: one row per check, the value, the reference, pass or fail, the job that gave it (P67 J122 ...).
 - Materials and methods (data processing paragraph), past tense: software and version (cryoSPARC 5.1.2), every step with its
   settings and the numbers from the tools (micrographs, particles, box and pixel size, symmetry, resolution, B-factor).

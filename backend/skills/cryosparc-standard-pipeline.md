@@ -32,6 +32,7 @@ examples:
    Needs pixel size (Å), voltage (kV), Cs (mm), total dose (e/Å²) and the gain reference.
    MFF reads the four values from the session's acquisition file; if one is missing or the records disagree, ask the person.
    Never guess them, and never choose "no gain" yourself.
+   The microscope: only from `cryoem_microscope` (the cryoem-microscope skill), never from a title, the voltage or the person's group.
 2. **Patch Motion Correction**: aligns the frames of each movie (GPU).
 3. **Patch CTF Estimation**: measures the defocus and how far the CTF fits (GPU).
 4. **Curate Exposures**: keeps the good micrographs. With a **CTF-fit cut-off** (for example 7 Å) every micrograph whose CTF fit is worse (a larger number) is left out and the job **finishes by itself**.

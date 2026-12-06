@@ -8,5 +8,5 @@
 | B-factor (Guinier) | 92 Å² | about 179 Å² |
 | Particles | 255,861 | 318,616 |
 
-Expected for apoferritin by instrument: Krios about 1.5 to 2 Å, Glacios about 2 to 2.5 Å, Tundra about 2.5 to 3.5 Å.
+Expected for apoferritin by voltage, roughly: 300 kV about 1.5 to 2 Å, 200 kV about 2 to 2.5 Å, 100 kV about 2.5 to 3.5 Å. Name the microscope only from `cryoem_microscope` (the cryoem-microscope skill), never from the voltage alone.
 No CTF refinement or local resolution job has completed in P67 on its own; those numbers come with the first runs.

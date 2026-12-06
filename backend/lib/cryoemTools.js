@@ -21,6 +21,7 @@ const page = (ctx, path) => (ctx && ctx.cfg && ctx.cfg.cryosparcUrl ? `${ctx.cfg
 const WUID_RE = /^W\d{1,6}$/i;
 const JUID_RE = /^J\d{1,7}$/i;
 const clicks = require('./clicks');
+const microscope = require('./microscope');
 const { formatDateTime } = require('./dates');
 const plans = new Map(); // planId -> { kind: 'export'|'job', userId, chatId, at, summary, used }
 
@@ -650,6 +651,64 @@ const JOB_TOOLS = [
   }
 ];
 
+// Which microscope recorded a dataset or a cryoSPARC workspace's data: cryoem reads the records (EPU session and
+// movie XML, a movie header, the Import Movies job's settings, the dataset record) and the facility's microscopes;
+// microscope.js decides here, so the model only reports the verdict and the field it came from.
+const MICROSCOPE_TOOL = {
+  ...ro,
+  key: 'cryoem_microscope',
+  name: 'Cryo-EM: which microscope',
+  what: 'Finds which of the facility\'s microscopes recorded a dataset or a cryoSPARC workspace\'s movies, from the data\'s own records (EPU XML, movie header, cryoSPARC import settings, dataset record), and says which field it used - or that it cannot tell, and why.',
+  example: 'Which microscope recorded P67 W2?',
+  sees: 'Only datasets and projects the CryoEM module shows this person.',
+  definition: {
+    name: 'cryoem_microscope',
+    description: 'Which microscope recorded the data, from its own records, matched against the facility\'s microscopes. Give a dataset id (rawdata_datasets), or a cryoSPARC project and workspace (and job, optional). '
+      + 'Returns a VERDICT (identified, with the field used, or cannot tell, with why), every record read, and the facility\'s microscopes. The only source for naming a microscope.',
+    parameters: { type: 'object', properties: {
+      dataset: { type: 'integer', description: 'Dataset id (rawdata_datasets)' },
+      project: { type: 'string', description: 'cryoSPARC project uid, e.g. P67' },
+      workspace: { type: 'string', description: 'Workspace uid, e.g. W2' },
+      job: { type: 'string', description: 'Job uid, e.g. J1 (optional: an Import Movies job, or a job that leads back to one)' }
+    } }
+  },
+  labelFor: a => `Microscope of ${a.dataset ? `dataset ${a.dataset}` : [a.project, a.workspace, a.job].filter(Boolean).join(' ')}`,
+  target: a => (a.dataset ? `dataset ${a.dataset}` : [a.project, a.workspace, a.job].filter(Boolean).join(' ')).slice(0, 100),
+  maxResultChars: 8000,
+  run: async (args, ctx) => {
+    const params = {};
+    let target;
+    if (args.dataset !== undefined && args.dataset !== null && args.dataset !== '') {
+      const id = Number(args.dataset);
+      if (!Number.isInteger(id) || id < 1) throw new Error('give the dataset id from rawdata_datasets');
+      params.dataset = id;
+      target = `dataset ${id}`;
+    } else {
+      const p = String(args.project || '').trim().toUpperCase();
+      const w = String(args.workspace || '').trim().toUpperCase();
+      if (!UID_RE.test(p) || !WUID_RE.test(w)) throw new Error('give a dataset id, or a project and workspace (e.g. P67 and W2)');
+      params.project = p;
+      params.workspace = w;
+      if (args.job) {
+        const j = String(args.job).trim().toUpperCase();
+        if (!JUID_RE.test(j)) throw new Error('give the job as J<number>, e.g. J1');
+        params.job = j;
+      }
+      target = [p, w, params.job].filter(Boolean).join(' ');
+    }
+    const d = await call(ctx, 'GET', '/external/microscope-evidence', { params });
+    const microscopes = Array.isArray(d.microscopes) ? d.microscopes : [];
+    const evidence = Array.isArray(d.evidence) ? d.evidence : [];
+    const name = d.dataset && (d.dataset.name || d.dataset) ? ` (${d.dataset.name || d.dataset})` : '';
+    const from = [
+      (d.imports || []).length ? `Import Movies jobs read: ${d.imports.map(i => `${i.job}${i.datasetId ? ` (dataset ${i.datasetId})` : ' (movies in no dataset MFF lists)'}`).join(', ')}` : '',
+      (d.datasets || []).length ? `Datasets read: ${d.datasets.map(x => `${x.name} (id ${x.id})`).join(', ')}` : ''
+    ].filter(Boolean).join('\n');
+    const out = microscope.text(`${target}${name}`, microscopes, evidence, d.problems || [], microscope.decide(microscopes, evidence));
+    return from ? `${out}\n${from}` : out;
+  }
+};
+TOOLS.push(MICROSCOPE_TOOL);
 TOOLS.push(...JOB_TOOLS);
 
 

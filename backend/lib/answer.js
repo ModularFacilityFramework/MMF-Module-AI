@@ -40,7 +40,15 @@ const ASK_TOOL = {
     }
   }
 };
-const ASK_RULE = 'When you need the person to choose or to give a missing detail before you can go on, call the ask_user tool with your question '
+// A microscope model named in an answer about someone's data (cryoem_microscope must decide it).
+const SCOPE_RE = /\b(tundra|krios|glacios|talos|arctica|titan|tecnai|polara|cryo ?arm|jem[- ]?\d{3,4})\b/i;
+const DATA_RE = /\b(dataset|data ?set|session|workspace|project|movies|collected|recorded|acquired|P\d+|W\d+|J\d+|materials and methods|methods)\b/i;
+const SCOPE_NUDGE = '(System note: you named a microscope for this data, but cryoem_microscope was not called. Which microscope recorded data '
+  + 'comes only from that tool\'s VERDICT - never from titles, the voltage alone, the pixel size, the person\'s guess or what is usual. '
+  + 'Call cryoem_microscope now for each dataset or workspace concerned, then give the answer again with the microscope exactly as its VERDICT says '
+  + '(and the field it came from), or say you cannot tell and why. If you named a microscope only in general (not as the one that recorded '
+  + 'this data), keep it and say nothing about this note.)';
+const ASK_RULE ='When you need the person to choose or to give a missing detail before you can go on, call the ask_user tool with your question '
   + '(and a few short choices when there are clear options), and stop there. Every question to the person goes through ask_user, also a yes/no one (choices "Yes" and "No"), '
   + 'so they can answer with a click. Never ask the person a question and then keep using other tools in the same answer.';
 // The question and choices of an ask_user call, cleaned; null when it has no question.
@@ -366,6 +374,14 @@ function startAnswer(coreApi, { user, root, chatId, think, limits }) {
       const PLAN_NUDGE = '(System note: you asked the person to confirm a cryoSPARC job or export, but no plan tool was called, so there is '
         + `nothing for their click to start. Call ${planFns.join(' or ')} now with exactly those settings, then ask with ask_user `
         + `("${cryoemTools.CONFIRM}", "No, change something", "Cancel"). Do not repeat the plan before the tool has returned it.)`;
+      // The model names a microscope for someone's data without cryoem_microscope's verdict (in this answer or an
+      // earlier one of the chat): once per answer it is sent back to check, or to say it cannot tell.
+      const scopeFn = toolDefs.some(d => d.function.name === 'cryoem_microscope');
+      const checkedBefore = history.some(h => (h.tools || []).some(t => t.fn === 'cryoem_microscope' && t.ok));
+      let scopeNudged = false;
+      const namesScopeUnchecked = text => scopeFn && !scopeNudged && !checkedBefore && !clickHandled
+        && SCOPE_RE.test(text) && DATA_RE.test(`${question || ''}\n${text}`)
+        && !g.tools.some(t => t.ok && t.fn === 'cryoem_microscope');
       for (let round = 0; ; round++) {
         arm(limits.firstTokenTimeoutS, 'The AI did not start answering in time.');
         const roundFrom = g.content.length + (g.pending.content || '').length;
@@ -377,6 +393,12 @@ function startAnswer(coreApi, { user, root, chatId, think, limits }) {
           if (confirmsUnplanned(said, null)) {
             nudged = true;
             body.messages.push({ role: 'assistant', content: said }, { role: 'user', content: PLAN_NUDGE });
+            continue;
+          }
+          if (namesScopeUnchecked(g.content)) {
+            scopeNudged = true;
+            gens.notice(g, 'Checking the microscope against the data\'s own records.');
+            body.messages.push({ role: 'assistant', content: said }, { role: 'user', content: SCOPE_NUDGE });
             continue;
           }
         }

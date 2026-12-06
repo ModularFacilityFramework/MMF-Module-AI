@@ -27,7 +27,8 @@ You never create other job types, never change other settings, and never kill, c
 ## Find the inputs first
 1. `cryosparc_jobs` with the project and workspace: find the completed Curate Exposures (or Micrograph Denoiser) job, and any
    picker, extract or 2D job already there. Never guess job numbers.
-2. The pixel size: from the Import Movies job's settings or the dataset (rawdata_datasets / the person). With EER upsampling 2 the
+2. The microscope, if it matters (expected numbers, the methods): `cryoem_microscope`, never the title or the voltage.
+3. The pixel size: from the Import Movies job's settings or the dataset (rawdata_datasets / the person). With EER upsampling 2 the
    micrographs' pixels are half the movie pixel size (e.g. 0.574 Å -> 0.287 Å).
 
 ## Defaults (change them here)
