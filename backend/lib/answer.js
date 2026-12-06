@@ -43,6 +43,8 @@ const ASK_TOOL = {
 };
 // A microscope model named in an answer about someone's data (cryoem_microscope must decide it).
 const SCOPE_RE = /\b(tundra|krios|glacios|talos|arctica|titan|tecnai|polara|cryo ?arm|jem[- ]?\d{3,4})\b/i;
+// Names a particular project, workspace, job or dataset (a general answer about microscopes is not checked).
+const SPECIFIC_RE = /\b(?:P\d{1,6}|W\d{1,6}|J\d{1,7})\b|\b[A-Za-z0-9]+(?:_[A-Za-z0-9]+){2,}\b/;
 const DATA_RE = /\b(dataset|data ?set|session|workspace|project|movies|collected|recorded|acquired|P\d+|W\d+|J\d+|materials and methods|methods)\b/i;
 // A site named as where data was collected, or a site's microscope: the tools never give a site.
 const SITE_RE = /\b(?:(?:collected|recorded|acquired|imaged|taken|microscope|scope|talos|arctica|krios|glacios|titan|tundra|data)\b[^.\n|]{0,60}?\b(?:at|in|from)\s+(?:the\s+)?(eBIC|Diamond|ESRF|EMBL)|(eBIC|Diamond)(?:'s)?\s+(?:Talos|Arctica|Krios|Glacios|Titan|Tundra|microscope|scope))\b/gi;
@@ -164,7 +166,7 @@ function numberProblems(text, pixels) {
   return [...new Set(probs)].slice(0, 8);
 }
 // Narration before the answer ("Let me ...", "I'll ...") is not part of it.
-const CHATTER = /^(?:let me(?! know)|now let me|i can see\b|i see that\b|i have (?:the|now)\b|now i have\b|now i('ll| will)|i('ll| will) (?:now |first |start|check|look|get|read|load|search|find|work)|i need to|first,? (?:i|let)|ok(?:ay)?[,.]|good[,.—]|great[,.]|alright)/i;
+const CHATTER = /^(?:let me(?! know)|now let me|i can see\b|i see that\b|i have (?:the|now)\b|now i have\b|now i('ll| will)|i('ll| will) (?:now |first |then |start|check|look|get|read|load|search|find|work|help|gather|begin|use|call)|i need to|first,? (?:i|let)|ok(?:ay)?[,.]|good[,.—]|great[,.]|alright)/i;
 function dropChatter(text) {
   const keep = [];
   for (const p of String(text).split(/\n{2,}/)) {
@@ -172,7 +174,16 @@ function dropChatter(text) {
     if (!t) continue;
     const sk = /^\**\s*(\(Skill: [^)]+\))\s*\**$/.exec(t);
     if (sk) { if (!keep.some(k => k.trim() === sk[1])) keep.push(sk[1]); continue; } // once, plain
-    if (t.length < 400 && !/\n\s*[-*|#\d]/.test(t) && CHATTER.test(t)) continue; // a narration paragraph, anywhere
+    if (t.length < 400 && !/\n\s*[-*|#\d]/.test(t) && CHATTER.test(t) && !/[.!?]\s+\S/.test(t.replace(/\.\.\.$/, ''))) continue; // a narration paragraph, anywhere
+    // Narration sentences opening a paragraph that goes on with content: the sentences go, the content stays.
+    let rest = t;
+    for (let i = 0; i < 3; i++) {
+      const m = /^([^.!?\n]+[.!?:])\s+(?=\S)/.exec(rest);
+      if (!m || !CHATTER.test(m[1])) break;
+      rest = rest.slice(m[0].length);
+    }
+    if (rest !== t && !CHATTER.test(rest)) { keep.push(rest); continue; }
+    if (rest !== t && CHATTER.test(rest) && rest.length < 200 && !/[.!?]\s+\S/.test(rest)) continue;
     keep.push(p);
   }
   // "(Skill: ...)" lines first.
@@ -590,6 +601,7 @@ function startAnswer(coreApi, { user, root, chatId, think, limits }) {
       let lastRoundStart = 0;
       let numNudged = false;
       let srcNudged = false;
+      let gateNudged = false;
       const needsSearch = () => !srcNudged && !clickHandled && !g.tools.some(t => t.ok && t.fn === 'cryoem_search')
         && (body.tools || []).some(d => d.function && d.function.name === 'cryoem_search')
         && (g.tools.some(t => t.ok && t.fn === 'load_skill' && /cryosparc-(troubleshoot|assess|parameters)/.test(t.call || ''))
@@ -633,6 +645,7 @@ function startAnswer(coreApi, { user, root, chatId, think, limits }) {
       let scopeNudged = false;
       const scopeProblem = (text) => {
         if (scopeNudged || clickHandled) return null;
+        const specific = SPECIFIC_RE.test(`${question || ''}\n${text}`) || entriesNow().some(t => t.fn === 'cryoem_microscope' || t.fn === 'cryoem_camera');
         const offeredNow = new Set((body.tools || []).map(d => d.function && d.function.name));
         // A claim that a checking tool was used, with no such call in this answer: redone with the tools.
         const claim = TOOL_CLAIM_RE.exec(text);
@@ -644,7 +657,7 @@ function startAnswer(coreApi, { user, root, chatId, think, limits }) {
               + 'Write the answer as if for the first time: do not mention this note.)';
           }
         }
-        if (!DATA_RE.test(`${question || ''}\n${text}`)) return null;
+        if (!specific || !DATA_RE.test(`${question || ''}\n${text}`)) return null;
         const left = scopesUnverified(text, entriesNow());
         if (!left.length) return null;
         // Only when the checking tools are offered in this round (not in a skill-only first round): otherwise the
@@ -670,6 +683,14 @@ function startAnswer(coreApi, { user, root, chatId, think, limits }) {
           if (confirmsUnplanned(said, null)) {
             nudged = true;
             body.messages.push({ role: 'assistant', content: said }, { role: 'user', content: PLAN_NUDGE });
+            continue;
+          }
+          // The skill group is on and the model answered without choosing a skill: once, back to choose (load_skill or no_skill).
+          if (gated && !gateNudged && !g.tools.some(t => t.fn === 'load_skill' || t.fn === 'no_skill' || t.fn === 'find_skill')) {
+            gateNudged = true;
+            replaceFrom = roundFrom;
+            body.messages.push({ role: 'assistant', content: said }, { role: 'user', content: `(System note: the person turned on the ${grp.label} skills: first read the one that fits with load_skill `
+              + '(or call no_skill if none fits), follow it with its tools, then give the whole answer. No narration; do not mention this note.)' });
             continue;
           }
           // Box, crop, pixel and Nyquist numbers that do not add up: once, back to the box table.
@@ -817,7 +838,8 @@ function startAnswer(coreApi, { user, root, chatId, think, limits }) {
       }
       // Still a microscope or site no verdict supports (after the one chance to fix it): the person is told, so it never
       // stands as a fact from the records.
-      if (g.content && !clickHandled && DATA_RE.test(`${question || ''}\n${g.content}`)) {
+      if (g.content && !clickHandled && DATA_RE.test(`${question || ''}\n${g.content}`)
+        && (SPECIFIC_RE.test(`${question || ''}\n${g.content}`) || entriesNow().some(t => t.fn === 'cryoem_microscope' || t.fn === 'cryoem_camera'))) {
         const left = scopesUnverified(g.content, entriesNow());
         if (left.length) {
           const v = verified();
