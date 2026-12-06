@@ -119,8 +119,9 @@ function verdictsOf(entries, c) {
     if (other) {
       const r = String(t.result || '');
       const head = new RegExp(`^${other.head} of ([^\\n]+?):\\s*$`, 'm').exec(r);
-      const line = new RegExp(`^${c.head}: ([^(\\n]+?) \\((?:confirmed|inferred)`, 'm').exec(r);
-      if (head && line) out.push({ targets: [...head[1].matchAll(TARGET_RE)].map(m => m[0].toLowerCase()).filter(x => !/^p\d+$/.test(x)), name: line[1].trim() });
+      // The whole line (name, EPU name, candidates), up to " - see ...".
+      const line = new RegExp(`^${c.head}: ([^\\n]+?) - see `, 'm').exec(r);
+      if (head && line && !/^(not known|cannot tell)$/.test(line[1].trim())) out.push({ targets: [...head[1].matchAll(TARGET_RE)].map(m => m[0].toLowerCase()).filter(x => !/^p\d+$/.test(x)), name: line[1].trim() });
       continue;
     }
     if (t.fn !== c.fn) continue;

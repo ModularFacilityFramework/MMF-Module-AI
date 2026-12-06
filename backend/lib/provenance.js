@@ -308,7 +308,7 @@ function scopeText(target, microscopes, evidence, problems, a) {
   else if (s.verdict === 'inferred_model') lines.push(`VERDICT: inferred (${s.confidence} confidence) - a ${s.model}, serial unknown (one of ${s.cands.join(', ')}). No record names the microscope; the clues below lead to the model, not to which one. Say "inferred", with the clues.`);
   else if (s.verdict === 'inferred') lines.push(`VERDICT: inferred (${s.confidence} confidence) - ${s.microscope.name}${volts(s.microscope)}. No record names the microscope; the clues below lead to it. Say "inferred", with the clues, and that the data could come from a microscope not on the facility's list.`);
   else lines.push(`VERDICT: cannot tell - ${s.cands.length > 1 ? `the clues leave more than one microscope` : s.contradictions.length ? 'the records disagree' : 'no record or clue narrows it down'}.`, ...(s.cands.length ? [`Candidates left: ${s.cands.join(', ')}.`] : []));
-  lines.push(`Camera: ${a.cam.verdict === 'confirmed' ? `${a.cam.model || a.cam.name} (confirmed${a.cam.name && a.cam.model ? `, EPU name ${a.cam.name}` : ''})` : a.cam.verdict === 'inferred' ? `${a.cam.model} (inferred, ${a.cam.confidence} confidence)` : 'cannot tell'} - see cryoem_camera for its clues.`);
+  lines.push(`Camera: ${a.cam.verdict === 'confirmed' ? `${a.cam.model || a.cam.name} (confirmed${a.cam.name && a.cam.model ? `, EPU name ${a.cam.name}` : ''})` : a.cam.verdict === 'inferred' ? `${a.cam.model} (inferred, ${a.cam.confidence} confidence)` : `cannot tell${a.cam.cands.length > 1 && a.cam.cands.length < 5 ? ` (candidates ${a.cam.cands.join(', ')})` : ''}`} - see cryoem_camera for its clues.`);
   if (s.clues.length) lines.push(`Clues${s.verdict === 'confirmed' ? ' (cross-checks)' : ''}:`, ...clueLines(s.clues));
   if (s.contradictions.length) lines.push('Contradictions (tell the person):', ...s.contradictions.map(c => `- ${c}`));
   s.notes.forEach(n => lines.push(`Note: ${n}.`));
@@ -331,7 +331,7 @@ function cameraText(target, evidence, problems, a) {
   } else {
     lines.push(`VERDICT: cannot tell - ${c.cands.length > 1 ? 'the clues leave more than one camera' : c.contradictions.length ? 'the records disagree' : 'no record or clue narrows it down'}.`, ...(c.cands.length ? [`Candidates left: ${c.cands.join(', ')}.`] : []));
   }
-  lines.push(`Microscope: ${a.scope.verdict === 'confirmed' ? `${a.scope.microscope.name} (confirmed)` : a.scope.verdict === 'inferred' ? `${a.scope.microscope.name} (inferred, ${a.scope.confidence} confidence)` : a.scope.verdict === 'inferred_model' ? `${a.scope.model}, serial unknown (inferred, ${a.scope.confidence} confidence)` : 'not known'} - see cryoem_microscope.`);
+  lines.push(`Microscope: ${a.scope.verdict === 'confirmed' ? `${a.scope.microscope.name} (confirmed)` : a.scope.verdict === 'inferred' ? `${a.scope.microscope.name} (inferred, ${a.scope.confidence} confidence)` : a.scope.verdict === 'inferred_model' ? `${a.scope.model}, serial unknown (inferred, ${a.scope.confidence} confidence; one of ${a.scope.cands.join(', ')})` : `not known${a.scope.cands.length > 1 && a.scope.cands.length < 5 ? ` (candidates ${a.scope.cands.join(', ')})` : ''}`} - see cryoem_microscope.`);
   if (c.clues.length) lines.push('Clues:', ...clueLines(c.clues));
   if (c.contradictions.length) lines.push('Contradictions (tell the person):', ...c.contradictions.map(x => `- ${x}`));
   const loc = a.camSettings.find(e => /cameralocation$/i.test(e.field));
