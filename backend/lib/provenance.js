@@ -244,6 +244,12 @@ function assess(microscopes, evidence) {
       scope.verdict = 'inferred';
       scope.microscope = byName(st.cands[0]);
       scope.confidence = confidence({ clues: st.clues, contradictions: scope.contradictions });
+    } else if (list.length && st.cands.length > 1 && st.clues.some(c => c.decisive)
+      && new Set(st.cands.map(n => norm((byName(n) || {}).model || ''))).size === 1 && (byName(st.cands[0]) || {}).model) {
+      // All the candidates left are the same model (three Titan Krios): the model is inferred, the serial is not.
+      scope.verdict = 'inferred_model';
+      scope.model = byName(st.cands[0]).model;
+      scope.confidence = confidence({ clues: st.clues, contradictions: scope.contradictions });
     } else {
       scope.verdict = 'cannot_tell';
       if (!list.length) scope.notes.push('MFF has no list of the facility\'s microscopes to narrow the candidates');
@@ -299,6 +305,7 @@ function scopeText(target, microscopes, evidence, problems, a) {
   const volts = m => (voltsOf(m).length ? ` (${voltsOf(m).join(' or ')} kV)` : '');
   if (s.verdict === 'confirmed') lines.push(`VERDICT: confirmed - ${s.microscope.name}${volts(s.microscope)}.`, `Named by: ${s.used.map(said).join('; ')}.`);
   else if (s.verdict === 'recorded') lines.push(`VERDICT: recorded, not matched - the records name the instrument as: ${s.used.map(said).join('; ')}. MFF has no list of the facility's microscopes to match it to.`);
+  else if (s.verdict === 'inferred_model') lines.push(`VERDICT: inferred (${s.confidence} confidence) - a ${s.model}, serial unknown (one of ${s.cands.join(', ')}). No record names the microscope; the clues below lead to the model, not to which one. Say "inferred", with the clues.`);
   else if (s.verdict === 'inferred') lines.push(`VERDICT: inferred (${s.confidence} confidence) - ${s.microscope.name}${volts(s.microscope)}. No record names the microscope; the clues below lead to it. Say "inferred", with the clues, and that the data could come from a microscope not on the facility's list.`);
   else lines.push(`VERDICT: cannot tell - ${s.cands.length > 1 ? `the clues leave more than one microscope` : s.contradictions.length ? 'the records disagree' : 'no record or clue narrows it down'}.`, ...(s.cands.length ? [`Candidates left: ${s.cands.join(', ')}.`] : []));
   lines.push(`Camera: ${a.cam.verdict === 'confirmed' ? `${a.cam.model || a.cam.name} (confirmed${a.cam.name && a.cam.model ? `, EPU name ${a.cam.name}` : ''})` : a.cam.verdict === 'inferred' ? `${a.cam.model} (inferred, ${a.cam.confidence} confidence)` : 'cannot tell'} - see cryoem_camera for its clues.`);
@@ -324,7 +331,7 @@ function cameraText(target, evidence, problems, a) {
   } else {
     lines.push(`VERDICT: cannot tell - ${c.cands.length > 1 ? 'the clues leave more than one camera' : c.contradictions.length ? 'the records disagree' : 'no record or clue narrows it down'}.`, ...(c.cands.length ? [`Candidates left: ${c.cands.join(', ')}.`] : []));
   }
-  lines.push(`Microscope: ${a.scope.verdict === 'confirmed' ? `${a.scope.microscope.name} (confirmed)` : a.scope.verdict === 'inferred' ? `${a.scope.microscope.name} (inferred, ${a.scope.confidence} confidence)` : 'not known'} - see cryoem_microscope.`);
+  lines.push(`Microscope: ${a.scope.verdict === 'confirmed' ? `${a.scope.microscope.name} (confirmed)` : a.scope.verdict === 'inferred' ? `${a.scope.microscope.name} (inferred, ${a.scope.confidence} confidence)` : a.scope.verdict === 'inferred_model' ? `${a.scope.model}, serial unknown (inferred, ${a.scope.confidence} confidence)` : 'not known'} - see cryoem_microscope.`);
   if (c.clues.length) lines.push('Clues:', ...clueLines(c.clues));
   if (c.contradictions.length) lines.push('Contradictions (tell the person):', ...c.contradictions.map(x => `- ${x}`));
   const loc = a.camSettings.find(e => /cameralocation$/i.test(e.field));

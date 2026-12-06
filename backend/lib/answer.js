@@ -52,6 +52,57 @@ const words = s => String(s).toLowerCase().split(/[^a-z0-9]+/).filter(Boolean);
 const TARGET_RE = /\b(?:[PWJ]\d{1,7}|dataset \d+|[A-Za-z0-9]+(?:_[A-Za-z0-9]+){2,})\b/g;
 // Camera and detector names (cryoem_camera must decide them).
 const CAMERA_RE = /\b(bm-falcon|ef-falcon|falcon(?:\s?(?:4i|4|3ec|3|c|ii|iii|iv))?|k2|k3|ceta(?:-?[fdm])?|bioquantum|selectris(?:\s?x)?|gatan|apollo|eagle)\b/i;
+// Questions about which microscope or camera recorded data, and "try again" follow-ups.
+const PROV_RE = /\b(microscopes?|scopes?|instruments?|cameras?|detectors?|falcon|k[23]|tundra|glacios|krios|titan|talos|arctica|kv|voltage|collected on|recorded on|recorded with)\b/i;
+const CAM_WORDS = /\b(cameras?|detectors?|falcon|k[23]|energy filter|slit|gif|selectris)\b/i;
+const AGAIN_RE = /\b(again|retry|redo|try|once more|recheck|check|wrong|incorrect|not right|mistake|sure)\b/i;
+// The workspaces or datasets a question names: P67 W2, "P67" alone (all its workspaces, at most 8), or a dataset
+// name (Name_With_Parts) found with rawdata_datasets. With none in the question, the latest earlier question's.
+async function provTargets(text, earlier, available, toolCtx) {
+  const has = n => available.some(t => t.definition && t.definition.name === n);
+  const from = async (t) => {
+    const out = [];
+    const p = /\bP(\d{1,6})\b/i.exec(t);
+    const ws = [...new Set([...t.matchAll(/\bW(\d{1,6})\b/gi)].map(m => `W${m[1]}`))];
+    const range = /\bW(\d{1,3})\s*(?:-|–|to)\s*W?(\d{1,3})\b/i.exec(t);
+    if (range) for (let i = Number(range[1]); i <= Number(range[2]) && i - Number(range[1]) < 12; i++) if (!ws.includes(`W${i}`)) ws.push(`W${i}`);
+    if (p && ws.length) ws.slice(0, 12).forEach(w => out.push({ project: `P${p[1]}`, workspace: w }));
+    else if (p && has('cryosparc_jobs')) {
+      const r = await tools.call(available, 'cryosparc_jobs', JSON.stringify({ project: `P${p[1]}` }), toolCtx());
+      if (r.ok) [...r.text.matchAll(/^(W\d{1,6}) ·/gm)].slice(0, 8).forEach(m => out.push({ project: `P${p[1]}`, workspace: m[1] }));
+    }
+    if (!out.length && has('rawdata_datasets')) {
+      for (const name of [...new Set(t.match(/\b[A-Za-z0-9]+(?:_[A-Za-z0-9]+){2,}\b/g) || [])].slice(0, 4)) {
+        const r = await tools.call(available, 'rawdata_datasets', JSON.stringify({ search: name }), toolCtx());
+        const m = r.ok && new RegExp(`id (\\d+) · ${name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}( |·|$)`, 'm').exec(r.text);
+        if (m) out.push({ dataset: Number(m[1]) });
+      }
+    }
+    return out;
+  };
+  const now = await from(text);
+  if (now.length) return now;
+  for (const t of earlier.slice(0, 3)) { const e = await from(t); if (e.length) return e; }
+  return [];
+}
+// A claim that a checking tool was used ("cryoem_microscope was checked ..."): must match a real call in this answer.
+const TOOL_CLAIM_RE = /\b(cryoem_microscope|cryoem_camera|microscope tool|camera tool)\b[^.\n]{0,80}\b(check(ed)?|call(ed)?|r[au]n|used|returned|says|said|gave|reports?)\b|\b(checked|called|ran|used|queried)\b[^.\n]{0,40}\b(cryoem_microscope|cryoem_camera|microscope tool|camera tool)\b/i;
+// The verdicts the system ran, one line each, for under the answer.
+function verdictSummary(results) {
+  const lines = [];
+  for (const r of results) {
+    const t = String(r.res && r.res.text || '');
+    const head = /^(Microscope|Camera) of ([^\n]+?):\s*$/m.exec(t);
+    const v = /^VERDICT: ([^\n]+)$/m.exec(t);
+    if (!head || !v) { lines.push(`- ${r.fn === 'cryoem_camera' ? 'Camera' : 'Microscope'}: the check failed (${t.replace(/^Error: /, '').slice(0, 120)})`); continue; }
+    let verdict = v[1].replace(/\. No record names the [^\n]*$/, '').replace(/\.$/, '');
+    const left = /^Candidates left: ([^\n]+?)\.?$/m.exec(t);
+    if (/^cannot tell/.test(verdict) && left) verdict += ` (candidates: ${left[1]})`;
+    const contra = /^Contradictions[^\n]*\n- ([^\n]+)/m.exec(t);
+    lines.push(`- ${head[1]} of ${head[2]}: ${verdict}${contra ? `; contradiction: ${contra[1]}` : ''}`);
+  }
+  return lines.length ? `\n\n**From the data's own records (checked by MFF):**\n${lines.join('\n')}` : '';
+}
 const NEGATED = /(?:\b(?:not|no|never|neither|nor|cannot|rather than|instead of)\b|n't\b)[^.;:|]*$/i;
 const CHECKS = [
   { fn: 'cryoem_microscope', head: 'Microscope', re: new RegExp(SCOPE_RE.source, 'gi'), sites: true },
@@ -97,6 +148,7 @@ function scopesUnverified(text, entries) {
     const all = new Set(verdicts.filter(v => v.name).flatMap(v => words(v.name)));
     const checked = new Set(verdicts.flatMap(v => v.targets));
     for (const seg of String(text).split(/\n|(?<=[.!?])\s+/)) {
+      if (/\?\s*$/.test(seg)) continue; // a question is not a claim
       const ts = [...seg.matchAll(TARGET_RE)].map(m => m[0].toLowerCase()).filter(x => checked.has(x));
       const ok = ts.length ? new Set(verdicts.filter(v => v.name && v.targets.some(x => ts.includes(x))).flatMap(v => words(v.name))) : all;
       for (const m of seg.matchAll(c.re)) {
@@ -387,10 +439,53 @@ function startAnswer(coreApi, { user, root, chatId, think, limits }) {
         }
       }
 
+      // A question about which microscope or camera recorded data: the backend runs cryoem_microscope (and
+      // cryoem_camera) itself for each workspace or dataset concerned, before the model writes, so the answer
+      // is built on the real verdicts and cannot claim a check that did not happen. "Try again" reuses the
+      // previous question's targets. The verdicts are also listed under the answer by the backend.
+      let provRun = [];
+      if (body.tools && !started && !clickHandled && available.some(t => t.definition && t.definition.name === 'cryoem_microscope')) {
+        const prevUser = [...history].reverse().filter(h => h.role === 'user').slice(1).map(h => String(h.text || ''));
+        const again = String(question || '').length < 60 && AGAIN_RE.test(question || '');
+        const asked = PROV_RE.test(question || '') ? String(question) : again ? (prevUser.find(t => PROV_RE.test(t)) || '') : '';
+        if (asked) {
+          const targets = await provTargets(asked, prevUser, available, toolCtx);
+          const wantCam = CAM_WORDS.test(asked) && available.some(t => t.definition && t.definition.name === 'cryoem_camera');
+          const calls = [];
+          for (const a of targets) {
+            calls.push({ fn: 'cryoem_microscope', args: JSON.stringify(a) });
+            if (wantCam) calls.push({ fn: 'cryoem_camera', args: JSON.stringify(a) });
+          }
+          const results = [];
+          for (const [i, c] of calls.entries()) {
+            const res = await tools.call(available, c.fn, c.args, toolCtx());
+            logTool(c.fn, res);
+            gens.tool(g, { fn: c.fn, call: c.args, name: res.label || c.fn, args: c.args, ok: res.ok, result: res.text.slice(0, 600) });
+            results.push({ id: `call_prov_${i}`, ...c, res });
+          }
+          if (results.length) {
+            const note = '(Run by the system because the question is about the microscope or camera. Answer from these VERDICTs: for each workspace '
+              + 'or dataset, state its conclusion as the VERDICT says it - confirmed, or inferred with its confidence and clues, or the candidates '
+              + 'left - and pass on any contradiction. Do not answer "cannot be identified" where a VERDICT confirms or infers one. Do not call these '
+              + 'tools again for the same targets. Never name a microscope, camera or site that no VERDICT gives.)';
+            body.messages = [...body.messages,
+              { role: 'assistant', content: '', tool_calls: results.map(r => ({ id: r.id, type: 'function', function: { name: r.fn, arguments: r.args } })) },
+              ...results.map((r, i) => ({ role: 'tool', tool_call_id: r.id, content: i === results.length - 1 ? `${r.res.text}\n\n${note}` : r.res.text }))];
+            provRun = results;
+          } else if (!targets.length) {
+            const note = '\n\n(System note: the question is about the microscope or camera, but it names no cryoSPARC project/workspace or dataset the '
+              + 'system could find. Ask which one, with ask_user; do not name a microscope.)';
+            const lastUser = [...body.messages].reverse().find(m => m.role === 'user');
+            if (lastUser && typeof lastUser.content === 'string') lastUser.content += note;
+            else if (lastUser && Array.isArray(lastUser.content)) lastUser.content.push({ type: 'text', text: note });
+          }
+        }
+      }
+
       // "Use cryoEM skills" on: the group's skill comes before any other tool. When the backend can tell
       // which one fits (the only one, or a clear best match), it loads it now; otherwise the first round
       // offers only the skill tools (load_skill, find_skill, no_skill) and ask_user, so the model must choose first.
-      const grp = body.tools && !started && !clickHandled ? skillSet.group : null;
+      const grp = body.tools && !started && !clickHandled && !provRun.length ? skillSet.group : null;
       let gated = false;
       if (grp) {
         g.skillGroups = grp.names;
@@ -449,12 +544,23 @@ function startAnswer(coreApi, { user, root, chatId, think, limits }) {
       const verified = () => scopesVerified(entriesNow());
       let scopeNudged = false;
       const scopeProblem = (text) => {
-        if (scopeNudged || clickHandled || !DATA_RE.test(`${question || ''}\n${text}`)) return null;
+        if (scopeNudged || clickHandled) return null;
+        const offeredNow = new Set((body.tools || []).map(d => d.function && d.function.name));
+        // A claim that a checking tool was used, with no such call in this answer: redone with the tools.
+        const claim = TOOL_CLAIM_RE.exec(text);
+        if (claim && !g.tools.some(t => t.ok && (t.fn === 'cryoem_microscope' || t.fn === 'cryoem_camera'))) {
+          const can = ['cryoem_microscope', 'cryoem_camera'].filter(n => offeredNow.has(n));
+          if (can.length) {
+            return '(System note: your answer says a microscope or camera tool was checked, but no such tool was called in this answer. '
+              + `Call ${can.join(' and/or ')} now for each workspace or dataset concerned, then answer from their VERDICTs. `
+              + 'Write the answer as if for the first time: do not mention this note.)';
+          }
+        }
+        if (!DATA_RE.test(`${question || ''}\n${text}`)) return null;
         const left = scopesUnverified(text, entriesNow());
         if (!left.length) return null;
         // Only when the checking tools are offered in this round (not in a skill-only first round): otherwise the
         // model cannot follow the note, and the note under the answer covers what is left.
-        const offeredNow = new Set((body.tools || []).map(d => d.function && d.function.name));
         const have = ['cryoem_microscope', 'cryoem_camera'].filter(n => offeredNow.has(n));
         if (!have.length) return null;
         return `(System note: you named ${left.join(', ')}, which no record supports for this data. A microscope or site needs cryoem_microscope's `
@@ -576,6 +682,11 @@ function startAnswer(coreApi, { user, root, chatId, think, limits }) {
         // It asked something else after the plan: the click to confirm is offered too.
         g.ask = { ...g.ask, choices: [cryoemTools.CONFIRM, ...g.ask.choices].slice(0, 8) };
       }
+      // Still a claim that a checking tool was used with no call: the person is told.
+      if (g.content && !clickHandled && TOOL_CLAIM_RE.test(g.content) && !g.tools.some(t => t.ok && (t.fn === 'cryoem_microscope' || t.fn === 'cryoem_camera'))) {
+        gens.add(g, 'content', '\n\n(Checked by the system: no microscope or camera tool was run in this answer, so nothing above was checked against the records.)');
+        gens.flush(g);
+      }
       // Still a microscope or site no verdict supports (after the one chance to fix it): the person is told, so it never
       // stands as a fact from the records.
       if (g.content && !clickHandled && DATA_RE.test(`${question || ''}\n${g.content}`)) {
@@ -595,6 +706,8 @@ function startAnswer(coreApi, { user, root, chatId, think, limits }) {
         await vllm.streamChat(o.cfg, body, handlers);
         gens.flush(g);
       }
+      // The verdicts the system ran for this question, as they are, under the answer.
+      if (provRun.length && g.content) { gens.add(g, 'content', verdictSummary(provRun)); gens.flush(g); }
       if (pol.guard && g.content && !blockedBy) {
         const r = await checkAnswer('answer');
         safetyMs.answer = r.ms;
