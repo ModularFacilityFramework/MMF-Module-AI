@@ -103,6 +103,8 @@ function scopesUnverified(text, entries) {
         if (words(m[0]).every(x => ok.has(x))) continue;
         // Said to be wrong ("not recorded on a Talos Arctica", "no Talos among the candidates"): not a claim.
         if (NEGATED.test(seg.slice(Math.max(0, m.index - 60), m.index))) continue;
+        // Quoted (the person's own words, a title): not a claim.
+        if (/["“‘'`][^"”’'`]*$/.test(seg.slice(0, m.index)) && /^[^"”’'`]*["”’'`]/.test(seg.slice(m.index + m[0].length))) continue;
         found.push(ts.length ? `${m[0]} (for ${ts[0].toUpperCase()})` : m[0]);
       }
       if (c.sites) for (const m of seg.matchAll(SITE_RE)) if (!NEGATED.test(seg.slice(Math.max(0, m.index - 60), m.index + m[0].length - (m[1] || m[2]).length))) found.push(m[1] || m[2]);
@@ -411,6 +413,7 @@ function startAnswer(coreApi, { user, root, chatId, think, limits }) {
       // model is asked again with their results, a limited number of times.
       let calls = 0;
       const spent = { completion_tokens: 0 };
+      let replaceFrom = null;
       const handlers = {
         signal: g.abort.signal,
         onUsage: (u) => {
@@ -419,6 +422,8 @@ function startAnswer(coreApi, { user, root, chatId, think, limits }) {
         onDelta: (d) => {
           arm(limits.idleTimeoutS, 'The AI stopped in the middle of the answer.');
           if (!d.reasoning && !d.content) return;
+          // A draft sent back by the answer check stays on screen until the checked answer starts.
+          if (d.content && replaceFrom !== null) { gens.set(g, 'content', g.content.slice(0, replaceFrom)); replaceFrom = null; }
           if (!firstAt) firstAt = Date.now();
           if (d.content && g.reasoning && !thinkEndAt) thinkEndAt = Date.now();
           gens.add(g, 'reasoning', d.reasoning);
@@ -440,20 +445,22 @@ function startAnswer(coreApi, { user, root, chatId, think, limits }) {
       // The model names a microscope, camera or site for someone's data that no verdict of cryoem_microscope or
       // cryoem_camera supports (in this answer or earlier in the chat), for example "Talos Arctica at eBIC": once per
       // answer it is sent back to check, or to say it cannot tell; what is still left is flagged after the answer.
-      const scopeFn = toolDefs.some(d => d.function.name === 'cryoem_microscope');
       const entriesNow = () => [...history.flatMap(h => h.tools || []), ...g.tools];
       const verified = () => scopesVerified(entriesNow());
       let scopeNudged = false;
-      const camFn = toolDefs.some(d => d.function.name === 'cryoem_camera');
       const scopeProblem = (text) => {
         if (scopeNudged || clickHandled || !DATA_RE.test(`${question || ''}\n${text}`)) return null;
         const left = scopesUnverified(text, entriesNow());
         if (!left.length) return null;
-        const have = [scopeFn && 'cryoem_microscope', camFn && 'cryoem_camera'].filter(Boolean);
+        // Only when the checking tools are offered in this round (not in a skill-only first round): otherwise the
+        // model cannot follow the note, and the note under the answer covers what is left.
+        const offeredNow = new Set((body.tools || []).map(d => d.function && d.function.name));
+        const have = ['cryoem_microscope', 'cryoem_camera'].filter(n => offeredNow.has(n));
+        if (!have.length) return null;
         return `(System note: you named ${left.join(', ')}, which no record supports for this data. A microscope or site needs cryoem_microscope's `
           + 'VERDICT, and a camera or detector needs cryoem_camera\'s VERDICT, for the same dataset or workspace; neither tool ever gives a site. '
-          + (have.length ? `Call ${have.join(' and/or ')} for each dataset or workspace concerned if you have not, then give` : 'Those tools are not switched on, so give')
-          + ' the answer again naming only what a VERDICT identified; where it cannot tell (or no tool can check), say so without naming one. '
+          + `Call ${have.join(' and/or ')} for each dataset or workspace concerned if you have not, then give`
+          + ' the answer again naming only what a VERDICT identified; where it cannot tell, say so without naming one. '
           + 'A title, a dataset name, the person\'s words, the microscope (for a camera), the voltage or what is usual is not evidence. '
           + 'Write the answer as if for the first time: do not mention this note, and do not say that you are correcting, rechecking or apologising.)';
       };
@@ -473,8 +480,8 @@ function startAnswer(coreApi, { user, root, chatId, think, limits }) {
           const scopeNote = scopeProblem(g.content);
           if (scopeNote) {
             scopeNudged = true;
-            // The draft that named a microscope without evidence is taken off the screen; the checked answer replaces it.
-            gens.set(g, 'content', g.content.slice(0, roundFrom));
+            // The draft that named a microscope without evidence is replaced by the checked answer once it starts.
+            replaceFrom = roundFrom;
             gens.notice(g, 'Checking the microscope against the data\'s own records.');
             body.messages.push({ role: 'assistant', content: said }, { role: 'user', content: scopeNote });
             continue;
