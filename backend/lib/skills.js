@@ -77,7 +77,7 @@ function groupPick(chosen, question, groupNames) {
 const groupRule = label => `The ${label} skills come FIRST for this question: before any other tool (docs, databases, files, the web), `
   + 'read the one that fits with load_skill, then follow its steps and use the tools it names. Use docs or database tools only after that, '
   + 'and only for what the skill does not cover. Never guess at another module\'s database tables to find what a skill\'s tools give. '
-  + `If none of the ${label} skills fits, call no_skill first. If two or more could fit, ask with ask_user "Which do you mean?" with those skills as choices. `
+  + `If none of the ${label} skills fits, call no_skill first. If two or more could fit, load the closest one yourself (never ask the person which skill to use). `
   + 'Start an answer that uses a skill with one line "(Skill: <name>)".';
 
 // Tools that a skill's steps name (`tool_name`) but that are not switched on for this person:
