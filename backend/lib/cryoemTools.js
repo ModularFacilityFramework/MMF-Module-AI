@@ -440,6 +440,45 @@ function fscText(f) {
   return `FSC: ${Object.entries(f).filter(([, v]) => v !== null && v !== undefined).map(([k, v]) => one(k === 'noMask' ? 'no mask' : k, v)).join('; ')}`;
 }
 
+// cryoem 0.1.104's `stats`: what cryoSPARC records about a job's exposures, classes or maps.
+const q = (o, f) => (o ? ['min', 'p25', 'median', 'p75', 'p90', 'max', 'mean'].filter(k => o[k] !== undefined && o[k] !== null).map(k => `${k === 'p25' ? '25 %' : k === 'p75' ? '75 %' : k === 'p90' ? '90 %' : k} ${f(o[k])}`).join(', ') : '');
+function statsText(s) {
+  if (!s || typeof s !== 'object') return '';
+  const n = (v, d = 2) => num(v, d);
+  if (s.kind === 'ctf') {
+    return [`Exposure statistics (from cryoSPARC's histograms, so quantiles are approximate): ${s.exposures ?? '?'} exposures${s.incomplete ? `, ${s.incomplete} incomplete` : ''}`,
+      s.ctfFitToA && `CTF fit resolution: ${q(s.ctfFitToA, v => `${n(v, 1)} Å`)}`,
+      s.defocusUm && `Defocus: ${q(s.defocusUm, v => `${n(v, 2)} µm`)}`,
+      s.astigmatismA && s.astigmatismA.median !== undefined && `Astigmatism: median ${n(s.astigmatismA.median, 0)} Å`,
+      s.iceThicknessRel && `Relative ice thickness: ${q(s.iceThicknessRel, v => n(v, 2))}`,
+      line(s.accelKv && `${s.accelKv} kV`, s.csMm && `Cs ${s.csMm} mm`, s.ampContrast && `amplitude contrast ${s.ampContrast}`)].filter(Boolean).join('\n');
+  }
+  if (s.kind === 'motion') {
+    const m = s.totalMotion || {};
+    return [`Motion statistics: ${s.exposures ?? '?'} exposures${s.incomplete ? `, ${s.incomplete} incomplete` : ''}${s.movieFormat ? `, ${s.movieFormat}` : ''}${Array.isArray(s.movieShape) ? ` ${s.movieShape.join(' x ')}` : ''}${s.pixelSizeA ? `, ${s.pixelSizeA} Å/px` : ''}`,
+      m.reliable === false ? `Total motion: not usable (${m.why || 'implausible values in the record'})`
+        : m.px && `Total motion (approximate, from histograms): ${q(m.px, v => `${n(v, 1)} px`)}${m.A ? `; ${q(m.A, v => `${n(v, 1)} Å`)}` : ''}`].filter(Boolean).join('\n');
+  }
+  if (s.kind === 'curation') {
+    const th = s.thresholds && Object.entries(s.thresholds);
+    return [`Curation: ${s.accepted ?? '?'} accepted, ${s.rejected ?? '?'} rejected${s.manuallyRejected ? ` (${s.manuallyRejected} by hand)` : ''}`,
+      th && th.length ? `Thresholds: ${th.map(([k, v]) => `${k} ${v && v.value !== undefined ? v.value : '?'} (removed ${v && v.count !== undefined ? v.count : '?'})`).join('; ')}` : '',
+      Array.isArray(s.fields) && s.fields.length ? `Per-exposure values: ${s.fields.map(f => `${f.title || f.name}: median ${n(f.median)}, ${n(f.min)} to ${n(f.max)}`).join('; ')}` : ''].filter(Boolean).join('\n');
+  }
+  if (s.kind === 'refinement') {
+    const c = s.curves || {};
+    const curve = (k, l) => (c[k] && (c[k].at0143A || c[k].at05A) ? `${l} ${c[k].at0143A ? `${n(c[k].at0143A)} Å (0.143)` : ''}${c[k].at05A ? `, ${n(c[k].at05A)} Å (0.5)` : ''}` : '');
+    return [line(s.gsfscA && `GSFSC resolution ${n(s.gsfscA)} Å`, s.symmetry && `symmetry ${s.symmetry}`, s.particlesUsed && `${s.particlesUsed} particles${s.particlesRejected ? ` (${s.particlesRejected} rejected)` : ''}`, s.boxPixels && `box ${s.boxPixels} px`, s.pixelSizeA && `${s.pixelSizeA} Å/px`),
+      ['noMask', 'sphericalMask', 'looseMask', 'tightMask', 'corrected'].some(k => c[k]) ? `FSC: ${[curve('noMask', 'no mask'), curve('sphericalMask', 'spherical'), curve('looseMask', 'loose'), curve('tightMask', 'tight'), curve('corrected', 'corrected')].filter(Boolean).join('; ')}` : '',
+      line(s.guinierB !== undefined && s.guinierB !== null ? `Guinier B-factor ${n(s.guinierB, 1)} Å²` : null, s.cfar !== undefined && s.cfar !== null ? `cFAR ${n(s.cfar, 2)} (orientation: below about 0.5 suggests anisotropy)` : s.cfar === null ? 'cFAR not recorded (cryoSPARC before 5.0)' : null),
+      Array.isArray(s.maskOutputs) && s.maskOutputs.length ? `Mask outputs: ${s.maskOutputs.join(', ')}` : ''].filter(Boolean).join('\n');
+  }
+  if (s.kind === 'class2d') {
+    return line(`2D: ${s.classes ?? '?'} classes`, s.particles && `${s.particles} particles`, s.particlesRejected && `${s.particlesRejected} rejected`, s.meanClassEss && `mean class ESS ${n(s.meanClassEss, 2)}`, s.boxPixels && `box ${s.boxPixels} px`, s.pixelSizeA && `${s.pixelSizeA} Å/px`) + ' (per-class numbers only after a Select 2D)';
+  }
+  return '';
+}
+
 function resultsText(r) {
   const c = r.counts || {};
   const f = r.fsc || {};
@@ -455,6 +494,7 @@ function resultsText(r) {
     lr && lr.medianA !== undefined && lr.medianA !== null ? `Local resolution: ${line(ang(lr.minA) && `min ${ang(lr.minA)}`, ang(lr.p25A) && `25 % ${ang(lr.p25A)}`, ang(lr.medianA) && `median ${ang(lr.medianA)}`, ang(lr.p75A) && `75 % ${ang(lr.p75A)}`, ang(lr.maxA) && `max ${ang(lr.maxA)}`)}` : '',
     r.classCount !== undefined && r.classCount !== null ? `2D classes: ${r.classCount}${Array.isArray(r.classes2d) && r.classes2d.length ? '' : ' (cryoSPARC gives per-class numbers only after a Select 2D: the person looks at the classes in cryoSPARC and names the ones to keep)'}` : '',
     Array.isArray(r.classes2d) && r.classes2d.length ? `2D classes (number · particles · resolution · kept), largest first:\n${list([...r.classes2d].sort((a, b) => (b.particles || 0) - (a.particles || 0)), k => line(`class ${k.number}`, k.particles !== undefined && k.particles !== null && `${k.particles} particles`, ang(k.resolutionA), k.kept === true ? 'kept' : k.kept === false ? 'not kept' : null), 200)}` : '',
+    statsText(r.stats),
     r.link ? `Workspace page in cryoSPARC: ${r.link}` : ''
   ];
   return lines.filter(Boolean).join('\n');

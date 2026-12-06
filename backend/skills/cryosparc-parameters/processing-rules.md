@@ -44,6 +44,17 @@
   resolution (more motion, worse ice, flexibility, or a worse microscope/camera), not over-sharpening. It is used to
   sharpen the map. Typical sizes: about 50 to 100 A^2 for a good rigid sample at 300 kV; larger at 100 to 200 kV.
 
+## Orientation (refinement)
+- cFAR (cryoSPARC 5): about 1 is isotropic; below about 0.5 suggests a preferred orientation (anisotropic map,
+  streaks in one direction). Check the guide (cryoem_search "cFAR"). Fixes: orientation rebalancing of the particles,
+  more views from re-picking, or at the microscope a tilted collection or another grid type.
+- A gap of more than about 0.5 A between the loose and the tight-mask FSC, or a dip in the corrected curve, points to
+  the mask.
+
+## Statistics from cryoSPARC's records
+- The exposure statistics (CTF fit, defocus, astigmatism, ice) come from histograms: the quantiles are approximate.
+- Total motion is not usable for EER movies (the record is wrong there): say so instead of judging motion.
+
 ## Data quality (what is usual, not a rule)
 - Total dose about 40 to 60 e/A^2 for single particles.
 - Defocus range about 0.5 to 2.5 um underfocus; a wider spread is fine, a single value is not.
