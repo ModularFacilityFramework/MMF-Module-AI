@@ -52,6 +52,7 @@ const words = s => String(s).toLowerCase().split(/[^a-z0-9]+/).filter(Boolean);
 const TARGET_RE = /\b(?:[PWJ]\d{1,7}|dataset \d+|[A-Za-z0-9]+(?:_[A-Za-z0-9]+){2,})\b/g;
 // Camera and detector names (cryoem_camera must decide them).
 const CAMERA_RE = /\b(bm-falcon|ef-falcon|falcon(?:\s?(?:4i|4|3ec|3|c|ii|iii|iv))?|k2|k3|ceta(?:-?[fdm])?|bioquantum|selectris(?:\s?x)?|gatan|apollo|eagle)\b/i;
+const NEGATED = /\b(?:not|no|never|neither|nor|isn't|wasn't|aren't|weren't|cannot|can't|rather than|instead of)\b[^.;:|]*$/i;
 const CHECKS = [
   { fn: 'cryoem_microscope', head: 'Microscope', re: new RegExp(SCOPE_RE.source, 'gi'), sites: true },
   { fn: 'cryoem_camera', head: 'Camera', re: new RegExp(CAMERA_RE.source, 'gi'), sites: false }
@@ -88,7 +89,12 @@ function scopesUnverified(text, entries) {
     for (const seg of String(text).split(/\n|(?<=[.!?])\s+/)) {
       const ts = [...seg.matchAll(TARGET_RE)].map(m => m[0].toLowerCase()).filter(x => checked.has(x));
       const ok = ts.length ? new Set(verdicts.filter(v => v.name && v.targets.some(x => ts.includes(x))).flatMap(v => words(v.name))) : all;
-      for (const m of seg.matchAll(c.re)) if (!words(m[0]).every(x => ok.has(x))) found.push(ts.length ? `${m[0]} (for ${ts[0].toUpperCase()})` : m[0]);
+      for (const m of seg.matchAll(c.re)) {
+        if (words(m[0]).every(x => ok.has(x))) continue;
+        // Said to be wrong ("not recorded on a Talos Arctica", "no Talos among the candidates"): not a claim.
+        if (NEGATED.test(seg.slice(Math.max(0, m.index - 60), m.index))) continue;
+        found.push(ts.length ? `${m[0]} (for ${ts[0].toUpperCase()})` : m[0]);
+      }
       if (c.sites) for (const m of seg.matchAll(SITE_RE)) found.push(m[1] || m[2]);
     }
   }
@@ -438,7 +444,8 @@ function startAnswer(coreApi, { user, root, chatId, think, limits }) {
           + 'VERDICT, and a camera or detector needs cryoem_camera\'s VERDICT, for the same dataset or workspace; neither tool ever gives a site. '
           + (have.length ? `Call ${have.join(' and/or ')} for each dataset or workspace concerned if you have not, then give` : 'Those tools are not switched on, so give')
           + ' the answer again naming only what a VERDICT identified; where it cannot tell (or no tool can check), say so without naming one. '
-          + 'A title, a dataset name, the person\'s words, the microscope (for a camera), the voltage or what is usual is not evidence.)';
+          + 'A title, a dataset name, the person\'s words, the microscope (for a camera), the voltage or what is usual is not evidence. '
+          + 'Do not mention this note or apologise: just give the answer.)';
       };
       for (let round = 0; ; round++) {
         arm(limits.firstTokenTimeoutS, 'The AI did not start answering in time.');

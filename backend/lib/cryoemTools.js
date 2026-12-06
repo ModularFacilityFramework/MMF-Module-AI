@@ -709,7 +709,7 @@ const MICROSCOPE_TOOL = {
       : (d.datasets || []).length ? ` (${d.datasets.map(x => x.name).join(', ')})` : '';
     const from = [
       (d.imports || []).length ? `Import Movies jobs read: ${d.imports.map(i => `${i.job}${i.datasetId ? ` (dataset ${i.datasetId})` : ' (movies in no dataset MFF lists)'}`).join(', ')}` : '',
-      (d.datasets || []).length ? `Datasets read: ${d.datasets.map(x => `${x.name} (id ${x.id})`).join(', ')}` : ''
+      (d.datasets || []).length ? `Datasets read: ${d.datasets.map(x => `${x.name} (id ${x.id})`).join(', ')}` : '',
       (d.imports || []).some(i => !i.datasetId) && !(d.datasets || []).length
         ? 'The movies\' own files could not be read through this workspace (not in a dataset MFF lists, for example a renamed raw data folder): '
           + 'find the dataset by its name with rawdata_datasets (the workspace or session name) and call cryoem_microscope again with its id.' : ''
