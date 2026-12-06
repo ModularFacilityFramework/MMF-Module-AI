@@ -636,7 +636,8 @@ function startAnswer(coreApi, { user, root, chatId, think, limits }) {
           || /cryosparc-(troubleshoot|assess|parameters)/.test(String((started && started.name) || '')));
       // The answer written so far stays: the model searches and adds the sources (and corrects what the pages contradict).
       const SEARCH_NUDGE = '(System note: your answer above stays as it is. Now search the cryoSPARC forum and guide with cryoem_search for this problem or choice, '
-        + 'then write ONLY what to add: a short "Sources" part with the links of the pages you used and what they say, and a correction if a page contradicts the answer above '
+        + 'then write ONLY what to add: a short "Sources" part with the links of the pages you used and what they say (quote their numbers as written; do not compute, '
+        + 'convert or compare any numbers), and a correction if a page contradicts the answer above '
         + '(if no job was named and you asked for one, first give the usual causes and fixes from the pages). Do not repeat the answer; no narration; do not mention this note.)';
       const handlers = {
         signal: g.abort.signal,
@@ -736,6 +737,8 @@ function startAnswer(coreApi, { user, root, chatId, think, limits }) {
           // A cryo-EM processing answer with no forum/guide search: once, back to search and cite.
           if (needsSearch()) {
             srcNudged = true;
+            gens.add(g, 'content', '\n\n');
+            gens.flush(g);
             body.messages.push({ role: 'assistant', content: said }, { role: 'user', content: SEARCH_NUDGE });
             continue;
           }
@@ -766,6 +769,7 @@ function startAnswer(coreApi, { user, root, chatId, think, limits }) {
             srcNudged = true;
             gens.flush(g);
             if (ask.question && !g.content.includes(ask.question)) gens.add(g, 'content', `${g.content.trim() ? '\n\n' : ''}${ask.question}`);
+            gens.add(g, 'content', '\n\n');
             gens.flush(g);
             body.messages.push({ role: 'assistant', content: g.content.slice(roundFrom) || '(asked the person)' }, { role: 'user', content: SEARCH_NUDGE });
             continue;

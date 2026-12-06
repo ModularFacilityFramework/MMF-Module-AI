@@ -1,5 +1,11 @@
 # Rules of thumb for cryoSPARC parameters (check unusual cases with cryoem_search)
 
+## Resolution words
+- A resolution is always a larger number than Nyquist: say "within the Nyquist limit (1.15 A)" or "coarser than Nyquist",
+  never "below Nyquist". A smaller number in A is a better (higher) resolution.
+- What apoferritin usually reaches (a very good test sample; most proteins do worse): 300 kV about 1.2 to 2 A,
+  200 kV about 1.7 to 2.5 A, 100 kV about 2.5 to 3.5 A.
+
 ## Pixel size
 - Nyquist (2 x pixel) is the best resolution the pixel allows; maps reach about 1.2 to 1.5 x Nyquist at best. A Fourier
   crop makes the pixel larger (coarser).

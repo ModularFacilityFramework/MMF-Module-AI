@@ -26,7 +26,8 @@ their job to confirm (ask for the project and job at the end, with ask_user).
    view and Nyquist of a map or extraction: as the job results give them (map box and pixel, particle pixel, the
    input particles' job); never recompute them, and say which job each comes from. Judge each result
    against what that microscope and camera can give (the expected resolution for the voltage, Nyquist from the
-   pixel size). A resolution beyond Nyquist, or far better than the instrument usually gives, is a warning sign.
+   pixel size). A resolution beyond Nyquist, or far better than the instrument usually gives, is a warning sign. Use the
+   resolution words and the usual apoferritin numbers in `processing-rules.md`; compare numbers only from the same records.
 3. **Judge** with the data-quality and refinement rules in the cryosparc-parameters skill's `processing-rules.md`
    (read_skill_file with skill cryosparc-parameters) and, when unsure, `cryoem_search` (for example "cFAR low preferred
    orientation", "FSC dip corrected mask too tight").
