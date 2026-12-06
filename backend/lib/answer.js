@@ -634,9 +634,10 @@ function startAnswer(coreApi, { user, root, chatId, think, limits }) {
         && (body.tools || []).some(d => d.function && d.function.name === 'cryoem_search')
         && (g.tools.some(t => t.ok && t.fn === 'load_skill' && /cryosparc-(troubleshoot|assess|parameters)/.test(t.call || ''))
           || /cryosparc-(troubleshoot|assess|parameters)/.test(String((started && started.name) || '')));
-      const SEARCH_NUDGE = '(System note: before answering or asking, search the cryoSPARC forum and guide with cryoem_search for this problem or choice, '
-        + 'then give the whole answer with the links of the pages you used (if no job was named, the usual causes and fixes first, then ask for the job). '
-        + 'No narration; do not mention this note.)';
+      // The answer written so far stays: the model searches and adds the sources (and corrects what the pages contradict).
+      const SEARCH_NUDGE = '(System note: your answer above stays as it is. Now search the cryoSPARC forum and guide with cryoem_search for this problem or choice, '
+        + 'then write ONLY what to add: a short "Sources" part with the links of the pages you used and what they say, and a correction if a page contradicts the answer above '
+        + '(if no job was named and you asked for one, first give the usual causes and fixes from the pages). Do not repeat the answer; no narration; do not mention this note.)';
       const handlers = {
         signal: g.abort.signal,
         onUsage: (u) => {
@@ -735,7 +736,6 @@ function startAnswer(coreApi, { user, root, chatId, think, limits }) {
           // A cryo-EM processing answer with no forum/guide search: once, back to search and cite.
           if (needsSearch()) {
             srcNudged = true;
-            replaceFrom = roundFrom;
             body.messages.push({ role: 'assistant', content: said }, { role: 'user', content: SEARCH_NUDGE });
             continue;
           }
@@ -765,7 +765,8 @@ function startAnswer(coreApi, { user, root, chatId, think, limits }) {
           if (ask && needsSearch()) {
             srcNudged = true;
             gens.flush(g);
-            replaceFrom = roundFrom;
+            if (ask.question && !g.content.includes(ask.question)) gens.add(g, 'content', `${g.content.trim() ? '\n\n' : ''}${ask.question}`);
+            gens.flush(g);
             body.messages.push({ role: 'assistant', content: g.content.slice(roundFrom) || '(asked the person)' }, { role: 'user', content: SEARCH_NUDGE });
             continue;
           }
