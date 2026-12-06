@@ -113,6 +113,10 @@ function cameraOwn(ev, specs) {
   const gains = ev.filter(F.gain);
   if (gains.some(g => /\.dm4$/i.test(`${g.value} ${g.file}`))) narrow(st, `a .dm4 gain reference (${where(gains[0])}): Gatan's own format`, specs.filter(c => c.maker === 'Gatan').map(c => c.model), 'medium');
   else if (gains.length) st.clues.push({ clue: `gain reference ${gains.map(g => g.file || g.value).join(', ')}`, grade: 'none', effect: 'its type is written by more than one camera: says nothing alone', decisive: false });
+  const gw = ev.find(e => /^gain_width$/i.test(e.field));
+  const gh = ev.find(e => /^gain_height$/i.test(e.field));
+  const gdims = gw && gh ? size(gw.value, gh.value) : null;
+  if (gdims) narrow(st, `gain reference ${gdims.replace('x', ' x ')} px (${where(gw)})`, specs.filter(c => c.sizes.includes(gdims)).map(c => c.model), 'medium');
   const docs = ev.filter(F.doc);
   const inDoc = specs.filter(c => docs.some(d => named(d.value, c.model))).map(c => c.model);
   if (inDoc.length) narrow(st, `the collection document names ${inDoc.join(', ')} (${where(docs[0])}; typed by a person)`, inDoc, 'medium');
@@ -142,8 +146,12 @@ function assess(microscopes, evidence) {
   const voltConflict = kvs.length > 1 ? `the records disagree on the voltage: ${volts.map(x => `${x.kv} kV from ${said(x.e)}`).join('; ')}` : null;
 
   // --- camera, step 1: named in the XML?
-  const camNames = xml.filter(F.camName);
-  const camModels = xml.filter(F.camModel);
+  // The camera used: the movie XML's own fields. Detectors[<name>].CommercialName lists every detector EPU knows, so
+  // only the entry of the camera used counts; the session file's camera names (it may list several) are not used.
+  const movieXml = ev.filter(e => e.source === 'epu_movie_xml');
+  const camNames = movieXml.filter(F.camName);
+  const usedName = camNames[0] ? tidy(camNames[0].value).toLowerCase() : null;
+  const camModels = movieXml.filter(e => F.camModel(e) && (/^custom\//i.test(e.field) || !e.note || (usedName && String(e.note).toLowerCase().includes(`[${usedName}]`))));
   const camOwn = cameraOwn(ev, specs);
   const cam = { verdict: null, name: camNames[0] ? tidy(camNames[0].value) : null, model: null, used: [], clues: [], contradictions: [], cands: [] };
   const distinct = rows => [...new Set(rows.map(e => tidy(e.value).toLowerCase()))];
