@@ -642,6 +642,8 @@ function startAnswer(coreApi, { user, root, chatId, think, limits }) {
         && (g.tools.some(t => t.ok && t.fn === 'load_skill' && /cryosparc-(troubleshoot|assess|parameters)/.test(t.call || ''))
           || /cryosparc-(troubleshoot|assess|parameters)/.test(String((started && started.name) || '')));
       // The answer written so far stays: the model searches and adds the sources (and corrects what the pages contradict).
+      const ASK_SEARCH_NUDGE = '(System note: before asking, search the cryoSPARC forum and guide with cryoem_search for this problem, then write the whole answer: '
+        + 'the usual causes and fixes from the pages you read, with their links, and only then your question (with ask_user). No narration; do not mention this note.)';
       const SEARCH_NUDGE = '(System note: your answer above stays as it is. Now search the cryoSPARC forum and guide with cryoem_search for this problem or choice, '
         + 'then write ONLY what to add: a short "Sources" part with the links of the pages you used and what they say (quote their numbers as written; do not compute, '
         + 'convert or compare any numbers), and a correction if a page contradicts the answer above '
@@ -682,7 +684,7 @@ function startAnswer(coreApi, { user, root, chatId, think, limits }) {
       let scopeNudged = false;
       const scopeProblem = (text) => {
         if (scopeNudged || clickHandled) return null;
-        const specific = SPECIFIC_RE.test(`${question || ''}\n${text}`) || entriesNow().some(t => t.fn === 'cryoem_microscope' || t.fn === 'cryoem_camera');
+        const specific = SPECIFIC_RE.test(String(question || '')) || entriesNow().some(t => t.fn === 'cryoem_microscope' || t.fn === 'cryoem_camera');
         const offeredNow = new Set((body.tools || []).map(d => d.function && d.function.name));
         // A claim that a checking tool was used, with no such call in this answer: redone with the tools.
         const claim = TOOL_CLAIM_RE.exec(text);
@@ -773,12 +775,11 @@ function startAnswer(coreApi, { user, root, chatId, think, limits }) {
           }
           // A question to the person before the cryo-EM processing answer searched the forum and guide: search first.
           if (ask && needsSearch()) {
+            // The model asked before answering: its draft is replaced by the full answer it now writes (sources, then the question).
             srcNudged = true;
             gens.flush(g);
-            if (ask.question && !g.content.includes(ask.question)) gens.add(g, 'content', `${g.content.trim() ? '\n\n' : ''}${ask.question}`);
-            gens.add(g, 'content', '\n\n');
-            gens.flush(g);
-            body.messages.push({ role: 'assistant', content: g.content.slice(roundFrom) || '(asked the person)' }, { role: 'user', content: SEARCH_NUDGE });
+            replaceFrom = roundFrom;
+            body.messages.push({ role: 'assistant', content: `${g.content.slice(roundFrom)}\n\n${(ask && ask.question) || ''}`.trim() || '(asked the person)' }, { role: 'user', content: ASK_SEARCH_NUDGE });
             continue;
           }
           if (ask) {
@@ -897,7 +898,7 @@ function startAnswer(coreApi, { user, root, chatId, think, limits }) {
       // Still a microscope or site no verdict supports (after the one chance to fix it): the person is told, so it never
       // stands as a fact from the records.
       if (g.content && !clickHandled && DATA_RE.test(`${question || ''}\n${g.content}`)
-        && (SPECIFIC_RE.test(`${question || ''}\n${g.content}`) || entriesNow().some(t => t.fn === 'cryoem_microscope' || t.fn === 'cryoem_camera'))) {
+        && (SPECIFIC_RE.test(String(question || '')) || entriesNow().some(t => t.fn === 'cryoem_microscope' || t.fn === 'cryoem_camera'))) {
         const left = scopesUnverified(g.content, entriesNow());
         if (left.length) {
           // The lines (or sentences) that make the unsupported claim are taken out, so it never stands in the answer.
