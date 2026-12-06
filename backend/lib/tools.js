@@ -12,6 +12,7 @@ const safety = require('./safety');
 const docs = require('./docs');
 const slurmTools = require('./slurmTools');
 const webTools = require('./webTools');
+const cryoemSearch = require('./cryoemSearch');
 const mcp = require('./mcp');
 const sandboxTools = require('./sandboxTools');
 const dbTools = require('./dbTools');
@@ -198,6 +199,7 @@ const CATALOGUE = [
   ...docs.TOOLS,
   ...slurmTools.TOOLS,
   ...webTools.TOOLS,
+  ...cryoemSearch.TOOLS,
   ...sandboxTools.TOOLS,
   ...structureTools.TOOLS,
   ...cryoemTools.TOOLS,

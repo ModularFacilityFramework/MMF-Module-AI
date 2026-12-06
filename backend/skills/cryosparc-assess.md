@@ -1,0 +1,33 @@
+---
+name: cryosparc-assess
+description: Judges the person's cryoSPARC results and data quality - 2D classes, FSC/GSFSC and resolution, orientation distribution, CTF fits, motion, ice, dose and defocus - against the dataset's facts and the cryoSPARC guide and forum, and suggests the next job.
+groups: cryoEM
+command: assess
+when: The person asks whether their data or a result is good, what the FSC, resolution, B-factor, orientation, CTF fit, motion or ice of a job says, whether to keep going, or what to do next in the processing.
+examples:
+  - /assess P67 W2
+  - Is my refinement J122 good?
+  - What does this FSC curve mean?
+  - Is my data good enough, how is the ice and the CTF fit?
+  - What should I do next after 2D classification?
+---
+# Assess results and data quality
+
+## Steps
+1. **Read the jobs**: `cryosparc_jobs` for the workspace (the chain), then `cryosparc_job_results` for the jobs that
+   matter (CTF/curate for data quality; 2D for classes; refinements for FSC, resolution, B-factor, orientation) and
+   `cryosparc_job_details` for their parameters. Never guess job numbers or numbers.
+2. **Facts**: microscope and camera (`cryoem_microscope`, `cryoem_camera`), pixel size and dose. Judge each result
+   against what that microscope and camera can give (the expected resolution for the voltage, Nyquist from the
+   pixel size). A resolution beyond Nyquist, or far better than the instrument usually gives, is a warning sign.
+3. **Judge** with the data-quality and refinement rules in the cryosparc-parameters skill's `processing-rules.md`
+   (read_skill_file with skill cryosparc-parameters) and, when unsure, `cryoem_search` (for example "cFAR low preferred
+   orientation", "FSC dip corrected mask too tight").
+4. **Answer** in this order:
+   - **Verdict** in one line (good / usable with caveats / poor), with the numbers that decide it and their job numbers;
+   - **What each number means** briefly (GSFSC 0.143 resolution; gap between loose and tight mask FSC; a dip in the
+     corrected curve; the orientation diagnostics; CTF fit spread; motion; ice);
+   - **Next job**: one concrete next step with its main parameters (offer to plan it: approved job types only, after
+     the person's click); if the data are the problem, say what to change at the microscope next time;
+   - **Sources**: the guide or forum pages used, as links.
+5. Numbers that no tool returned are "not available"; never estimate them.

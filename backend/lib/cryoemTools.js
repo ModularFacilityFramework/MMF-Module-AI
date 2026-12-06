@@ -628,6 +628,43 @@ const JOB_TOOLS = [
   },
   {
     ...ro,
+    key: 'cryosparc_job_details',
+    name: 'cryoSPARC: job details and event log',
+    what: 'Reads one cryoSPARC job\'s parameters (those changed from the default first), its inputs, its error message and the last lines of its event log, through the CryoEM module, with the person\'s own rights.',
+    example: 'Why did J84 fail?',
+    sees: 'Only projects the CryoEM module shows this person; no server paths.',
+    definition: {
+      name: 'cryosparc_job_details',
+      description: 'One cryoSPARC job: status, error message, parameters (changed ones marked), inputs, times, lane, GPUs and the last event-log lines. Use it to diagnose a failed or poor job, then search the exact error with cryoem_search.',
+      parameters: { type: 'object', properties: { project: { type: 'string', description: 'Project uid, e.g. P67' }, job: { type: 'string', description: 'Job uid, e.g. J84' }, events: { type: 'integer', description: 'How many of the last event-log lines (default 60, at most 120)' } }, required: ['project', 'job'] }
+    },
+    labelFor: a => `cryoSPARC job details ${[a.project, a.job].filter(Boolean).join(' ')}`,
+    target: a => [a.project, a.job].filter(Boolean).join(' ').slice(0, 100),
+    maxResultChars: 14000,
+    run: async (args, ctx) => {
+      const p = String(args.project || '').trim().toUpperCase();
+      const j = String(args.job || '').trim().toUpperCase();
+      if (!UID_RE.test(p) || !JUID_RE.test(j)) throw new Error('give the project and job, e.g. P67 and J84');
+      const d = await call(ctx, 'GET', `/external/cryosparc/projects/${p}/jobs/${j}/details`);
+      const n = Math.min(120, Math.max(5, Number(args.events) || 60));
+      const params = Array.isArray(d.params) ? d.params : [];
+      const changed = params.filter(x => x.changed);
+      const events = (Array.isArray(d.events) ? d.events : []).slice(-n);
+      const when = x => (x ? formatDateTime(x) : '');
+      return [
+        `cryoSPARC job ${p} ${d.uid || j}: ${line(d.type, d.title, d.status, d.lane && `lane ${d.lane}`, d.gpus !== undefined && d.gpus !== null && `${d.gpus} GPU(s)`)}`,
+        line(d.queuedAt && `queued ${when(d.queuedAt)}`, d.startedAt && `started ${when(d.startedAt)}`, d.endedAt && `ended ${when(d.endedAt)}`),
+        d.error ? `ERROR: ${String(d.error).slice(0, 4000)}` : '',
+        Array.isArray(d.inputs) && d.inputs.length ? `Inputs: ${d.inputs.map(i => line(i.slot || i.key, i.job, i.output, i.items !== undefined && `${i.items} items`)).join('; ')}` : '',
+        changed.length ? `Parameters changed from the default: ${changed.map(x => `${x.title || x.name} = ${JSON.stringify(x.value)} (default ${JSON.stringify(x.default)})`).join('; ')}` : (params.length ? 'Parameters: all at their defaults.' : ''),
+        params.length > changed.length ? `Other parameters: ${params.filter(x => !x.changed).slice(0, 60).map(x => `${x.title || x.name} = ${JSON.stringify(x.value)}`).join('; ')}` : '',
+        events.length ? `Event log, last ${events.length} lines:\n${events.map(e => `${when(e.at)} ${e.type && e.type !== 'text' ? `[${e.type}] ` : ''}${String(e.text || '').slice(0, 500)}`).join('\n')}` : 'Event log: none returned.',
+        (d.problems || []).length ? `Not available: ${d.problems.join('; ')}` : ''
+      ].filter(Boolean).join('\n');
+    }
+  },
+  {
+    ...ro,
     key: 'cryosparc_job_results',
     name: 'cryoSPARC job: results',
     what: 'Reads one cryoSPARC job\'s results through the CryoEM module: status, counts (exposures, particles), resolution (GSFSC 0.143), FSC, B-factor, 2D classes, local resolution.',

@@ -240,4 +240,4 @@ const TOOLS = [
   }
 ];
 
-module.exports = { TOOLS, PROMPT, isPublic, checkUrl, readable, fetchPage };
+module.exports = { TOOLS, PROMPT, isPublic, checkUrl, readable, fetchPage, guarded };
