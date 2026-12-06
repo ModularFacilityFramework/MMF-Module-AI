@@ -13,6 +13,11 @@ examples:
 ---
 # Diagnose a cryoSPARC job
 
+## No job named? Answer first
+If the person describes a problem but names no project or job, do NOT stop to ask. Search with `cryoem_search`
+(the error words or the symptom), give the usual causes and fixes from what you read, with links, then offer to read
+their job to confirm (ask for the project and job at the end, with ask_user).
+
 ## Steps
 1. **Read the job**: `cryosparc_job_details` (project and job). Note the status, the ERROR, the last event-log lines
    (the first error line and the line before it matter most), the parameters changed from the default, the inputs and
@@ -33,7 +38,12 @@ examples:
 ## Common causes (check, do not assume)
 - Out of GPU memory (cufftAllocFailed, CUDA out of memory): box too large; Fourier crop at extraction, fewer GPUs per
   job sharing a card, or the low-memory mode of the job.
-- Queued for long: no free GPU on the lane, or the person's GPU limit; not an error.
+- Queued for long: no free GPU on the lane, the person's GPU limit, or the job waits for its inputs to finish; not an
+  error. Check the queue message in `cryosparc_jobs` / `cryosparc_job_details`, and the cluster with the SLURM tools if offered.
+- FileNotFoundError on a movie or micrograph: the files the Import job linked were moved or renamed (cryoSPARC links, it
+  does not copy). `cryoem_microscope` / `rawdata_datasets` show when a workspace's movies are no longer in a dataset MFF
+  lists. Fix: make the old path valid again (ask the facility for a link from the old place) or re-import from the new
+  place and redo the jobs after it.
 - Waiting: Curate Exposures without a cut-off, Select 2D without a selection: a person must act.
 - Inputs: particles from one job with micrographs of another; a missing or wrong gain (flip/rotation); wrong pixel size.
 - Junk 2D classes: wrong particle diameter or box, too few particles per class, picking on ice or carbon, wrong

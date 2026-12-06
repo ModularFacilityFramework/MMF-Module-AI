@@ -13,6 +13,11 @@ examples:
 ---
 # Assess results and data quality
 
+## No job named? Answer first
+If the person asks about a result or numbers but names no project or job, do NOT stop to ask. Search with `cryoem_search`
+(the error words or the symptom), give the usual causes and fixes from what you read, with links, then offer to read
+their job to confirm (ask for the project and job at the end, with ask_user).
+
 ## Steps
 1. **Read the jobs**: `cryosparc_jobs` for the workspace (the chain), then `cryosparc_job_results` for the jobs that
    matter (CTF/curate for data quality; 2D for classes; refinements for FSC, resolution, B-factor, orientation) and

@@ -39,6 +39,11 @@
 - Per-particle defocus and global CTF refinement (tilt, trefoil; anisotropic magnification for high resolution) after a
   first good map.
 
+## B-factor (Guinier, from the refinement)
+- cryoSPARC gives it as a negative number (-92 A^2). Compare its size: a larger size means the signal falls faster with
+  resolution (more motion, worse ice, flexibility, or a worse microscope/camera), not over-sharpening. It is used to
+  sharpen the map. Typical sizes: about 50 to 100 A^2 for a good rigid sample at 300 kV; larger at 100 to 200 kV.
+
 ## Data quality (what is usual, not a rule)
 - Total dose about 40 to 60 e/A^2 for single particles.
 - Defocus range about 0.5 to 2.5 um underfocus; a wider spread is fine, a single value is not.

@@ -115,8 +115,11 @@ const TOOL = {
     if (flagged) throw new Error(`the safety check stopped this search (${flagged})`);
     const only = ['forum', 'guide', 'cryoem101'].includes(args.sources) ? args.sources : 'all';
     const ts = terms(query);
+    // The forum's own search wants every word: with nothing found, it tries again with the most specific words.
+    const shortQ = ts.slice().sort((a, b) => b.length - a.length).slice(0, 3).join(' ');
+    const forumAll = async () => { const f = await forumFind(query).catch(() => []); return f.length || ts.length <= 3 ? f : forumFind(shortQ).catch(() => []); };
     const [forum, guide, c101, relion] = await Promise.all([
-      only === 'all' || only === 'forum' ? forumFind(query).catch(() => []) : [],
+      only === 'all' || only === 'forum' ? forumAll() : [],
       only === 'all' || only === 'guide' ? guideFind(ctx.cfg, query).catch(() => []) : [],
       only === 'all' || only === 'cryoem101' ? cryoem101Find(ctx.cfg, query).catch(() => []) : [],
       only === 'all' ? relionFind(ctx.cfg, query).catch(() => []) : []

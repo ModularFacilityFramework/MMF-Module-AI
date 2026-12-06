@@ -511,6 +511,7 @@ function startAnswer(coreApi, { user, root, chatId, think, limits }) {
       let calls = 0;
       const spent = { completion_tokens: 0 };
       let replaceFrom = null;
+      const searchRead = []; // pages cryoem_search read in this answer: { title, url }
       const handlers = {
         signal: g.abort.signal,
         onUsage: (u) => {
@@ -639,6 +640,7 @@ function startAnswer(coreApi, { user, root, chatId, think, limits }) {
           // Every tool use, per answer: the tool and what it was used on (a doc
           // or skill name), never the question, the arguments or the result.
           logTool(c.name, res);
+          if (c.name === 'cryoem_search' && res.ok) searchRead.push(...[...res.text.matchAll(/^\[\d+\] ([^\n]+)\n(https?:\/\/\S+)$/gm)].map(m => ({ title: m[1], url: m[2] })));
           let text = res.text;
           const budget = Math.max(200, Math.floor(room * 2)); // characters; about 3 per token
           if (text.length > budget) text = `${text.slice(0, budget)}\n(cut: no more room)`;
@@ -706,6 +708,13 @@ function startAnswer(coreApi, { user, root, chatId, think, limits }) {
         body.messages.push({ role: 'user', content: '(System note: you used tools but wrote no answer. Write your answer to the person now, from the tool results above.)' });
         arm(limits.firstTokenTimeoutS, 'The AI did not start answering in time.');
         await vllm.streamChat(o.cfg, body, handlers);
+        gens.flush(g);
+      }
+      // cryoem_search read pages, but the answer links none of them: the backend lists them, so every answer is sourced.
+      if (searchRead.length && g.content && !searchRead.some(s => g.content.includes(s.url.replace(/^https?:\/\//, '').split('/').slice(0, 3).join('/')))) {
+        const seen = new Set();
+        const list = searchRead.filter(s => (seen.has(s.url) ? false : seen.add(s.url))).slice(0, 6);
+        gens.add(g, 'content', `\n\n**Sources read for this answer:**\n${list.map(s => `- [${s.title.replace(/[[\]]/g, '')}](${s.url})`).join('\n')}`);
         gens.flush(g);
       }
       // The verdicts the system ran for this question, as they are, under the answer.
