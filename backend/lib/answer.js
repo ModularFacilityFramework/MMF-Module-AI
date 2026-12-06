@@ -62,7 +62,17 @@ const CHECKS = [
 function verdictsOf(entries, c) {
   const out = [];
   for (const t of entries) {
-    if (!t || t.fn !== c.fn || !t.ok) continue;
+    if (!t || !t.ok) continue;
+    // Each tool also states the other's verdict in one line ("Camera: K3 (inferred ...)", "Microscope: Tundra (confirmed)").
+    const other = CHECKS.find(x => x.fn === t.fn && x !== c);
+    if (other) {
+      const r = String(t.result || '');
+      const head = new RegExp(`^${other.head} of ([^\\n]+?):\\s*$`, 'm').exec(r);
+      const line = new RegExp(`^${c.head}: ([^(\\n]+?) \\((?:confirmed|inferred)`, 'm').exec(r);
+      if (head && line) out.push({ targets: [...head[1].matchAll(TARGET_RE)].map(m => m[0].toLowerCase()).filter(x => !/^p\d+$/.test(x)), name: line[1].trim() });
+      continue;
+    }
+    if (t.fn !== c.fn) continue;
     const r = String(t.result || '');
     const head = new RegExp(`^${c.head} of ([^\\n]+?):\\s*$`, 'm').exec(r);
     const targets = head ? [...head[1].matchAll(TARGET_RE)].map(m => m[0].toLowerCase()).filter(x => !/^p\d+$/.test(x)) : [];
@@ -95,7 +105,7 @@ function scopesUnverified(text, entries) {
         if (NEGATED.test(seg.slice(Math.max(0, m.index - 60), m.index))) continue;
         found.push(ts.length ? `${m[0]} (for ${ts[0].toUpperCase()})` : m[0]);
       }
-      if (c.sites) for (const m of seg.matchAll(SITE_RE)) found.push(m[1] || m[2]);
+      if (c.sites) for (const m of seg.matchAll(SITE_RE)) if (!NEGATED.test(seg.slice(Math.max(0, m.index - 60), m.index + m[0].length - (m[1] || m[2]).length))) found.push(m[1] || m[2]);
     }
   }
   const seen = new Set();
@@ -445,7 +455,7 @@ function startAnswer(coreApi, { user, root, chatId, think, limits }) {
           + (have.length ? `Call ${have.join(' and/or ')} for each dataset or workspace concerned if you have not, then give` : 'Those tools are not switched on, so give')
           + ' the answer again naming only what a VERDICT identified; where it cannot tell (or no tool can check), say so without naming one. '
           + 'A title, a dataset name, the person\'s words, the microscope (for a camera), the voltage or what is usual is not evidence. '
-          + 'Do not mention this note or apologise: just give the answer.)';
+          + 'Write the answer as if for the first time: do not mention this note, and do not say that you are correcting, rechecking or apologising.)';
       };
       for (let round = 0; ; round++) {
         arm(limits.firstTokenTimeoutS, 'The AI did not start answering in time.');

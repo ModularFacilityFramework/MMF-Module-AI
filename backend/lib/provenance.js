@@ -301,11 +301,11 @@ function scopeText(target, microscopes, evidence, problems, a) {
   else if (s.verdict === 'recorded') lines.push(`VERDICT: recorded, not matched - the records name the instrument as: ${s.used.map(said).join('; ')}. MFF has no list of the facility's microscopes to match it to.`);
   else if (s.verdict === 'inferred') lines.push(`VERDICT: inferred (${s.confidence} confidence) - ${s.microscope.name}${volts(s.microscope)}. No record names the microscope; the clues below lead to it. Say "inferred", with the clues, and that the data could come from a microscope not on the facility's list.`);
   else lines.push(`VERDICT: cannot tell - ${s.cands.length > 1 ? `the clues leave more than one microscope` : s.contradictions.length ? 'the records disagree' : 'no record or clue narrows it down'}.`, ...(s.cands.length ? [`Candidates left: ${s.cands.join(', ')}.`] : []));
+  lines.push(`Camera: ${a.cam.verdict === 'confirmed' ? `${a.cam.model || a.cam.name} (confirmed${a.cam.name && a.cam.model ? `, EPU name ${a.cam.name}` : ''})` : a.cam.verdict === 'inferred' ? `${a.cam.model} (inferred, ${a.cam.confidence} confidence)` : 'cannot tell'} - see cryoem_camera for its clues.`);
   if (s.clues.length) lines.push(`Clues${s.verdict === 'confirmed' ? ' (cross-checks)' : ''}:`, ...clueLines(s.clues));
   if (s.contradictions.length) lines.push('Contradictions (tell the person):', ...s.contradictions.map(c => `- ${c}`));
   s.notes.forEach(n => lines.push(`Note: ${n}.`));
   if (a.facts.length) lines.push(`Facts: ${a.facts.join('; ')}.`);
-  lines.push(`Camera: ${a.cam.verdict === 'confirmed' ? `${a.cam.model || a.cam.name} (confirmed${a.cam.name && a.cam.model ? `, EPU name ${a.cam.name}` : ''})` : a.cam.verdict === 'inferred' ? `${a.cam.model} (inferred, ${a.cam.confidence} confidence)` : 'cannot tell'} - see cryoem_camera for its clues.`);
   if ((problems || []).length) lines.push(`Problems reading: ${problems.join('; ')}`);
   lines.push(`Records read: ${evidence.length ? evidence.map(said).join('; ') : 'none'}.`);
   lines.push(`The facility's microscopes: ${microscopes.length ? microscopes.map(m => `${m.name}${voltsOf(m).length ? ` ${voltsOf(m).join('/')} kV` : ''}`).join('; ') : 'none on record'}.`);
@@ -324,6 +324,7 @@ function cameraText(target, evidence, problems, a) {
   } else {
     lines.push(`VERDICT: cannot tell - ${c.cands.length > 1 ? 'the clues leave more than one camera' : c.contradictions.length ? 'the records disagree' : 'no record or clue narrows it down'}.`, ...(c.cands.length ? [`Candidates left: ${c.cands.join(', ')}.`] : []));
   }
+  lines.push(`Microscope: ${a.scope.verdict === 'confirmed' ? `${a.scope.microscope.name} (confirmed)` : a.scope.verdict === 'inferred' ? `${a.scope.microscope.name} (inferred, ${a.scope.confidence} confidence)` : 'not known'} - see cryoem_microscope.`);
   if (c.clues.length) lines.push('Clues:', ...clueLines(c.clues));
   if (c.contradictions.length) lines.push('Contradictions (tell the person):', ...c.contradictions.map(x => `- ${x}`));
   const loc = a.camSettings.find(e => /cameralocation$/i.test(e.field));
@@ -336,7 +337,6 @@ function cameraText(target, evidence, problems, a) {
   const rest = a.camSettings.filter(e => !/cameralocation$|electroncount(ed|ingenabled)$/i.test(e.field));
   if (rest.length) lines.push(`Camera settings: ${rest.map(e => `${e.field} = ${e.value}${e.unit ? ` ${e.unit}` : ''}`).join('; ')}.`);
   if (a.facts.length) lines.push(`Facts: ${a.facts.join('; ')}.`);
-  lines.push(`Microscope: ${a.scope.verdict === 'confirmed' ? `${a.scope.microscope.name} (confirmed)` : a.scope.verdict === 'inferred' ? `${a.scope.microscope.name} (inferred, ${a.scope.confidence} confidence)` : 'not known'} - see cryoem_microscope.`);
   if ((problems || []).length) lines.push(`Problems reading: ${problems.join('; ')}`);
   lines.push('Name the camera only as this VERDICT says (confirmed, or inferred with its clues and confidence, or the candidates left). A file format alone, the microscope alone or what is usual is not evidence.');
   return lines.join('\n');
