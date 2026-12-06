@@ -52,7 +52,7 @@ const words = s => String(s).toLowerCase().split(/[^a-z0-9]+/).filter(Boolean);
 const TARGET_RE = /\b(?:[PWJ]\d{1,7}|dataset \d+|[A-Za-z0-9]+(?:_[A-Za-z0-9]+){2,})\b/g;
 // Camera and detector names (cryoem_camera must decide them).
 const CAMERA_RE = /\b(bm-falcon|ef-falcon|falcon(?:\s?(?:4i|4|3ec|3|c|ii|iii|iv))?|k2|k3|ceta(?:-?[fdm])?|bioquantum|selectris(?:\s?x)?|gatan|apollo|eagle)\b/i;
-const NEGATED = /\b(?:not|no|never|neither|nor|isn't|wasn't|aren't|weren't|cannot|can't|rather than|instead of)\b[^.;:|]*$/i;
+const NEGATED = /(?:\b(?:not|no|never|neither|nor|cannot|rather than|instead of)\b|n't\b)[^.;:|]*$/i;
 const CHECKS = [
   { fn: 'cryoem_microscope', head: 'Microscope', re: new RegExp(SCOPE_RE.source, 'gi'), sites: true },
   { fn: 'cryoem_camera', head: 'Camera', re: new RegExp(CAMERA_RE.source, 'gi'), sites: false }
