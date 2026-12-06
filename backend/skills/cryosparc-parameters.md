@@ -18,7 +18,8 @@ examples:
    (`cryosparc_job_details` or `cryosparc_job_results`) or `cryosparc_export_options`; the microscope and camera
    (`cryoem_microscope`, `cryoem_camera`); the particle size from the person or the literature (`structure-literature-check`).
 2. **Work it out** with the rules in `processing-rules.md` (read it with read_skill_file), with the calculator for
-   numbers. Show the arithmetic in one line each (for example "1.6 x 150 A / 0.574 A/px = 418 -> 420 px").
+   numbers. Show the arithmetic in one line each (for example "1.6 x 150 A / 0.574 A/px = 418 -> 420 px"; "Fourier crop
+   600 -> 256: 600 x 0.287 / 256 = 0.67 A/px, Nyquist 1.35 A"). A Fourier crop never cuts the particle.
 3. **Check** against the cryoSPARC guide or forum with `cryoem_search` when a choice is not routine (very small or very
    large particle, membrane protein, filament, low symmetry, unusual camera mode).
 4. **Answer** with a short table: parameter (as cryoSPARC names it), value, why. Say which values are defaults. Offer to

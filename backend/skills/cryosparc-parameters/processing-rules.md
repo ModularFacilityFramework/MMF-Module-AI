@@ -13,11 +13,19 @@
   at the picks in cryoSPARC. Too many picks on ice or carbon edges: raise the thresholds; few picks: lower them.
 
 ## Box and Fourier crop (Extract From Micrographs)
-- Box = about 1.5 to 2 x the longest particle dimension / micrograph pixel size, even number; larger (2 to 2.5x) for
-  high resolution at high defocus (CTF delocalisation) or a flexible particle.
-- Fourier crop for early 2D/3D (faster, less memory): to a box giving about 1.5 to 3 A/px; re-extract or use the full box
-  for the final refinement. The crop box must be even and smaller than the box.
-- A box over about 1024 px needs a lot of GPU memory: Fourier crop, or check the GPU first.
+- Box (px) = about 1.5 to 2 x the longest particle dimension / micrograph pixel size, rounded to an even number; up to
+  2.5x for high resolution at high defocus (CTF delocalisation) or a flexible particle. The box's field of view is
+  box x micrograph pixel (A).
+- Fourier crop does NOT cut the particle: the field of view stays the same (box x pixel); only the pixel grows.
+  New pixel = box x micrograph pixel / crop. Nyquist = 2 x new pixel. Choose crop = box x pixel / new pixel wanted,
+  rounded to an even number smaller than the box.
+- New pixel wanted: for picking checks, 2D and ab initio about 1 to 2 A/px (fast, low memory); for the final refinement
+  no crop, or a pixel below 1/3 of the resolution hoped for (2.5 A -> 0.8 A/px or smaller).
+- Worked example (P67 W2, apoferritin 120 A, micrograph pixel 0.287 A after EER upsampling 2): box 600 px
+  (172 A, 1.4x; used for the 2.58 A map) to 840 px (241 A, 2x). Crop 600 -> 256: new pixel 600 x 0.287 / 256 = 0.67 A,
+  Nyquist 1.35 A (used in P67). Crop 840 -> 128: new pixel 1.88 A for fast 2D.
+- Compute every value with the calculator and show it in one line each.
+- A box over about 1024 px needs a lot of GPU memory: crop, or check the GPU first.
 
 ## 2D classification
 - Number of classes: about 50 to 200; roughly one class per 1,000 to 3,000 particles in early rounds (so 100 to 150 for

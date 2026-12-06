@@ -34,8 +34,9 @@ You never create other job types, never change other settings, and never kill, c
 ## Defaults (change them here)
 - **Particle diameter:** the person's protein; apoferritin: min 120 Å, max 150 Å (nothing to calculate: use these).
 - **Box (px):** about 1.5 to 2 times the largest diameter divided by the micrograph pixel size, rounded to an even number
-  (apoferritin at 0.287 Å/px: 600). Fourier crop (optional) to a smaller even box so the final pixel is about 0.6 to 1 Å
-  (600 -> 256 gives 0.67 Å/px). Say the final pixel size and its Nyquist limit (2 × pixel) in the plan.
+  (apoferritin at 0.287 Å/px: 600). Fourier crop (optional) to a smaller even box: it keeps the field of view and makes
+  the pixel larger (new pixel = box × pixel / crop): about 0.6 to 1 Å for a high-resolution target like apoferritin
+  (600 -> 256 gives 0.67 Å/px), 1 to 2 Å for fast 2D. Say the final pixel size and its Nyquist limit (2 × pixel) in the plan.
   Apoferritin, ready to use: micrographs 0.287 Å/px -> box 600, crop 256 (0.67 Å/px); 0.349 Å/px -> box 600, crop 300 (0.70 Å/px);
   0.9 Å/px (no upsampling) -> box 256, no crop. Use the calculator only for another pixel size, once.
 - **2D classes:** 50 classes; mask diameter about 1.1 × the largest diameter (apoferritin 160 Å), or none.
