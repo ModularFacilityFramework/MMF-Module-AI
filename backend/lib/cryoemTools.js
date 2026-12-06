@@ -455,7 +455,9 @@ function statsText(s) {
   }
   if (s.kind === 'motion') {
     const m = s.totalMotion || {};
-    return [`Motion statistics: ${s.exposures ?? '?'} exposures${s.incomplete ? `, ${s.incomplete} incomplete` : ''}${s.movieFormat ? `, ${s.movieFormat}` : ''}${Array.isArray(s.movieShape) ? ` ${s.movieShape.join(' x ')}` : ''}${s.pixelSizeA ? `, ${s.pixelSizeA} Å/px` : ''}`,
+    return [`Motion statistics: ${s.exposures ?? '?'} exposures${s.incomplete ? `, ${s.incomplete} incomplete` : ''}${s.movieFormat ? `, ${s.movieFormat}` : ''}${Array.isArray(s.movieShape) ? ` ${s.movieShape.join(' x ')}` : ''}${s.pixelSizeA ? `, movie pixel ${s.pixelSizeA} Å` : ''}`,
+      (s.problems || []).length ? `Not in the record: ${s.problems.join('; ')}` : '',
+      s.outputPixelA ? `Output micrographs: micrograph pixel ${s.outputPixelA} A${Array.isArray(s.outputShape) ? `, ${s.outputShape.join(' x ')} px` : ''}${s.fcropFactor !== undefined && s.fcropFactor !== null ? `, Fourier crop factor ${s.fcropFactor}` : ''} (from the job's output)` : '',
       m.reliable === false ? `Total motion: not usable (${m.why || 'implausible values in the record'})`
         : m.px && `Total motion (approximate, from histograms): ${q(m.px, v => `${n(v, 1)} px`)}${m.A ? `; ${q(m.A, v => `${n(v, 1)} Å`)}` : ''}`].filter(Boolean).join('\n');
   }
@@ -468,10 +470,17 @@ function statsText(s) {
   if (s.kind === 'refinement') {
     const c = s.curves || {};
     const curve = (k, l) => (c[k] && (c[k].at0143A || c[k].at05A) ? `${l} ${c[k].at0143A ? `${n(c[k].at0143A)} Å (0.143)` : ''}${c[k].at05A ? `, ${n(c[k].at05A)} Å (0.5)` : ''}` : '');
-    return [line(s.gsfscA && `GSFSC resolution ${n(s.gsfscA)} Å`, s.symmetry && `symmetry ${s.symmetry}`, s.particlesUsed && `${s.particlesUsed} particles${s.particlesRejected ? ` (${s.particlesRejected} rejected)` : ''}`, s.boxPixels && `box ${s.boxPixels} px`, s.pixelSizeA && `${s.pixelSizeA} Å/px`),
+    return [line(s.gsfscA && `GSFSC resolution ${n(s.gsfscA, 4)} Å`, s.symmetry && `symmetry ${s.symmetry}`, s.particlesUsed && `${s.particlesUsed} particles${s.particlesRejected ? ` (${s.particlesRejected} rejected)` : ''}`),
+      line(s.boxPixels && `map box ${s.boxPixels} px`, s.pixelSizeA && `map pixel ${s.pixelSizeA} Å`, s.boxPixels && s.pixelSizeA && `field of view ${Math.round(s.boxPixels * s.pixelSizeA * 10) / 10} Å`, s.pixelSizeA && `Nyquist ${Math.round(2 * s.pixelSizeA * 1000) / 1000} Å`, s.particlePixelA && `particle pixel ${s.particlePixelA} Å`, s.inputParticlesJob && `particles from ${s.inputParticlesJob}`),
+      (s.problems || []).length ? `Not in the record: ${s.problems.join('; ')}` : '',
       ['noMask', 'sphericalMask', 'looseMask', 'tightMask', 'corrected'].some(k => c[k]) ? `FSC: ${[curve('noMask', 'no mask'), curve('sphericalMask', 'spherical'), curve('looseMask', 'loose'), curve('tightMask', 'tight'), curve('corrected', 'corrected')].filter(Boolean).join('; ')}` : '',
       line(s.guinierB !== undefined && s.guinierB !== null ? `Guinier B-factor ${n(s.guinierB, 1)} Å²` : null, s.cfar !== undefined && s.cfar !== null ? `cFAR ${n(s.cfar, 2)} (orientation: below about 0.5 suggests anisotropy)` : s.cfar === null ? 'cFAR not recorded (cryoSPARC before 5.0)' : null),
       Array.isArray(s.maskOutputs) && s.maskOutputs.length ? `Mask outputs: ${s.maskOutputs.join(', ')}` : ''].filter(Boolean).join('\n');
+  }
+  if (s.kind === 'extract') {
+    return [`Extraction: box ${s.boxPixels ?? '?'} px, Fourier crop ${s.cropPixels || 'none'}${s.particles ? `, ${s.particles} particles` : ''}`,
+      line(s.micrographPixelA && `micrograph pixel ${s.micrographPixelA} A (input micrographs)`, s.particlePixelA && `particle pixel ${s.particlePixelA} A (from the job's output)`, Array.isArray(s.particleShape) && `particle box ${s.particleShape.join(' x ')} px`, s.boxPixels && s.micrographPixelA && `field of view ${Math.round(s.boxPixels * s.micrographPixelA * 10) / 10} A`, s.particlePixelA && `Nyquist ${Math.round(2 * s.particlePixelA * 1000) / 1000} A`),
+      (s.problems || []).length ? `Not in the record: ${s.problems.join('; ')}` : ''].filter(Boolean).join('\n');
   }
   if (s.kind === 'class2d') {
     return line(`2D: ${s.classes ?? '?'} classes`, s.particles && `${s.particles} particles`, s.particlesRejected && `${s.particlesRejected} rejected`, s.meanClassEss && `mean class ESS ${n(s.meanClassEss, 2)}`, s.boxPixels && `box ${s.boxPixels} px`, s.pixelSizeA && `${s.pixelSizeA} Å/px`) + ' (per-class numbers only after a Select 2D)';
@@ -824,7 +833,98 @@ const CAMERA_TOOL = {
     return provenance.cameraText(`${target}${name}`, evidence, problems, provenance.assess(microscopes, evidence)) + unread;
   }
 };
-TOOLS.push(MICROSCOPE_TOOL, CAMERA_TOOL);
+// Box, Fourier crop, pixel, field of view and Nyquist, computed here from the job's real values (never by the model).
+const even = x => Math.max(2, 2 * Math.round(x / 2));
+const r2 = x => (Math.abs(x) < 1 ? Math.round(x * 1000) / 1000 : Math.round(x * 100) / 100);
+function boxTable(mpix, diameter, target) {
+  const rows = [];
+  for (const f of [1.5, 2, 2.5]) {
+    const box = even(f * diameter / mpix);
+    const fov = Math.round(box * mpix * 10) / 10;
+    const uses = [];
+    const fast = even(box * mpix / 1.5); // about 1.5 A/px for 2D / ab initio
+    if (fast < box) uses.push({ crop: fast, use: 'fast 2D / ab initio (about 1.5 A/px)' });
+    if (target) {
+      const want = target / 3;
+      // The smallest even crop whose pixel is not larger than wanted; none needed when that is the whole box.
+      const refine = want > mpix ? 2 * Math.ceil(box * mpix / want / 2) : null;
+      if (refine && refine < box - 2 && refine !== fast) uses.push({ crop: refine, use: `refinement to ${target} A (pixel at most ${r2(want)} A)` });
+    }
+    uses.push({ crop: null, use: 'no crop (final refinement)' });
+    for (const u of uses) {
+      const px = u.crop ? box * mpix / u.crop : mpix;
+      rows.push({ factor: f, box, fov, crop: u.crop, pixel: r2(px), nyquist: r2(2 * px), use: u.use });
+    }
+  }
+  return rows;
+}
+const BOX_TOOL = {
+  ...ro,
+  key: 'cryoem_box_plan',
+  name: 'Cryo-EM: box and Fourier crop table',
+  what: 'Computes the extraction box, Fourier crop, pixel size, field of view and Nyquist for a particle, from the real micrograph pixel size of the person\'s cryoSPARC job (or a pixel size the person gives), and checks an existing extraction.',
+  example: 'What box and Fourier crop for a 12 nm particle in P67 W2?',
+  sees: 'Only projects the CryoEM module shows this person.',
+  definition: {
+    name: 'cryoem_box_plan',
+    description: 'THE way to get box size, Fourier crop, pixel size after cropping, field of view and Nyquist: computed by MFF from real values. Give the project and a job of the workspace (an Extract, Patch Motion or refinement job: '
+      + 'its real micrograph pixel is used), or micrograph_pixel_A when the person gives it; the particle diameter in A; optionally the resolution hoped for. '
+      + 'Copy its numbers exactly; never compute box, crop, pixel or Nyquist values yourself.',
+    parameters: { type: 'object', properties: {
+      project: { type: 'string', description: 'Project uid, e.g. P67' },
+      job: { type: 'string', description: 'An Extract, Patch Motion Correction or refinement job of that project, e.g. J6' },
+      micrograph_pixel_A: { type: 'number', description: 'Only when no job: the micrograph pixel size the person gave (A)' },
+      particle_diameter_A: { type: 'number', description: 'Longest particle dimension in A (e.g. 120 for 12 nm)' },
+      target_resolution_A: { type: 'number', description: 'Optional: the resolution hoped for, in A' }
+    }, required: ['particle_diameter_A'] }
+  },
+  labelFor: a => `Box and crop table${a.job ? ` (${a.project} ${a.job})` : ''}`,
+  target: a => [a.project, a.job, a.particle_diameter_A && `${a.particle_diameter_A} A`].filter(Boolean).join(' ').slice(0, 100),
+  run: async (args, ctx) => {
+    const d = Number(args.particle_diameter_A);
+    if (!(d > 5 && d < 5000)) throw new Error('give the particle diameter in A (for example 120 for 12 nm)');
+    const target = Number(args.target_resolution_A) > 0 ? Number(args.target_resolution_A) : null;
+    let mpix = null;
+    let from = '';
+    const lines = [];
+    if (args.job) {
+      const p = String(args.project || '').trim().toUpperCase();
+      const j = String(args.job).trim().toUpperCase();
+      if (!UID_RE.test(p) || !JUID_RE.test(j)) throw new Error('give the project and job, e.g. P67 and J6');
+      const r = await call(ctx, 'GET', `/external/cryosparc/projects/${p}/jobs/${j}/results`);
+      const st = r.stats || {};
+      if (st.kind === 'extract') {
+        mpix = Number(st.micrographPixelA) || null;
+        from = `the input micrographs of ${p} ${j} (Extract)`;
+        if (st.boxPixels) {
+          const crop = st.cropPixels || null;
+          const px = crop ? st.boxPixels * mpix / crop : mpix;
+          lines.push(`Existing extraction ${j}: box ${st.boxPixels} px (field of view ${mpix ? r2(st.boxPixels * mpix) : '?'} A)${crop ? `, Fourier crop ${crop} px` : ', no crop'}; particle pixel ${st.particlePixelA ? `${r2(st.particlePixelA)} A (from the job's output)` : `${mpix ? r2(px) : '?'} A (box x micrograph pixel / crop)`}, Nyquist ${mpix ? r2(2 * (st.particlePixelA || px)) : '?'} A.`);
+          if (st.particlePixelA && mpix && Math.abs(st.particlePixelA - px) > 0.01 * px) lines.push(`Note: the job's output pixel (${st.particlePixelA} A) differs from box x pixel / crop (${r2(px)} A): use the job's own value.`);
+        }
+      } else if (st.kind === 'motion') {
+        mpix = Number(st.outputPixelA) || null;
+        from = `the output micrographs of ${p} ${j} (Patch Motion)`;
+      } else if (st.kind === 'refinement') {
+        lines.push(`Refinement ${j}: map box ${st.boxPixels ?? '?'} px at ${st.pixelSizeA ?? '?'} A/px (field of view ${st.boxPixels && st.pixelSizeA ? r2(st.boxPixels * st.pixelSizeA) : '?'} A, Nyquist ${st.pixelSizeA ? r2(2 * st.pixelSizeA) : '?'} A).`);
+      }
+      if (!mpix) {
+        lines.push(`The micrograph pixel size is not in ${p} ${j}'s record${st.kind ? ` (${st.kind})` : ''}: give an Extract or Patch Motion job of the workspace, or the pixel size.`);
+        if (!(Number(args.micrograph_pixel_A) > 0)) return lines.join('\n');
+      }
+    }
+    if (!mpix && Number(args.micrograph_pixel_A) > 0) { mpix = Number(args.micrograph_pixel_A); from = 'the pixel size given'; }
+    if (!mpix) throw new Error('give a job of the workspace (Extract or Patch Motion) or micrograph_pixel_A');
+    const rows = boxTable(mpix, d, target);
+    lines.unshift(`Micrograph pixel: ${mpix} A (from ${from}). Particle diameter: ${d} A${target ? `; resolution hoped for: ${target} A` : ''}.`);
+    lines.push('Box options (box = factor x diameter / micrograph pixel, even; a Fourier crop keeps the field of view and enlarges the pixel: pixel = box x micrograph pixel / crop; Nyquist = 2 x pixel):');
+    lines.push('| box factor | box (px) | field of view (A) | Fourier crop (px) | pixel (A) | Nyquist (A) | use |');
+    for (const x of rows) lines.push(`| ${x.factor}x | ${x.box} | ${x.fov} | ${x.crop || 'none'} | ${x.pixel} | ${x.nyquist} | ${x.use} |`);
+    lines.push('Computed by MFF: copy these numbers exactly; do not compute other box, crop, pixel or Nyquist values. A resolution hoped for needs a Nyquist well below it.');
+    return lines.join('\n');
+  }
+};
+TOOLS.push(MICROSCOPE_TOOL, CAMERA_TOOL, BOX_TOOL);
 TOOLS.push(...JOB_TOOLS);
 
 

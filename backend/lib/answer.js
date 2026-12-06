@@ -104,6 +104,80 @@ function verdictSummary(results) {
   }
   return lines.length ? `\n\n**From the data's own records (checked by MFF):**\n${lines.join('\n')}` : '';
 }
+// --- numbers in cryo-EM answers: box, Fourier crop, pixel, Nyquist and field of view must add up -------------
+const near = (a, b, tol = 0.02) => Math.abs(a - b) <= tol * Math.max(Math.abs(a), Math.abs(b), 1e-9) + 0.006;
+const nums = s => (String(s).match(/\d+(?:\.\d+)?/g) || []).map(Number);
+// Micrograph pixel sizes the tools returned in this answer (the box table, results, import settings).
+function knownPixels(texts) {
+  const out = new Set();
+  for (const t of texts) {
+    for (const m of String(t).matchAll(/Micrograph pixel: (\d+(?:\.\d+)?) A/g)) out.add(Number(m[1]));
+    for (const m of String(t).matchAll(/micrograph(?:s')? (?:pixel|psize)[^\d\n]{0,30}(\d+\.\d+)/gi)) out.add(Number(m[1]));
+  }
+  return [...out].filter(x => x > 0.05 && x < 20);
+}
+// Problems with the numbers in a text, as sentences for the model and the person.
+function numberProblems(text, pixels) {
+  const probs = [];
+  const lines = String(text).split('\n');
+  // Markdown tables with box / crop / pixel / Nyquist / field-of-view columns.
+  for (let i = 0; i < lines.length; i++) {
+    if (!/^\s*\|/.test(lines[i]) || !/box/i.test(lines[i]) || !/(crop|pixel|nyquist)/i.test(lines[i])) continue;
+    const head = lines[i].split('|').map(c => c.trim().toLowerCase());
+    const col = re => head.findIndex(c => re.test(c));
+    const cBox = head.findIndex(c => /box/.test(c) && !/factor|multipl/.test(c));
+    const cCrop = col(/crop/);
+    const cPix = head.findIndex(c => /pixel/.test(c) && !/micrograph/.test(c));
+    const cNyq = col(/nyquist/);
+    const cFov = col(/field|fov/);
+    for (let k = i + 2; k < lines.length && /^\s*\|/.test(lines[k]); k++) {
+      const cells = lines[k].split('|').map(c => c.trim());
+      const v = idx => (idx > 0 && cells[idx] !== undefined ? nums(cells[idx].replace(/\d+(?:\.\d+)?\s*(?:x|×)\s*particle/gi, '')) : []);
+      const box = v(cBox)[0];
+      const crop = /none|no crop|—|-$/i.test(cells[cCrop] || '') ? null : v(cCrop)[0];
+      const pix = v(cPix)[0];
+      const nyq = v(cNyq)[0];
+      const fov = v(cFov)[0];
+      const row = lines[k].replace(/\s+/g, ' ').slice(0, 90);
+      if (pix && nyq && !near(nyq, 2 * pix)) probs.push(`"${row}": Nyquist should be 2 x ${pix} = ${Math.round(2 * pix * 1000) / 1000} A, not ${nyq}`);
+      if (box && crop && pix && fov && !near(pix, fov / crop)) probs.push(`"${row}": pixel should be ${fov} / ${crop} = ${Math.round(fov / crop * 1000) / 1000} A, not ${pix}`);
+      if (box && pix && pixels.length) {
+        const ok = pixels.some(m => near(pix, crop ? box * m / crop : m)) || (!crop && pixels.some(m => near(pix, m)));
+        if (!ok) probs.push(`"${row}": with a micrograph pixel of ${pixels.join(' or ')} A, box ${box}${crop ? ` cropped to ${crop}` : ''} gives a pixel of ${pixels.map(m => Math.round((crop ? box * m / crop : m) * 1000) / 1000).join(' or ')} A, not ${pix}`);
+      }
+      if (box && fov && pixels.length && !pixels.some(m => near(fov, box * m))) probs.push(`"${row}": the field of view of box ${box} is ${pixels.map(m => Math.round(box * m * 10) / 10).join(' or ')} A, not ${fov}`);
+    }
+  }
+  // Prose: "600 -> 256 ... 0.67 A/px" and "Nyquist 1.35 A".
+  for (const seg of String(text).split(/\n|(?<=[.;])\s+(?=[A-Z*])/)) {
+    const pairs = [
+      ...[...seg.matchAll(/\b(\d{2,4})\s*(?:px)?\s*(?:→|->|to)\s*(\d{2,4})\b[^\n|;()]{0,60}?(\d+\.\d+)\s*(?:Å|A)\s*\/?\s*px/g)].map(m => ({ m, box: Number(m[1]), crop: Number(m[2]), pix: Number(m[3]) })),
+      ...[...seg.matchAll(/(\d+\.\d+)\s*(?:Å|A)\s*\/?\s*px\s*\(\s*(?:box\s*)?(\d{2,4})\s*(?:px)?\s*(?:→|->|to)\s*(\d{2,4})/g)].map(m => ({ m, box: Number(m[2]), crop: Number(m[3]), pix: Number(m[1]) }))];
+    for (const { m, box, crop, pix } of pairs) {
+      if (crop >= box || !pixels.length) continue;
+      if (!pixels.some(p => near(pix, box * p / crop))) probs.push(`"${m[0].slice(0, 80)}": box ${box} cropped to ${crop} gives ${pixels.map(p => Math.round(box * p / crop * 1000) / 1000).join(' or ')} A/px, not ${pix}`);
+    }
+    const pm = [...seg.matchAll(/(\d+\.\d+)\s*(?:Å|A)\s*\/\s*px/g)];
+    const nm = [...seg.matchAll(/Nyquist[^\d\n]{0,12}(\d+(?:\.\d+)?)/gi)];
+    if (pm.length === 1 && nm.length === 1 && !near(Number(nm[0][1]), 2 * Number(pm[0][1]))) probs.push(`"${seg.trim().slice(0, 80)}": Nyquist should be 2 x ${pm[0][1]} = ${Math.round(2 * Number(pm[0][1]) * 1000) / 1000} A, not ${nm[0][1]}`);
+  }
+  return [...new Set(probs)].slice(0, 8);
+}
+// Narration before the answer ("Let me ...", "I'll ...") is not part of it.
+const CHATTER = /^(?:let me|now let me|now i('ll| will)|i('ll| will) (?:now |first |start|check|look|get|read|load|search|find|work)|i need to|first,? (?:i|let)|ok(?:ay)?[,.]|good[,.—]|great[,.]|alright)/i;
+function dropChatter(text) {
+  const paras = String(text).split(/\n{2,}/);
+  const keep = [];
+  let started = false;
+  for (const p of paras) {
+    const t = p.trim();
+    if (!started && (/^\(Skill: [^)]+\)$/.test(t))) { if (!keep.includes(t)) keep.push(t); continue; }
+    if (!started && t && t.length < 400 && CHATTER.test(t)) continue;
+    if (t) started = true;
+    keep.push(p);
+  }
+  return keep.join('\n\n');
+}
 const NEGATED = /(?:\b(?:not|no|never|neither|nor|cannot|rather than|instead of)\b|n't\b)[^.;:|]*$/i;
 const CHECKS = [
   { fn: 'cryoem_microscope', head: 'Microscope', re: new RegExp(SCOPE_RE.source, 'gi'), sites: true },
@@ -512,6 +586,9 @@ function startAnswer(coreApi, { user, root, chatId, think, limits }) {
       const spent = { completion_tokens: 0 };
       let replaceFrom = null;
       const searchRead = []; // pages cryoem_search read in this answer: { title, url }
+      const toolTexts = []; // results of this answer's tools: the micrograph pixel sizes the number check uses
+      let lastRoundStart = 0;
+      let numNudged = false;
       const handlers = {
         signal: g.abort.signal,
         onUsage: (u) => {
@@ -576,6 +653,7 @@ function startAnswer(coreApi, { user, root, chatId, think, limits }) {
       for (let round = 0; ; round++) {
         arm(limits.firstTokenTimeoutS, 'The AI did not start answering in time.');
         const roundFrom = g.content.length + (g.pending.content || '').length;
+        lastRoundStart = roundFrom;
         const r = await vllm.streamChat(o.cfg, body, handlers);
         if (r.finishReason === 'length') status = 'length';
         if (!r.toolCalls.length && status !== 'length' && body.tools) {
@@ -584,6 +662,17 @@ function startAnswer(coreApi, { user, root, chatId, think, limits }) {
           if (confirmsUnplanned(said, null)) {
             nudged = true;
             body.messages.push({ role: 'assistant', content: said }, { role: 'user', content: PLAN_NUDGE });
+            continue;
+          }
+          // Box, crop, pixel and Nyquist numbers that do not add up: once, back to the box table.
+          const numProbs = numNudged || clickHandled ? [] : numberProblems(said, knownPixels([...toolTexts, ...provRun.map(x => x.res.text)]));
+          if (numProbs.length && (body.tools || []).some(d => d.function && d.function.name === 'cryoem_box_plan')) {
+            numNudged = true;
+            replaceFrom = roundFrom;
+            gens.notice(g, 'Checking the numbers.');
+            body.messages.push({ role: 'assistant', content: said }, { role: 'user', content: `(System note: these numbers do not add up: ${numProbs.join('; ')}. `
+              + 'Call cryoem_box_plan (with the job, or the pixel size given) and copy its numbers exactly; do not compute box, crop, pixel or Nyquist values yourself. '
+              + 'Write the whole answer again as if for the first time: no narration, do not mention this note.)' });
             continue;
           }
           const scopeNote = scopeProblem(g.content);
@@ -640,6 +729,7 @@ function startAnswer(coreApi, { user, root, chatId, think, limits }) {
           // Every tool use, per answer: the tool and what it was used on (a doc
           // or skill name), never the question, the arguments or the result.
           logTool(c.name, res);
+          if (res.ok) toolTexts.push(res.text);
           if (c.name === 'cryoem_search' && res.ok) searchRead.push(...[...res.text.matchAll(/^\[\d+\] ([^\n]+)\n(https?:\/\/\S+)$/gm)].map(m => ({ title: m[1], url: m[2] })));
           let text = res.text;
           const budget = Math.max(200, Math.floor(room * 2)); // characters; about 3 per token
@@ -672,6 +762,13 @@ function startAnswer(coreApi, { user, root, chatId, think, limits }) {
         }
       }
       gens.flush(g);
+      // The answer is the last round's text: narration written before tool calls ("Let me check ...") is dropped,
+      // and so is narration at its start.
+      if (g.content && status !== 'length') {
+        const finalPart = g.content.slice(lastRoundStart);
+        const cleaned = dropChatter(finalPart.trim().length >= 150 && lastRoundStart > 0 ? finalPart : g.content).trim();
+        if (cleaned && cleaned !== g.content.trim()) gens.set(g, 'content', cleaned);
+      }
       // A cryoSPARC plan was made but the model did not ask: the backend asks, with the click choices,
       // so the person can confirm (the start tools need exactly that click as the next message).
       const planned = g.tools.some(t => t.ok && (t.fn === 'cryosparc_job_plan' || t.fn === 'cryosparc_export_plan'));
@@ -685,6 +782,11 @@ function startAnswer(coreApi, { user, root, chatId, think, limits }) {
       } else if (planned && !startedNow && Array.isArray(g.ask.choices) && !g.ask.choices.includes(cryoemTools.CONFIRM)) {
         // It asked something else after the plan: the click to confirm is offered too.
         g.ask = { ...g.ask, choices: [cryoemTools.CONFIRM, ...g.ask.choices].slice(0, 8) };
+      }
+      // Numbers that still do not add up: the person is told which, with the right values.
+      if (g.content && !clickHandled) {
+        const left = numberProblems(g.content, knownPixels([...toolTexts, ...provRun.map(x => x.res.text)]));
+        if (left.length) { gens.add(g, 'content', `\n\n(Checked by the system: some numbers above do not add up: ${left.join('; ')}.)`); gens.flush(g); }
       }
       // Still a claim that a checking tool was used with no call: the person is told.
       if (g.content && !clickHandled && TOOL_CLAIM_RE.test(g.content) && !g.tools.some(t => t.ok && (t.fn === 'cryoem_microscope' || t.fn === 'cryoem_camera'))) {
@@ -769,4 +871,4 @@ function startAnswer(coreApi, { user, root, chatId, think, limits }) {
   });
 }
 
-module.exports = { startAnswer, requireReady, DEFAULT_SYSTEM, dateLine, askOf, endsWithQuestion, scopesVerified, scopesUnverified };
+module.exports = { startAnswer, requireReady, DEFAULT_SYSTEM, dateLine, askOf, endsWithQuestion, scopesVerified, scopesUnverified, numberProblems, knownPixels, dropChatter };

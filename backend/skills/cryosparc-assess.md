@@ -22,7 +22,9 @@ their job to confirm (ask for the project and job at the end, with ask_user).
 1. **Read the jobs**: `cryosparc_jobs` for the workspace (the chain), then `cryosparc_job_results` for the jobs that
    matter (CTF/curate for data quality; 2D for classes; refinements for FSC, resolution, B-factor, orientation) and
    `cryosparc_job_details` for their parameters. Never guess job numbers or numbers.
-2. **Facts**: microscope and camera (`cryoem_microscope`, `cryoem_camera`), pixel size and dose. Judge each result
+2. **Facts**: microscope and camera (`cryoem_microscope`, `cryoem_camera`), pixel size and dose. Box, pixel, field of
+   view and Nyquist of a map or extraction: as the job results give them (map box and pixel, particle pixel, the
+   input particles' job); never recompute them, and say which job each comes from. Judge each result
    against what that microscope and camera can give (the expected resolution for the voltage, Nyquist from the
    pixel size). A resolution beyond Nyquist, or far better than the instrument usually gives, is a warning sign.
 3. **Judge** with the data-quality and refinement rules in the cryosparc-parameters skill's `processing-rules.md`
