@@ -163,17 +163,43 @@ function numberProblems(text, pixels) {
     const nm = [...seg.matchAll(/Nyquist[^\d\n]{0,12}(\d+(?:\.\d+)?)/gi)];
     if (pm.length === 1 && nm.length === 1 && !near(Number(nm[0][1]), 2 * Number(pm[0][1]))) probs.push(`"${seg.trim().slice(0, 80)}": Nyquist should be 2 x ${pm[0][1]} = ${Math.round(2 * Number(pm[0][1]) * 1000) / 1000} A, not ${nm[0][1]}`);
   }
+  // Written sums: "120 / 0.287 = 418", "2 x 0.67 = 1.34", "836 × 0.287 / 160 = 1.5".
+  for (const m of String(text).matchAll(/(?<![\d.])(\d+(?:\.\d+)?)\s*([×x*\/])\s*(\d+(?:\.\d+)?)(?:\s*([×x*\/])\s*(\d+(?:\.\d+)?))?\s*(?:=|≈|~)\s*(\d+(?:\.\d+)?)/g)) {
+    const op = (a, o, b) => (o === '/' ? a / b : a * b);
+    let v = op(Number(m[1]), m[2], Number(m[3]));
+    if (m[4]) v = op(v, m[4], Number(m[5]));
+    const got = Number(m[6]);
+    if (!Number.isFinite(v) || !Number.isFinite(got) || v === 0) continue;
+    // Rounding to an even box is allowed (+-2); otherwise within 2 %.
+    if (!(near(got, v) || (Math.abs(got - v) <= 2.01 && got >= 20))) probs.push(`"${m[0]}": that is ${Math.round(v * 1000) / 1000}, not ${got}`);
+  }
   return [...new Set(probs)].slice(0, 8);
 }
+// Links in an answer that no tool returned in this chat (made up) are removed; the person is told.
+function unknownLinks(text, known) {
+  const urls = [...new Set((String(text).match(/https?:\/\/[^\s)\]>"']+/g) || []).map(u => u.replace(/[.,;:]+$/, '')))];
+  const base = u => u.replace(/^https?:\/\//, '').replace(/[#?].*$/, '').replace(/\/+$/, '').toLowerCase();
+  const k = new Set([...known].map(base));
+  return urls.filter(u => !k.has(base(u)) && ![...k].some(x => base(u).startsWith(`${x}/`) || x.startsWith(base(u))));
+}
+function stripLinks(text, bad) {
+  let t = String(text);
+  for (const u of bad) {
+    const esc = u.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    t = t.replace(new RegExp(`\\[([^\\]]*)\\]\\(${esc}[^)]*\\)`, 'g'), '$1').replace(new RegExp(`\\(?${esc}\\)?`, 'g'), '');
+  }
+  return t;
+}
 // Narration before the answer ("Let me ...", "I'll ...") is not part of it.
-const CHATTER = /^(?:let me(?! know)|now let me|i can see\b|i see that\b|i have (?:the|now)\b|now i have\b|now i('ll| will)|i('ll| will) (?:now |first |then |start|check|look|get|read|load|search|find|work|help|gather|begin|use|call)|i need to|first,? (?:i|let)|ok(?:ay)?[,.]|good[,.—]|great[,.]|alright)/i;
+const CHATTER = /^(?:let me(?! know)|now let me|i can see\b|i see that\b|i have (?:the|now|already|used|read|checked|found)\b|now i have\b|i found (?:that|the)\b|i('m| am) going to\b|next,? i\b|then i\b|i('ll| will) compute\b|now i('ll| will)|i('ll| will) (?:now |first |then |start|check|look|get|read|load|search|find|work|help|gather|begin|use|call)|i need to|first,? (?:i|let)|ok(?:ay)?[,.]|good[,.—]|great[,.]|alright)/i;
 function dropChatter(text) {
   const keep = [];
   for (const p of String(text).split(/\n{2,}/)) {
     const t = p.trim();
     if (!t) continue;
     const sk = /^\**\s*(\(Skill: [^)]+\))\s*\**$/.exec(t);
-    if (sk) { if (!keep.some(k => k.trim() === sk[1])) keep.push(sk[1]); continue; } // once, plain
+    const key = x => x.toLowerCase().replace(/[^a-z0-9]+/g, '');
+    if (sk) { if (!keep.some(k => /^\(Skill: /.test(k.trim()) && key(k) === key(sk[1]))) keep.push(sk[1]); continue; } // once, plain
     if (t.length < 400 && !/\n\s*[-*|#\d]/.test(t) && CHATTER.test(t) && !/[.!?]\s+\S/.test(t.replace(/\.\.\.$/, ''))) continue; // a narration paragraph, anywhere
     // Narration sentences opening a paragraph that goes on with content: the sentences go, the content stays.
     let rest = t;
@@ -186,6 +212,8 @@ function dropChatter(text) {
     if (rest !== t && CHATTER.test(rest) && rest.length < 200 && !/[.!?]\s+\S/.test(rest)) continue;
     keep.push(p);
   }
+  // Instructions meant for the AI, copied from a tool's text, are not part of the answer.
+  for (let i = 0; i < keep.length; i++) keep[i] = keep[i].replace(/[^.\n]*(?:copy these numbers exactly|do not compute (?:other )?box|computed by MFF: copy)[^.\n]*\.?/gi, '').replace(/[ \t]+\n/g, '\n').trimEnd();
   // "(Skill: ...)" lines first.
   return [...keep.filter(k => /^\(Skill: /.test(k.trim())), ...keep.filter(k => !/^\(Skill: /.test(k.trim()))].join('\n\n');
 }
@@ -826,6 +854,24 @@ function startAnswer(coreApi, { user, root, chatId, think, limits }) {
         // It asked something else after the plan: the click to confirm is offered too.
         g.ask = { ...g.ask, choices: [cryoemTools.CONFIRM, ...g.ask.choices].slice(0, 8) };
       }
+      // Links no tool returned in this chat are made up: removed, and the person is told.
+      if (g.content) {
+        const known = new Set([...searchRead.map(x => x.url), ...[...toolTexts, ...history.flatMap(h => (h.tools || []).map(t => t.result || '')), ...g.tools.map(t => t.result || '')].flatMap(t => String(t).match(/https?:\/\/[^\s)\]>"']+/g) || []),
+          ...(o.cfg && o.cfg.cryosparcUrl ? [o.cfg.cryosparcUrl] : [])]);
+        const bad = unknownLinks(g.content, known);
+        // "Forum #11429" with no page of that number read: the reference goes.
+        const refs = [...g.content.matchAll(/\b(?:forum|post|thread|topic)\s*(?:post\s*)?#\s*(\d{3,6})\b/gi)].filter(m => ![...known].some(u => new RegExp(`/${m[1]}(?:[/?#]|$)`).test(u)));
+        if (refs.length) {
+          let t = g.content;
+          for (const m of refs) t = t.split(m[0]).join('a forum post (not among the pages read)');
+          gens.set(g, 'content', t);
+        }
+        if (bad.length) {
+          gens.set(g, 'content', stripLinks(g.content, bad));
+          gens.add(g, 'content', `\n\n(Checked by the system: ${bad.length === 1 ? 'a link' : `${bad.length} links`} that no source read for this answer gave ${bad.length === 1 ? 'was' : 'were'} removed.)`);
+          gens.flush(g);
+        }
+      }
       // Numbers that still do not add up: the person is told which, with the right values.
       if (g.content && !clickHandled) {
         const left = numberProblems(g.content, knownPixels([...toolTexts, ...provRun.map(x => x.res.text)]));
@@ -915,4 +961,4 @@ function startAnswer(coreApi, { user, root, chatId, think, limits }) {
   });
 }
 
-module.exports = { startAnswer, requireReady, DEFAULT_SYSTEM, dateLine, askOf, endsWithQuestion, scopesVerified, scopesUnverified, numberProblems, knownPixels, dropChatter };
+module.exports = { startAnswer, requireReady, DEFAULT_SYSTEM, dateLine, askOf, endsWithQuestion, scopesVerified, scopesUnverified, numberProblems, knownPixels, dropChatter, unknownLinks, stripLinks };
