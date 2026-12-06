@@ -160,7 +160,7 @@ function numberProblems(text, pixels) {
       if (!pixels.some(p => near(pix, box * p / crop))) probs.push(`"${m[0].slice(0, 80)}": box ${box} cropped to ${crop} gives ${pixels.map(p => Math.round(box * p / crop * 1000) / 1000).join(' or ')} A/px, not ${pix}`);
     }
     const pm = [...seg.matchAll(/(\d+\.\d+)\s*(?:Å|A)\s*\/\s*px/g)];
-    const nm = [...seg.matchAll(/Nyquist[^\d\n]{0,12}(\d+(?:\.\d+)?)/gi)];
+    const nm = [...seg.matchAll(/Nyquist[^\d\n]{0,12}(\d+(?:\.\d+)?)\s*(?:Å|A\b)/gi)];
     if (pm.length === 1 && nm.length === 1 && !near(Number(nm[0][1]), 2 * Number(pm[0][1]))) probs.push(`"${seg.trim().slice(0, 80)}": Nyquist should be 2 x ${pm[0][1]} = ${Math.round(2 * Number(pm[0][1]) * 1000) / 1000} A, not ${nm[0][1]}`);
   }
   // Written sums: "120 / 0.287 = 418", "2 x 0.67 = 1.34", "836 × 0.287 / 160 = 1.5".
@@ -191,7 +191,7 @@ function stripLinks(text, bad) {
   return t;
 }
 // Narration before the answer ("Let me ...", "I'll ...") is not part of it.
-const CHATTER = /^(?:let me(?! know)|now let me|i can see\b|i see that\b|i have (?:the|now|already|used|read|checked|found)\b|now i have\b|i found (?:that|the)\b|i('m| am) going to\b|next,? i\b|then i\b|i('ll| will) compute\b|now i('ll| will)|i('ll| will) (?:now |first |then |start|check|look|get|read|load|search|find|work|help|gather|begin|use|call)|i need to|first,? (?:i|let)|ok(?:ay)?[,.]|good[,.—]|great[,.]|alright)/i;
+const CHATTER = /^(?:let me(?! know)|now let me|now i need\b|i need (?:the|to)\b|i can see\b|i see that\b|i have (?:the|now|already|used|read|checked|found)\b|now i have\b|i found (?:that|the)\b|i('m| am) going to\b|next,? i\b|then i\b|i('ll| will) compute\b|now i('ll| will)|i('ll| will) (?:now |first |then |start|check|look|get|read|load|search|find|work|help|gather|begin|use|call)|i need to|first,? (?:i|let)|ok(?:ay)?[,.]|good[,.—]|great[,.]|alright)/i;
 function dropChatter(text) {
   const keep = [];
   for (const p of String(text).split(/\n{2,}/)) {
@@ -200,11 +200,11 @@ function dropChatter(text) {
     const sk = /^\**\s*(\(Skill: [^)]+\))\s*\**$/.exec(t);
     const key = x => x.toLowerCase().replace(/[^a-z0-9]+/g, '');
     if (sk) { if (!keep.some(k => /^\(Skill: /.test(k.trim()) && key(k) === key(sk[1]))) keep.push(sk[1]); continue; } // once, plain
-    if (t.length < 400 && !/\n\s*[-*|#\d]/.test(t) && CHATTER.test(t) && !/[.!?]\s+\S/.test(t.replace(/\.\.\.$/, ''))) continue; // a narration paragraph, anywhere
+    if (t.length < 400 && !/\n\s*[-*|#\d]/.test(t) && CHATTER.test(t) && !/[.!?]\s+[A-Z]/.test(t.replace(/\.\.\.$/, ''))) continue; // a narration paragraph, anywhere
     // Narration sentences opening a paragraph that goes on with content: the sentences go, the content stays.
     let rest = t;
     for (let i = 0; i < 3; i++) {
-      const m = /^([^.!?\n]+[.!?:])\s+(?=\S)/.exec(rest);
+      const m = /^(.+?[.!?:])\s+(?=[A-Z(*#\[])/.exec(rest); // a sentence ends at . ! ? : before a capital (not at 0.83)
       if (!m || !CHATTER.test(m[1])) break;
       rest = rest.slice(m[0].length);
     }

@@ -3,6 +3,8 @@
 ## Resolution words
 - A resolution is always a larger number than Nyquist: say "within the Nyquist limit (1.15 A)" or "coarser than Nyquist",
   never "below Nyquist". A smaller number in A is a better (higher) resolution.
+- Comparing with a range: a larger number is worse. 2.58 A against "1.7 to 2.5 A" is just outside the range, on the worse
+  side (not "at the lower end"); 2.0 A is inside it; 1.6 A is better than usual.
 - What apoferritin usually reaches (a very good test sample; most proteins do worse): 300 kV about 1.2 to 2 A,
   200 kV about 1.7 to 2.5 A, 100 kV about 2.5 to 3.5 A.
 
