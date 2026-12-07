@@ -49,7 +49,8 @@ You never create other job types, never change other settings, and never kill, c
 1. Inputs (above). 2. Plan the Blob Picker with the Defaults; click; start. 3. When it is completed: Extract (box and crop); click; start.
 4. When it is completed: 2D classes; click; start. 5. When it is completed: results, the person chooses, Select 2D; click; start.
 6. Report each step's numbers with `cryosparc_job_results`: micrographs, particles picked, extracted, kept.
-With an earlier run of the same dataset in the records, compare and say where the numbers differ by more than 20 %.
+Compare with general expectations: the kept fraction of micrographs (usually well over half), particles per micrograph
+for the particle size and concentration, and the share of particles kept after 2D; say what looks unusual and why.
 
 ## Do not
 - run the next job on an input that is not completed; start anything without the click; reuse a plan.

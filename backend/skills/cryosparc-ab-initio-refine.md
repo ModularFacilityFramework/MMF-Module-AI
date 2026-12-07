@@ -29,14 +29,15 @@ the only one on the approved list and do not run it: tell the person to refine i
 ## Defaults (change them here)
 1. Ab initio: 1 class, C1.
 2. Non-uniform refinement, O, ctf_refine on (per-particle defocus and global CTF refinement).
-3. If the resolution is worse than a reference run of the same dataset (the person's, from the records) by more than 0.2 Å: Global CTF Refinement on the refinement, then
+3. If the resolution is worse than usual for the sample and voltage (the cryosparc-parameters skill's `processing-rules.md`): Global CTF Refinement on the refinement, then
    Non-uniform refinement again from its particles and the refinement's volume. Local CTF refinement only if the person asks.
 
 ## Steps
 1. `cryosparc_jobs`: find the completed Select 2D job (or the job the person names). 2. Ab initio; click; start.
 3. When completed: Non-uniform refinement; click; start. 4. When completed: `cryosparc_job_results`: GSFSC resolution, FSC,
    B-factor, particles. 5. CTF refinement and refinement again only when the Defaults say so, each with its own click.
-With a reference run of the same dataset in the records, compare: resolution within 0.2 Å, particle count within 20 %.
+Compare the resolution with what is usual for the sample and voltage (`processing-rules.md` of the cryosparc-parameters
+skill: apoferritin at 200 kV about 1.7 to 2.5 Å) and with Nyquist from the pixel size.
 
 ## Do not
 - refine a non-octahedral protein with O; start without the click; reuse a plan; claim a resolution no tool returned.

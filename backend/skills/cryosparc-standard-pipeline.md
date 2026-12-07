@@ -17,12 +17,12 @@ examples:
 # cryoSPARC: projects and the standard pre-processing
 
 ## What you need to know
-- The cryoSPARC version: as the tools give it, never assumed. Its web pages: use the links the cryoSPARC tools give. Every page address ends in `*`:
+- The facility runs cryoSPARC 5.1.2. Its web pages: use the links the cryoSPARC tools give. Every page address ends in `*`:
   all projects `/browse/P*`, a project's workspaces `/browse/P12-W*`, a workspace's jobs `/browse/P12-W3-J*`.
 - A **project** (P12) is a folder on disc. A **workspace** (W3) groups jobs inside it. A **job** (J12) is one step.
   A project number is unique only on this cryoSPARC: the folder is what identifies a project.
 - A project has one owner and is shared per project (full access or read-only), never per workspace.
-- Jobs run on the facility's GPU queue (its limits come from the cluster tools, never assumed) as the Unix account of the cryoSPARC user who made them.
+- Jobs run on the GPU queue (SLURM, at most 4 GPUs per job) as the Unix account of the cryoSPARC user who made them.
   A job that stays "queued" usually waits for a free GPU or for the person's GPU limit.
 - Everything goes through MFF's CryoEM module, as the person asking, with their own rights.
   You never sign in to cryoSPARC yourself, and you never invent project or job numbers.

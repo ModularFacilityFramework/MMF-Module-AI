@@ -7,7 +7,7 @@ when: The person asks which microscope, instrument, voltage, camera or detector 
 examples:
   - /microscope Demo_Session_1
   - Which microscope was P12 W3 collected on?
-  - Was this dataset recorded on the 300 kV microscope?
+  - Was this dataset recorded on the Tundra?
   - What camera and voltage were used for this session?
 ---
 # Which microscope recorded the data
@@ -26,17 +26,17 @@ Never from a title, the person's words, what is usual elsewhere or a site: the r
 1. Find what to read: a dataset id (`rawdata_datasets` with the name) or a cryoSPARC project and workspace (and job if given).
    If the tool says the movies' own files could not be read through the workspace, find the dataset by name and ask again.
 2. Call `cryoem_microscope` with it, and report its VERDICT as it is:
-   - **confirmed**: the microscope, with the field and file (for example: "<model> - confirmed by InstrumentModel
-     <model>-<serial> in FoilHole_..._Data_....xml; 300 kV").
+   - **confirmed**: the microscope, with the field and file (for example: "Tundra - confirmed by InstrumentModel
+     TUNDRA-1234567 in FoilHole_..._Data_....xml; 100 kV").
    - **inferred (high/medium/low confidence)**: the microscope with the word "inferred", the confidence, each clue it
-     used (for example "200 kV from the cryoSPARC import J2: only one of the facility's microscopes runs at 200 kV"), and that the data could
+     used (for example "200 kV from the cryoSPARC import J2: only one microscope on the facility's list runs at 200 kV"), and that the data could
      come from a microscope not on the facility's list.
    - **recorded, not matched** (no list of microscopes yet): what the records name, exactly as written.
-   - **cannot tell**: why, and the candidates left, as candidates (for example "one of the two 300 kV microscopes").
+   - **cannot tell**: why, and the candidates left, as candidates (for example "one of the three Titan Krios").
    Always pass on the contradictions it lists.
 3. Before writing a pipeline plan, materials and methods, a data collection table, or anything with pixel size, dose,
    voltage or expected resolution: use step 2 first and use its values. **Confirmed**: the microscope's name as the tool
-   gives it (for example "a <model> operated at 300 kV"). **Inferred**: the name with **[to check: microscope, inferred
+   gives it (for example "a Tundra operated at 100 kV"). **Inferred**: the name with **[to check: microscope, inferred
    from ...]** in a methods text. The camera comes
    only from `cryoem_camera` (the cryoem-camera skill), never from the microscope. If the verdict is "cannot tell", write **[to check: microscope]** where the
    microscope goes. A camera or detector the tool did not read is **[to check: detector]**, never a guess.

@@ -14,8 +14,8 @@
   page you read in this answer, exactly, adding nothing inside the marks (a note goes outside, in brackets).
   Cite only pages about the same problem (a Topaz or MotionCor2 thread is no source for an extraction error).
 - Facts about the data come only from its records: name the sample, species or instrument only when a record says it,
-  and say which (for example "the workspace title says <sample>"). Never attach a claim to a named
-  microscope (for example "especially on <a microscope model>") unless a record or a page read says it.
+  and say which (for example "the workspace title says E. coli ferritin"). Never attach a claim to a named
+  microscope (for example "especially on a Tundra") unless a record or a page read says it.
 
 ## Resolution words
 - A smaller number in A is a better resolution: 3.15 A is better than 3.20 A (an improvement of 0.05 A).
