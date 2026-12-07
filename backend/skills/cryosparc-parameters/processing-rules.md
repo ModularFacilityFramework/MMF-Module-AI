@@ -1,5 +1,17 @@
 # Rules of thumb for cryoSPARC parameters (check unusual cases with cryoem_search)
 
+## Terms (use them exactly)
+- cFAR: conical FSC area ratio, from cryoSPARC's orientation diagnostics; about 1 isotropic, below 0.5 suggests
+  preferred orientation, below 0.1 severe.
+- Curate Exposures selects micrographs (exposures), never particles; particle numbers come from extraction, Select 2D
+  and the refinements.
+- Local CTF Refinement refines per-particle defocus; Global CTF Refinement refines per-group beam tilt, trefoil,
+  spherical aberration, tetrafoil and anisotropic magnification. Neither corrects motion (that is Reference Based
+  Motion Correction).
+- Expected resolution: use the dataset's own voltage (from cryoem_microscope), not another microscope's.
+- Name only sources you read in this answer (a tool, a skill file or a page cryoem_search returned); never "the guide
+  says" or "the standard recommendation" without such a page.
+
 ## Resolution words
 - A resolution is always a larger number than Nyquist: say "within the Nyquist limit (1.15 A)" or "coarser than Nyquist",
   never "below Nyquist". A smaller number in A is a better (higher) resolution.

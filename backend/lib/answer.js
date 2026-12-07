@@ -222,7 +222,7 @@ function unknownLinks(text, known) {
   const urls = [...new Set((String(text).match(/https?:\/\/[^\s)\]>"']+/g) || []).map(u => u.replace(/[.,;:]+$/, '')))];
   const base = u => u.replace(/^https?:\/\//, '').replace(/[#?].*$/, '').replace(/\/+$/, '').toLowerCase();
   const k = new Set([...known].map(base));
-  return urls.filter(u => !k.has(base(u)) && ![...k].some(x => base(u).startsWith(`${x}/`) || x.startsWith(base(u))));
+  return urls.filter(u => !k.has(base(u)) && ![...k].some(x => base(u).startsWith(`${x}/`)));
 }
 function stripLinks(text, bad) {
   let t = String(text);
@@ -257,7 +257,8 @@ function dropChatter(text) {
   // Talk about the answer itself ("in my previous answer I mentioned ...", "the system note") is not part of it.
   for (let i = keep.length - 1; i >= 0; i--) {
     const t = keep[i].trim();
-    if (t.length < 600 && /\b(?:my previous answer|the previous answer|my earlier answer|the system note|this note|as noted by the system|I (?:also )?mentioned [^.]{0,80}\b(?:hypothetical|general statement|incorrectly|by mistake))/i.test(t)) keep.splice(i, 1);
+    if (t.length < 600 && /\b(?:my previous answer|the previous answer|my earlier answer|the system note|this note|as noted by the system|I (?:also )?mentioned [^.]{0,80}\b(?:hypothetical|general statement|incorrectly|by mistake)|the skill (?:says|tells me|asks me)|so let me\b)/i.test(t)) keep.splice(i, 1);
+    else if (/^[*_.\-–—]+$/.test(t)) keep.splice(i, 1);
   }
   // "Let me ..." / "Now I need ..." sentences anywhere (not "let me know") are narration.
   const NARR = /^(?:let me(?! know)|now let me|now i need|i now have|i need to (?:check|get|find|read|look|search|load)|good\s*[—-]|great\s*[—-]|i('ll| will) (?:run|use|now|first|then|check|call|get|look|search|load|read|compute|calculate|determine|start|begin|gather|fetch|query|work out)\b)/i;
