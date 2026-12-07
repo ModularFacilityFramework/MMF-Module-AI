@@ -257,7 +257,7 @@ function dropChatter(text) {
   // Talk about the answer itself ("in my previous answer I mentioned ...", "the system note") is not part of it.
   for (let i = keep.length - 1; i >= 0; i--) {
     const t = keep[i].trim();
-    if (t.length < 600 && /\b(?:my previous answer|the previous answer|my earlier answer|the system note|this note|as noted by the system|I (?:also )?mentioned [^.]{0,80}\b(?:hypothetical|general statement|incorrectly|by mistake)|the skill (?:says|tells me|asks me)|so let me\b)/i.test(t)) keep.splice(i, 1);
+    if (t.length < 600 && /\b(?:my previous answer|the previous answer|my earlier answer|the system note|this note|as noted by the system|I (?:also )?mentioned [^.]{0,80}\b(?:hypothetical|general statement|incorrectly|by mistake)|the skill (?:says|tells me|asks me)|so let me\b|(?:i|we) (?:do not|don't) need to search|no need to search)/i.test(t)) keep.splice(i, 1);
     else if (/^[*_.\-–—]+$/.test(t)) keep.splice(i, 1);
   }
   // "Let me ..." / "Now I need ..." sentences anywhere (not "let me know") are narration.
@@ -1069,7 +1069,10 @@ function startAnswer(coreApi, { user, root, chatId, think, limits }) {
         || Boolean(skillSet.group && /cryoem/i.test(skillSet.group.label || '') && !provRun.length);
       if (g.content && procUsed && !clickHandled && !searchRead.length && available.some(t => t.definition && t.definition.name === 'cryoem_search')) {
         const err = toolTexts.map(t => /^ERROR: [\s\S]*?([A-Za-z]+(?:Error|Exception|Failed)\b[^\n]*)\s*$/m.exec(t)).find(Boolean);
-        const query = (err ? err[1] : String(question || '').replace(/^\/\S+\s*/, ''))
+        // The query: the job's error line, or a topic for the skill used, or the question's own words.
+        const usedSkill = [...g.tools.filter(t => t.ok && t.fn === 'load_skill').map(t => t.call || ''), String((started && started.name) || '')].join(' ');
+        const topic = /parameters/.test(usedSkill) ? 'extraction box size Fourier crop pixel size' : /assess/.test(usedSkill) ? 'refinement FSC resolution B-factor orientation diagnostics' : '';
+        const query = (err ? err[1] : topic || String(question || '').replace(/^\/\S+\s*/, ''))
           .replace(/'[^']*'|"[^"]*"|\S*[\/\\]\S*|\b[A-Za-z0-9]+(?:_[A-Za-z0-9]+){2,}\b|\b[PWJ]\d+\b/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 120);
         if (query.length > 3) {
           const args = JSON.stringify({ query });
