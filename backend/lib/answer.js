@@ -233,7 +233,7 @@ function stripLinks(text, bad) {
   return t;
 }
 // Narration before the answer ("Let me ...", "I'll ...") is not part of it.
-const CHATTER = /^(?:let me(?! know)|now let me|i already (?:see|have|know|checked|read)\b|now i need\b|i need (?:the|to)\b|this question (?:matches|fits|is about|asks)\b|i (?:don't|do not) have [^.]{0,60}\byet\b|i should (?:first|now)\b|i can see\b|i see that\b|i have (?:the|now|already|used|read|checked|found)\b|now i have\b|i found (?:that|the)\b|i('m| am) going to\b|next,? i\b|then i\b|i('ll| will) (?:compute|calculate|determine)\b|now i('ll| will)|i('ll| will) (?:now |first |then |start|check|look|get|read|load|search|find|work|help|gather|begin|use|call)|i need to|first,? (?:i|let)|ok(?:ay)?[,.]|good[,.—]|great[,.]|alright)/i;
+const CHATTER = /^(?:let me(?! know)|now let me|i already (?:see|have|know|checked|read)\b|now i need\b|i need (?:the|to)\b|this question (?:matches|fits|is about|asks)\b|i (?:don't|do not) have [^.]{0,60}\byet\b|i should (?:first|now)\b|i can see\b|i see that\b|i have (?:the|now|already|used|read|checked|found)\b|now i have\b|i found (?:that|the)\b|i('m| am) going to\b|next,? i\b|then i\b|i('ll| will) (?:compute|calculate|determine)\b|thank you for the (?:search )?results\b|here(?: is|'s) what to add\b|in the meantime,? here\b|now i('ll| will)|i('ll| will) (?:now |first |then |start|check|look|get|read|load|search|find|work|help|gather|begin|use|call)|i need to|first,? (?:i|let)|ok(?:ay)?[,.]|good[,.—]|great[,.]|alright)/i;
 function dropChatter(text) {
   const keep = [];
   for (const p of String(text).split(/\n{2,}/)) {
@@ -313,19 +313,38 @@ function oneClosingQuestion(keep) {
   // project and job?"): one stays, at the end.
   const isAsk = t => !/^\s*(?:[|#]|```|\(Skill: )/.test(t) && (
     (!/\n/.test(t) && t.length < 320 && /\?\s*(?:\([^)]*\))?[*_]*$/.test(t) && !/[.!:]\s+[A-Z]/.test(t.replace(/\([^)]*\)/g, '')))
-    || (/^[^\n]{0,160}\b(?:could|can|would) you (?:tell|share|give|confirm|let me know)\b[^\n]*:\s*\n(?:\s*[-*]\s[^\n]*\n?)+$/i.test(t)));
-  const asks = keep.map((t, i) => (isAsk(t.trim()) ? i : -1)).filter(i => i >= 0);
-  if (asks.length > 1 || (asks.length === 1 && asks[0] < keep.length - 1 && !/^\**\s*(?:#+\s*)?Sources\b/i.test(keep[asks[0] + 1] || '') && asks[0] < keep.length - 3)) {
-    const last = keep[asks[asks.length - 1]];
-    for (let k = asks.length - 1; k >= 0; k--) keep.splice(asks[k], 1);
-    keep.push(last);
+    || (/^[^\n]{0,200}\b(?:could|can|would) you (?:tell|share|give|confirm|let me know)\b[^\n]*[:?]\s*\n(?:\s*(?:[-*]|\d+[.)])\s[^\n]*\n?)+$/i.test(t)));
+  const forJob = t => /\b(?:project|workspace|job|dataset)\b/i.test(t);
+  // "Could you share:" and the list under it in the next paragraph are one request.
+  for (let i = keep.length - 2; i >= 0; i--) {
+    if (/\b(?:could|can|would) you [^.?!\n]{0,40}:\s*$/i.test(keep[i]) && /^\s*(?:[-*]|\d+[.)])\s/.test(keep[i + 1])) keep.splice(i, 2, `${keep[i].trimEnd()}\n${keep[i + 1].trim()}`);
   }
+  const found = [];
+  for (let i = 0; i < keep.length; i++) {
+    const t = keep[i].trim();
+    if (isAsk(t)) { found.push(t); keep[i] = ''; continue; }
+    // A request for the project or job inside a prose paragraph that is not the last one: the sentence moves to the end.
+    if (i < keep.length - 1 && !/\n/.test(t) && !/^\s*(?:[|#>]|```|\(Skill: |[-*]\s|\d+[.)]\s)/.test(t)) {
+      const parts = t.split(/(?<=[.!?]["”')]?)\s+(?=[A-Z*(])/);
+      const ask = parts.filter(x => /\?[*_)]*$/.test(x.trim()) && forJob(t) && /\b(?:could|can|would) you|\bwhich\b|\bplease\b/i.test(x));
+      if (ask.length) {
+        found.push(...ask);
+        // "..., but I need to know which project ..." before the question goes with it.
+        keep[i] = parts.filter(x => !ask.includes(x) && !/\bI (?:need|would need) (?:to know |to see )?(?:the |your |which )/i.test(x)).join(' ');
+      }
+    }
+  }
+  if (found.length) {
+    const pick = found.find(forJob) || found[found.length - 1];
+    keep.push(pick);
+  }
+  for (let k = keep.length - 1; k >= 0; k--) if (!keep[k].trim()) keep.splice(k, 1);
   // A heading with nothing under it ("**What to add**" and then the next heading) goes.
   // Levels: # 1 to #### 4, a bold line 5; a heading followed by one of the same or a higher level is empty.
-  const level = (t) => { const x = String(t || '').trim(); const m = /^(#{1,4})\s+[^\n]+$/.exec(x); return m ? m[1].length : /^\*\*[^*\n]{1,60}\*\*:?$/.test(x) ? 5 : 0; };
+  const level = (t) => { const x = String(t || '').trim(); const m = /^(#{1,4})\s+[^\n]+$/.exec(x); return m ? m[1].length : /^\*\*[^*\n]{1,60}\*\*:?$/.test(x) ? 5 : /^\**\s*Sources\b/i.test(x) ? 2 : 0; };
   for (let k = keep.length - 1; k >= 0; k--) {
     const lv = level(keep[k]);
-    if (!lv || /\d/.test(keep[k]) || keep[k].trim().split(/\s+/).length > 7) continue;
+    if (!lv || /^\**\s*Sources\b/i.test(keep[k].trim()) || /\d/.test(keep[k]) || keep[k].trim().split(/\s+/).length > 7) continue;
     const next = k === keep.length - 1 ? 1 : level(keep[k + 1]);
     if (next && next <= lv) keep.splice(k, 1);
   }
@@ -960,7 +979,7 @@ function startAnswer(coreApi, { user, root, chatId, think, limits }) {
             srcNudged = true;
             gens.flush(g);
             const draft = g.content.trim();
-            if (draft.length < 400 || (draft.length < 1500 && !/\n\s*(?:[-*]\s|\d+[.)]\s|#|\|)/.test(draft))) {
+            if (draft.length < 400 || (draft.length < 2000 && !/\n\s*(?:#|\|)/.test(draft))) {
               replaceFrom = roundFrom;
               body.messages.push({ role: 'assistant', content: `${g.content.slice(roundFrom)}\n\n${(ask && ask.question) || ''}`.trim() || '(asked the person)' }, { role: 'user', content: ASK_SEARCH_NUDGE });
             } else {
