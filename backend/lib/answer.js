@@ -264,8 +264,8 @@ function dropChatter(text) {
   const NARR = /^(?:since you (?:provided|gave|mentioned|named|asked)[^.!?]{0,120}\bI(?:'ll| will| can)\b|no (?:specific )?(?:job|project|workspace)[^.!?]{0,80}\b(?:so I|I(?:'ll| will))\b|I see (?:that )?you (?:mention|mentioned|asked|said|wrote)\b|let me(?! know)|now let me|now i need|i now have|i need to (?:check|get|find|read|look|search|load)|good\s*[—-]|great\s*[—-]|i('ll| will) (?:run|use|now|first|then|check|call|get|look|search|load|read|compute|calculate|determine|start|begin|gather|fetch|query|work out)\b)/i;
   for (let i = 0; i < keep.length; i++) {
     if (/^\s*(?:[|#]|```)/.test(keep[i])) continue;
-    const parts = keep[i].split(/(?<=[.!?])\s+(?=[A-Z])/);
-    const left = parts.filter(s => !NARR.test(s.trim()));
+    const parts = keep[i].split(/(?<=[.!?]["”')]?)\s+(?=[A-Z])/);
+    const left = parts.filter(s => !NARR.test(s.trim()) && !/^[^.!?]{0,60}\s[—–-]\s*let me(?! know)\b/i.test(s.trim()) && !/^(?:the rules continue|the skill continues)\b/i.test(s.trim()));
     if (left.length !== parts.length) keep[i] = left.join(' ');
   }
   for (let i = keep.length - 1; i >= 0; i--) if (!keep[i].trim()) keep.splice(i, 1);
@@ -309,6 +309,26 @@ function dropRepeats(keep) {
 // One closing question: with two or more questions at the end ("Would you like me to plan it? Shall I also look at
 // the GPUs?"), only the first stays.
 function oneClosingQuestion(keep) {
+  // Questions to the person as paragraphs of their own, anywhere ("Could you tell me which project?" ... "Which
+  // project and job?"): one stays, at the end.
+  const isAsk = t => !/^\s*(?:[|#]|```|\(Skill: )/.test(t) && (
+    (!/\n/.test(t) && t.length < 320 && /\?\s*(?:\([^)]*\))?[*_]*$/.test(t) && !/[.!:]\s+[A-Z]/.test(t.replace(/\([^)]*\)/g, '')))
+    || (/^[^\n]{0,160}\b(?:could|can|would) you (?:tell|share|give|confirm|let me know)\b[^\n]*:\s*\n(?:\s*[-*]\s[^\n]*\n?)+$/i.test(t)));
+  const asks = keep.map((t, i) => (isAsk(t.trim()) ? i : -1)).filter(i => i >= 0);
+  if (asks.length > 1 || (asks.length === 1 && asks[0] < keep.length - 1 && !/^\**\s*(?:#+\s*)?Sources\b/i.test(keep[asks[0] + 1] || '') && asks[0] < keep.length - 3)) {
+    const last = keep[asks[asks.length - 1]];
+    for (let k = asks.length - 1; k >= 0; k--) keep.splice(asks[k], 1);
+    keep.push(last);
+  }
+  // A heading with nothing under it ("**What to add**" and then the next heading) goes.
+  // Levels: # 1 to #### 4, a bold line 5; a heading followed by one of the same or a higher level is empty.
+  const level = (t) => { const x = String(t || '').trim(); const m = /^(#{1,4})\s+[^\n]+$/.exec(x); return m ? m[1].length : /^\*\*[^*\n]{1,60}\*\*:?$/.test(x) ? 5 : 0; };
+  for (let k = keep.length - 1; k >= 0; k--) {
+    const lv = level(keep[k]);
+    if (!lv || /\d/.test(keep[k]) || keep[k].trim().split(/\s+/).length > 7) continue;
+    const next = k === keep.length - 1 ? 1 : level(keep[k + 1]);
+    if (next && next <= lv) keep.splice(k, 1);
+  }
   let asked = false;
   for (let i = keep.length - 1; i >= 0 && i >= keep.length - 3; i--) {
     const t = keep[i].trim();
@@ -785,7 +805,7 @@ function startAnswer(coreApi, { user, root, chatId, think, limits }) {
       const ASK_SEARCH_NUDGE = '(System note: before asking, search the cryoSPARC forum and guide with cryoem_search, then write the whole answer first - for a problem the usual causes and fixes, '
         + 'for a parameter question the values (box table from cryoem_box_plan) - with the links of the pages you read, and only then your question (with ask_user). No narration; do not mention this note.)';
       const SEARCH_NUDGE = '(System note: your answer above stays as it is. Now search the cryoSPARC forum and guide with cryoem_search for this problem or choice, '
-        + 'then write ONLY what to add: a short "Sources" part with the links of the pages you used and what they say (quote their numbers as written; do not compute, '
+        + 'then write only the additions (no heading for them): a short "Sources" part with the links of the pages you used and what they say (quote their numbers as written; do not compute, '
         + 'convert or compare any numbers), and a correction if a page contradicts the answer above '
         + '(if no job was named and you asked for one, first give the usual causes and fixes from the pages). Do not repeat the answer; no narration; do not mention this note.)';
       const handlers = {
@@ -940,7 +960,7 @@ function startAnswer(coreApi, { user, root, chatId, think, limits }) {
             srcNudged = true;
             gens.flush(g);
             const draft = g.content.trim();
-            if (draft.length < 400) {
+            if (draft.length < 400 || (draft.length < 1500 && !/\n\s*(?:[-*]\s|\d+[.)]\s|#|\|)/.test(draft))) {
               replaceFrom = roundFrom;
               body.messages.push({ role: 'assistant', content: `${g.content.slice(roundFrom)}\n\n${(ask && ask.question) || ''}`.trim() || '(asked the person)' }, { role: 'user', content: ASK_SEARCH_NUDGE });
             } else {

@@ -113,6 +113,10 @@ particles nor a particle subset is a cause.
   16-bit floating point" (output_f16; default on), "Number of GPUs to parallelize" (compute_num_gpus; default 1),
   "Recenter using aligned shifts", "Force re-extract CTFs from micrographs", "Number of mics to extract" (default
   all). There is no second crop, no SSD and no batch setting on this job.
+- box_px and fourier_crop_px are the names of the AI's own job-plan settings: in an answer use the cryoSPARC titles
+  above.
+- A queue message, an error or a log line is quoted only as the job's record gives it (never a made-up "No slots
+  available"). "General knowledge" is not a source: a Sources part lists only pages read in this answer.
 - Never name a parameter, a tab, a menu or a button that is not in this file, in cryosparc_job_details' parameters or
   on a page you read in this answer. Say "the box size" in plain words instead.
 

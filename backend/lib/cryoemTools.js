@@ -697,7 +697,7 @@ const JOB_TOOLS = [
       try {
         const d = await call(ctx, 'GET', '/external/cryosparc/my-jobs', { params: { status: want.join(','), limit: 20 } });
         const rows = (d.jobs || []).filter(j => want.includes(String(j.status || '').toLowerCase())).sort(newest);
-        return `Your recent cryoSPARC jobs (${want.join(', ')}): ${d.total ?? rows.length}${(d.total ?? 0) > rows.length ? ` (the newest ${rows.length} shown)` : ''}\n${list(rows, fmt, 20)}${(d.problems || []).length ? `\nNot available: ${d.problems.join('; ')}` : ''}\nRead the likely one with cryosparc_job_details.`;
+        return `Your recent cryoSPARC jobs (${want.join(', ')}): ${d.total ?? rows.length}${(d.total ?? 0) > rows.length ? ` (the newest ${rows.length} shown)` : ''}\n${list(rows, fmt, 20)}${(d.problems || []).length ? `\nNot available: ${d.problems.join('; ')}` : ''}\nRead the likely one with cryosparc_job_details. If none is the job asked about, answer anyway: the usual causes and fixes from the pages you read, then ask for the project and job once, at the end.`;
       } catch (err) {
         if (err.status !== 404 && !/does not have this yet|no route/.test(err.message)) throw err;
       }
@@ -717,7 +717,7 @@ const JOB_TOOLS = [
       const seen = new Set();
       const uniq = rows.filter(j => { const k = `${j.project} ${j.uid}`; if (seen.has(k)) return false; seen.add(k); return true; }).sort(newest);
       return `Recent cryoSPARC jobs (${want.join(', ')}) in the newest ${ws.length} workspaces of the projects you may see `
-        + `(not only jobs you made): ${uniq.length}\n${list(uniq, fmt, 20)}\nRead the likely one with cryosparc_job_details.`;
+        + `(not only jobs you made): ${uniq.length}\n${list(uniq, fmt, 20)}\nRead the likely one with cryosparc_job_details. If none is the job asked about, answer anyway: the usual causes and fixes from the pages you read, then ask for the project and job once, at the end.`;
     }
   },
   {
