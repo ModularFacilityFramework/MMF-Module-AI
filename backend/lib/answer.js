@@ -692,7 +692,8 @@ function startAnswer(coreApi, { user, root, chatId, think, limits }) {
       const needsSearch = () => !srcNudged && !clickHandled && !g.tools.some(t => t.ok && t.fn === 'cryoem_search')
         && (body.tools || []).some(d => d.function && d.function.name === 'cryoem_search')
         && (g.tools.some(t => t.ok && t.fn === 'load_skill' && /cryosparc-(troubleshoot|assess|parameters)/.test(t.call || ''))
-          || /cryosparc-(troubleshoot|assess|parameters)/.test(String((started && started.name) || '')));
+          || /cryosparc-(troubleshoot|assess|parameters)/.test(String((started && started.name) || ''))
+          || Boolean(skillSet.group && /cryoem/i.test(skillSet.group.label || '') && !provRun.length));
       // The answer written so far stays: the model searches and adds the sources (and corrects what the pages contradict).
       const ASK_SEARCH_NUDGE = '(System note: before asking, search the cryoSPARC forum and guide with cryoem_search for this problem, then write the whole answer: '
         + 'the usual causes and fixes from the pages you read, with their links, and only then your question (with ask_user). No narration; do not mention this note.)';
@@ -938,6 +939,21 @@ function startAnswer(coreApi, { user, root, chatId, think, limits }) {
           gens.flush(g);
         }
       }
+      // A resolution said to be within (or at the end of) a range it lies outside: the phrase is corrected in place.
+      if (g.content) {
+        const fixed = g.content.split('\n').map((line) => {
+          const range = /(\d+(?:\.\d+)?)\s*(?:–|-|to)\s*(\d+(?:\.\d+)?)\s*(?:Å|A\b)/.exec(line);
+          if (!range) return line;
+          const [lo, hi] = [Number(range[1]), Number(range[2])].sort((a, b) => a - b);
+          const vals = [...line.matchAll(/(\d+\.\d+)\s*(?:Å|A\b)(?!\s*\/\s*px|\s*²|2)/g)].filter(m => !/(?:nyquist|pixel|b-factor)[^\d]{0,25}$/i.test(line.slice(Math.max(0, m.index - 30), m.index)))
+            .map(m => Number(m[1])).filter(v => v !== lo && v !== hi);
+          const out = vals.find(v => v > hi * 1.005 || v < lo * 0.995);
+          if (out === undefined) return line;
+          return line.replace(/\b(?:within|inside|in line with|at the (?:upper|lower|high|low|top|bottom) end of|at the edge of|in)( the| that)? (expected |typical |usual )?range/gi,
+            (m, the, kind) => `${out > hi ? 'just outside (worse than)' : 'better than'}${the || ' the'} ${kind || ''}range`);
+        }).join('\n');
+        if (fixed !== g.content) gens.set(g, 'content', fixed);
+      }
       // Numbers that still do not add up: the person is told which, with the right values.
       if (g.content && !clickHandled) {
         const left = numberProblems(g.content, knownPixels([...toolTexts, ...provRun.map(x => x.res.text)]));
@@ -979,7 +995,7 @@ function startAnswer(coreApi, { user, root, chatId, think, limits }) {
       const procUsed = g.tools.some(t => t.ok && t.fn === 'load_skill' && /cryosparc-(troubleshoot|assess|parameters)/.test(t.call || ''))
         || /cryosparc-(troubleshoot|assess|parameters)/.test(String((started && started.name) || ''))
         || Boolean(skillSet.group && /cryoem/i.test(skillSet.group.label || '') && !provRun.length);
-      if (g.content && procUsed && !clickHandled && !g.tools.some(t => t.ok && t.fn === 'cryoem_search') && available.some(t => t.definition && t.definition.name === 'cryoem_search')) {
+      if (g.content && procUsed && !clickHandled && !searchRead.length && available.some(t => t.definition && t.definition.name === 'cryoem_search')) {
         const err = toolTexts.map(t => /^ERROR: [\s\S]*?([A-Za-z]+(?:Error|Exception|Failed)\b[^\n]*)\s*$/m.exec(t)).find(Boolean);
         const query = (err ? err[1] : String(question || '').replace(/^\/\S+\s*/, ''))
           .replace(/'[^']*'|"[^"]*"|\S*[\/\\]\S*|\b[A-Za-z0-9]+(?:_[A-Za-z0-9]+){2,}\b|\b[PWJ]\d+\b/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 120);
