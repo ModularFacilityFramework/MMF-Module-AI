@@ -879,7 +879,7 @@ const BOX_TOOL = {
       job: { type: 'string', description: 'An Extract, Patch Motion Correction or refinement job of that project, e.g. J6' },
       micrograph_pixel_A: { type: 'number', description: 'Only when no job: the micrograph pixel size the person gave (A)' },
       particle_diameter_A: { type: 'number', description: 'Longest particle dimension in A (e.g. 120 for 12 nm)' },
-      target_resolution_A: { type: 'number', description: 'The resolution aimed for, in A: about 0.8 x the best resolution already reached in the workspace (from its refinements); none when nothing was refined yet' }
+      target_resolution_A: { type: 'number', description: 'Only when the person names a resolution to aim for. With a job, the tool works it out itself from the workspace\'s best refinement.' }
     }, required: ['particle_diameter_A'] }
   },
   labelFor: a => `Box and crop table${a.job ? ` (${a.project} ${a.job})` : ''}`,
@@ -887,7 +887,8 @@ const BOX_TOOL = {
   run: async (args, ctx) => {
     const d = Number(args.particle_diameter_A);
     if (!(d > 5 && d < 5000)) throw new Error('give the particle diameter in A (for example 120 for 12 nm)');
-    const target = Number(args.target_resolution_A) > 0 ? Number(args.target_resolution_A) : null;
+    let target = Number(args.target_resolution_A) > 0 ? Number(args.target_resolution_A) : null;
+    let targetFrom = target ? 'given' : '';
     let mpix = null;
     let from = '';
     const lines = [];
@@ -897,6 +898,23 @@ const BOX_TOOL = {
       if (!UID_RE.test(p) || !JUID_RE.test(j)) throw new Error('give the project and job, e.g. P67 and J6');
       const r = await call(ctx, 'GET', `/external/cryosparc/projects/${p}/jobs/${j}/results`);
       const st = r.stats || {};
+      // The resolution aimed for: about 0.8 x the best refinement of the job's workspace (the model's guess is not used).
+      try {
+        const det = await call(ctx, 'GET', `/external/cryosparc/projects/${p}/jobs/${j}/details`);
+        const ws = det && det.workspace;
+        if (ws) {
+          const list = await call(ctx, 'GET', `/external/cryosparc/projects/${p}/workspaces/${ws}/jobs`);
+          const refs = (list.jobs || []).filter(x => /refine|abinit/i.test(x.type || '') && !/ctf/i.test(x.type || '') && /complete/i.test(x.status || ''));
+          let best = null;
+          let bestJob = null;
+          for (const x of refs.slice(-12)) {
+            const rr = await call(ctx, 'GET', `/external/cryosparc/projects/${p}/jobs/${x.uid}/results`).catch(() => null);
+            const res = rr && (rr.resolutionA || (rr.stats && rr.stats.gsfscA));
+            if (res && (!best || res < best)) { best = Number(res); bestJob = x.uid; }
+          }
+          if (best) { target = Math.round(0.8 * best * 100) / 100; targetFrom = `0.8 x the best refinement of ${ws}, ${bestJob} at ${Math.round(best * 100) / 100} A`; }
+        }
+      } catch (err) { /* no target: the table gives the physical pixel */ }
       if (st.kind === 'extract') {
         mpix = Number(st.micrographPixelA) || null;
         from = `the input micrographs of ${p} ${j} (Extract)`;
@@ -925,8 +943,8 @@ const BOX_TOOL = {
     if (!mpix && Number(args.micrograph_pixel_A) > 0) { mpix = Number(args.micrograph_pixel_A); from = 'the pixel size given'; }
     if (!mpix) throw new Error('give a job of the workspace (Extract or Patch Motion) or micrograph_pixel_A');
     const { rows, box, upsampled } = boxTable(mpix, d, target);
-    lines.unshift(`Micrograph pixel: ${mpix} A (from ${from}). Particle diameter: ${d} A${target ? `; resolution aimed for: ${target} A` : ''}.`);
-    if (upsampled) lines.push(`Note: ${mpix} A is an upsampled (EER x2) or super-resolution pixel. Never refine at it: the extra Nyquist is useless and a ${box} px box costs a lot of memory and time.`);
+    lines.unshift(`Micrograph pixel: ${mpix} A (from ${from}). Particle diameter: ${d} A${target ? `; resolution aimed for: ${target} A (${targetFrom})` : ''}.`);
+    if (upsampled) lines.push(`Note: ${mpix} A is an upsampled (EER x2) or super-resolution pixel; the physical pixel is ${r2(2 * mpix)} A. Never refine at ${mpix} A: the extra Nyquist is useless and a ${box} px box costs a lot of memory and time. Particles at ${r2(2 * mpix)} A or coarser are binned, not upsampled.`);
     lines.push(`Box: ${box} px (about 2 x the particle diameter; field of view ${rows[0] ? rows[0].fov : Math.round(box * mpix * 10) / 10} A). A Fourier crop bins (downsamples) the particles: pixel = box x micrograph pixel / crop, the field of view stays; Nyquist = 2 x pixel.`);
     lines.push('| box (px) | field of view (A) | Fourier crop (px) | pixel (A) | Nyquist (A) | use |');
     for (const x of rows) lines.push(`| ${x.box} | ${x.fov} | ${x.crop || 'none'} | ${x.pixel} | ${x.nyquist} | ${x.use} |`);

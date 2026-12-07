@@ -17,9 +17,10 @@ examples:
 1. **What is there already**: `cryosparc_jobs` for the workspace: the Extract job(s) and the refinements. Read the best
    refinement's resolution with `cryosparc_job_results` (none if nothing was refined yet).
 2. **Box and Fourier crop: call `cryoem_box_plan`** with the project and the workspace's Extract job (it reads the real
-   micrograph pixel and judges that extraction), the particle diameter, and target_resolution_A = about 0.8 x the best
-   resolution reached (leave it out when nothing was refined). With no Extract job, give the Patch Motion job, or the
-   pixel size the person gave. Copy its numbers exactly; never compute them yourself.
+   micrograph pixel, works out the resolution to aim for from the workspace's best refinement, and judges that
+   extraction) and the particle diameter. Give target_resolution_A only if the person names one. With no Extract job,
+   give the Patch Motion job, or the pixel size the person gave. Copy its numbers and its verdict exactly; never compute
+   them yourself. The upsampled pixel (EER x2) and the physical pixel are as the tool names them.
 3. **Answer in this order**: (a) the existing extraction and whether it is sensible (the tool's verdict); (b) what to use
    for 2D / ab initio and for refinement, from the table, and why; (c) other parameters from `processing-rules.md`
    (read_skill_file) when asked. Use `cryoem_search` for anything not routine.
