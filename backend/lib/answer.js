@@ -171,17 +171,39 @@ function numberProblems(text, pixels) {
     if (others.length) probs.push(`"${same[0]}": the paragraph also gives ${others.join(', ')} A/px, so it is not the same`);
   }
   // Comparisons: a resolution said to be within / at the end of a range it lies outside; Nyquist said to be coarser.
-  for (const sen of String(text).split(/\n|(?<=[.!?])\s+(?=[A-Z*|])/)) {
+  // Units: each sentence with the one before it (a table row as a whole), so "2.58 A. This is within ..." is read together.
+  const units = [];
+  for (const line of String(text).split('\n')) {
+    if (/^\s*\|/.test(line)) { units.push(line); continue; }
+    const ss = line.split(/(?<=[.!?])\s+(?=[A-Z*])/);
+    ss.forEach((s, i) => units.push(i ? `${ss[i - 1]} ${s}` : s));
+  }
+  for (const sen of units) {
     const range = /(\d+(?:\.\d+)?)\s*(?:–|-|to)\s*(\d+(?:\.\d+)?)\s*(?:Å|A\b)/.exec(sen);
     const claim = /\b(?:within|inside|in line with|at the (?:upper|lower|high|low|top|bottom) end of|at the edge of|at the expected|in) (?:the |that )?(?:expected |typical |usual )?range/i.test(sen) || /at the (?:upper|lower|high|low) end/i.test(sen);
     if (range && claim) {
       const [lo, hi] = [Number(range[1]), Number(range[2])].sort((a, b) => a - b);
-      const vals = [...sen.matchAll(/(\d+\.\d+)\s*(?:Å|A\b)/g)].map(m => Number(m[1])).filter(v => v !== lo && v !== hi);
+      // The resolution values (not Nyquist, pixel or B-factor values) in the unit.
+      const vals = [...sen.matchAll(/(\d+\.\d+)\s*(?:Å|A\b)(?!\s*\/\s*px|\s*²|2)/g)].filter(m => !/(?:nyquist|pixel|b-factor)[^\d]{0,25}$/i.test(sen.slice(Math.max(0, m.index - 30), m.index)))
+        .map(m => Number(m[1])).filter(v => v !== lo && v !== hi);
       for (const v of vals) if (v > hi * 1.005 || v < lo * 0.995) probs.push(`"${sen.trim().slice(0, 100)}": ${v} A is outside ${lo} to ${hi} A (${v > hi ? 'on the worse side' : 'better than the range'}), not within it`);
     }
     const nyq = /Nyquist[^.\n]{0,40}?(?:is |are )?(?:well |much |far )?coarser than[^.\n]{0,40}?(\d+(?:\.\d+)?)\s*(?:Å|A\b)/i.exec(sen);
     const nyqv = /Nyquist[^\d\n]{0,20}(\d+(?:\.\d+)?)\s*(?:Å|A\b)(?!\s*\/\s*px)/i.exec(sen) || null;
     if (nyq) probs.push(`"${sen.trim().slice(0, 100)}": a Nyquist${nyqv ? ` of ${nyqv[1]} A` : ''} is finer than ${nyq[1]} A, not coarser (the resolution is the coarser one)`);
+  }
+  // "a smaller / larger box": the box of the subject against the other box sizes in the same paragraph.
+  for (const para of String(text).split(/\n{2,}|\n(?=\s*[-*]\s)/)) {
+    const cmp = /\b(smaller|larger|bigger|tighter|wider) box\b/i.exec(para);
+    if (!cmp) continue;
+    const boxes = [...para.matchAll(/\bbox(?: size)?(?: of)?\s*\**(\d{2,4})\s*(?:px|pix|pixels)?/gi)].map(m => Number(m[1]));
+    const others = [...para.slice(cmp.index).matchAll(/\b(\d{2,4})\s*(?:px|pix|pixels)\b/gi)].map(m => Number(m[1]));
+    const subject = boxes[0];
+    const other = others.find(v => v !== subject);
+    if (subject && other) {
+      const smaller = /smaller|tighter/i.test(cmp[1]);
+      if ((smaller && subject > other) || (!smaller && subject < other)) probs.push(`"${para.trim().slice(0, 100)}": box ${subject} px is ${subject > other ? 'larger' : 'smaller'} than ${other} px, not ${cmp[1]}`);
+    }
   }
   // Written sums: "120 / 0.287 = 418", "2 x 0.67 = 1.34", "836 × 0.287 / 160 = 1.5".
   for (const m of String(text).matchAll(/(?<![\d.])(\d+(?:\.\d+)?)\s*([×x*\/])\s*(\d+(?:\.\d+)?)(?:\s*([×x*\/])\s*(\d+(?:\.\d+)?))?\s*(?:=|≈|~)\s*(\d+(?:\.\d+)?)/g)) {
