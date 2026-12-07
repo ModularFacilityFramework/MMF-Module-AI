@@ -274,18 +274,33 @@ function dropChatter(text) {
   // "(Skill: ...)" lines first.
   return [...keep.filter(k => /^\(Skill: /.test(k.trim())), ...keep.filter(k => !/^\(Skill: /.test(k.trim()))].join('\n\n');
 }
-// Quotations in an answer that are not in what was read (pages, tool results) in this answer.
-const qnorm = s => String(s).toLowerCase().replace(/[’‘`]/g, "'").replace(/[^a-z0-9']+/g, ' ').trim();
+// Quotations in an answer that are not in what was read (pages, tool results, the person's words) in this answer.
+// A quotation counts as found when about three quarters of its word triples are in what was read (small differences
+// such as GB/GiB or the kind of quote mark are allowed; a made-up quotation shares few).
+const qwords = s => String(s).toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim().split(' ').filter(Boolean);
 function unreadQuotes(text, sources) {
-  const hay = qnorm(sources.join(' \n '));
-  const bad = [];
-  const check = (q) => {
-    const parts = q.split(/\.\.\.|…/).map(qnorm).filter(x => x.length >= 15);
-    return parts.length && parts.some(x => !hay.includes(x));
+  const hay = ` ${qwords(sources.join(' \n ')).join(' ')} `;
+  const found = (q) => {
+    const w = qwords(q);
+    if (w.length < 5) return true;
+    const grams = n => { const out = []; for (let i = 0; i + n - 1 < w.length; i++) out.push(` ${w.slice(i, i + n).join(' ')} `); return out; };
+    const share = n => { const g = grams(n); return g.filter(t => hay.includes(t)).length / g.length; };
+    // Mostly the same word triples, or (a short quotation with one word different) word pairs and words.
+    return share(3) >= 0.75 || (share(2) >= 0.6 && share(1) >= 0.85);
   };
+  const bad = [];
   const body = String(text).replace(/```[\s\S]*?```/g, ' ');
-  for (const m of body.matchAll(/^\s*>\s*(.+)$/gm)) { const q = m[1].replace(/^[*_"“]+|[*_"”]+$/g, ''); if (q.length >= 25 && !/^`/.test(q) && check(q)) bad.push(m[0]); }
-  for (const m of body.matchAll(/[“"]([^"”\n]{25,400})[”"]/g)) if (check(m[1])) bad.push(m[0]);
+  // Block quotes presented as a quotation (in quote marks, or after "says / writes / states / quote:").
+  const lines = body.split('\n');
+  lines.forEach((l, i) => {
+    const m = /^\s*>\s*(.+)$/.exec(l);
+    if (!m) return;
+    const q = m[1].replace(/^[*_\s]+|[*_\s]+$/g, '');
+    const presented = /^["“]/.test(q) || /\b(?:says?|writes?|wrote|states?|notes?|quote[sd]?|according to)\b[^.\n]{0,60}:?\s*$/i.test(lines[i - 1] || '');
+    if (presented && q.length >= 25 && !found(q)) bad.push(l);
+  });
+  // Inline quotations: an opening mark right before a word, a closing mark right after one.
+  for (const m of body.matchAll(/(?:^|[\s(:—–-])["“](?=\S)([^"”\n]{25,400}?)(?<=\S)["”](?=[\s.,;:)!?*\]]|$)/g)) if (!found(m[1])) bad.push(`"${m[1]}"`);
   return [...new Set(bad)];
 }
 const NEGATED = /(?:\b(?:not|no|never|neither|nor|cannot|rather than|instead of)\b|n't\b)[^.;:|]*$/i;
@@ -1001,7 +1016,10 @@ function startAnswer(coreApi, { user, root, chatId, think, limits }) {
           let t = g.content;
           for (const q of bad) {
             if (/^\s*>/.test(q)) t = t.split('\n').filter(l => l !== q).join('\n');
-            else t = t.split('\n').map(l => (l.includes(q) ? l.split(/(?<=[.!?])\s+(?=[A-Z*\[])/).filter(s => !s.includes(q)).join(' ') : l)).join('\n');
+            else {
+              const inner = q.slice(1, -1);
+              t = t.split('\n').map(l => (l.includes(inner) ? l.split(/(?<=[.!?])\s+(?=[A-Z*\[])/).filter(x => !x.includes(inner)).join(' ') : l)).join('\n');
+            }
           }
           gens.set(g, 'content', t);
           gens.add(g, 'content', `\n\n(Checked by the system: ${bad.length === 1 ? 'a quotation' : `${bad.length} quotations`} not found in the pages read for this answer ${bad.length === 1 ? 'was' : 'were'} removed.)`);
