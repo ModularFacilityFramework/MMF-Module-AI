@@ -701,7 +701,8 @@ const JOB_TOOLS = [
       const events = (Array.isArray(d.events) ? d.events : []).slice(-n);
       const when = x => (x ? formatDateTime(x) : '');
       return [
-        `cryoSPARC job ${p} ${d.uid || j}: ${line(d.type, d.title, d.status, d.lane && `lane ${d.lane}`, d.gpus !== undefined && d.gpus !== null && `${d.gpus} GPU(s)`)}`,
+        `cryoSPARC job ${p} ${d.uid || j}${d.workspace ? ` in workspace ${d.workspace}` : ''}: ${line(d.type, d.title, d.status, d.lane && `lane ${d.lane}`, d.gpus !== undefined && d.gpus !== null && `${d.gpus} GPU(s)`)}`,
+        d.workspace ? `Use workspace ${d.workspace} for this job (and its inputs) in the other tools.` : 'The job\'s workspace is not in this record: find it with cryosparc_jobs before using a workspace.',
         line(d.queuedAt && `queued ${when(d.queuedAt)}`, d.startedAt && `started ${when(d.startedAt)}`, d.endedAt && `ended ${when(d.endedAt)}`),
         d.error ? `ERROR: ${String(d.error).slice(0, 4000)}` : '',
         Array.isArray(d.inputs) && d.inputs.length ? `Inputs: ${d.inputs.map(i => line(i.slot || i.key, i.job, i.output, i.items !== undefined && `${i.items} items`)).join('; ')}` : '',

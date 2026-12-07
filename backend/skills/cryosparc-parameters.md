@@ -20,7 +20,8 @@ examples:
 2. **Box, Fourier crop, pixel, field of view, Nyquist: call `cryoem_box_plan`** with the project and an Extract or
    Patch Motion job of the workspace (it reads the real micrograph pixel from the job's output), or with the pixel size
    the person gave, the particle diameter and the resolution hoped for (only if the person gave one: never invent a
-   target). Copy its table and numbers exactly; never
+   target). With no target, give the table for fast 2D / ab initio and for a final refinement without crop first; you may
+   ask about the target after the answer, never instead of it. Copy its table and numbers exactly; never
    compute them yourself, never from the import pixel and the upsampling. For the other parameters use the rules in
    `processing-rules.md` (read_skill_file).
 3. **Check** against the cryoSPARC guide or forum with `cryoem_search` when a choice is not routine (very small or very

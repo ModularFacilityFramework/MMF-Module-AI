@@ -696,8 +696,8 @@ function startAnswer(coreApi, { user, root, chatId, think, limits }) {
           || /cryosparc-(troubleshoot|assess|parameters)/.test(String((started && started.name) || ''))
           || Boolean(skillSet.group && /cryoem/i.test(skillSet.group.label || '') && !provRun.length));
       // The answer written so far stays: the model searches and adds the sources (and corrects what the pages contradict).
-      const ASK_SEARCH_NUDGE = '(System note: before asking, search the cryoSPARC forum and guide with cryoem_search for this problem, then write the whole answer: '
-        + 'the usual causes and fixes from the pages you read, with their links, and only then your question (with ask_user). No narration; do not mention this note.)';
+      const ASK_SEARCH_NUDGE = '(System note: before asking, search the cryoSPARC forum and guide with cryoem_search, then write the whole answer first - for a problem the usual causes and fixes, '
+        + 'for a parameter question the values (box table from cryoem_box_plan) - with the links of the pages you read, and only then your question (with ask_user). No narration; do not mention this note.)';
       const SEARCH_NUDGE = '(System note: your answer above stays as it is. Now search the cryoSPARC forum and guide with cryoem_search for this problem or choice, '
         + 'then write ONLY what to add: a short "Sources" part with the links of the pages you used and what they say (quote their numbers as written; do not compute, '
         + 'convert or compare any numbers), and a correction if a page contradicts the answer above '
@@ -836,7 +836,7 @@ function startAnswer(coreApi, { user, root, chatId, think, limits }) {
             gens.flush(g);
             replaceFrom = roundFrom;
             body.messages.push({ role: 'assistant', content: `${g.content.slice(roundFrom)}\n\n${ask.question || ''}`.trim() || '(asked the person)' },
-              { role: 'user', content: '(System note: do not ask yet. Write now the usual causes and the fixes for this problem from the pages you read, with their links, and only then your question with ask_user. No narration; do not mention this note.)' });
+              { role: 'user', content: '(System note: do not ask yet. Write the answer now - for a problem the usual causes and fixes, for a parameter question the values from cryoem_box_plan - with the links of the pages you read, and only then your question with ask_user. No narration; do not mention this note.)' });
             continue;
           }
           if (ask && needsSearch()) {

@@ -23,7 +23,7 @@ their job to confirm (ask for the project and job at the end, with ask_user).
    (the first error line and the line before it matter most), the parameters changed from the default, the inputs and
    the GPUs. For a poor result also read `cryosparc_job_results`. Never guess job numbers: `cryosparc_jobs` lists them.
    The job's details are enough: do not stop to look for its workspace, and never ask the person for it when the details
-   came back. If a tool cannot read another job, carry on with what you have.
+   came back. Use the workspace the details give (never another one) for the microscope, camera and dataset tools. If a tool cannot read another job, carry on with what you have.
 2. **Check the facts** the job depends on: pixel size and box (from the inputs or the Import job), and when it matters
    the microscope and camera (`cryoem_microscope`, `cryoem_camera`). Many failures are a wrong pixel size, a box too
    large for the GPU, a missing gain, or inputs from the wrong job.
