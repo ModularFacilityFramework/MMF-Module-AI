@@ -233,7 +233,7 @@ function stripLinks(text, bad) {
   return t;
 }
 // Narration before the answer ("Let me ...", "I'll ...") is not part of it.
-const CHATTER = /^(?:let me(?! know)|now let me|i already (?:see|have|know|checked|read)\b|now i need\b|i need (?:the|to)\b|this question (?:matches|fits|is about|asks)\b|i (?:don't|do not) have [^.]{0,60}\byet\b|i should (?:first|now)\b|i can see\b|i see that\b|i have (?:the|now|already|used|read|checked|found)\b|now i have\b|i found (?:that|the)\b|i('m| am) going to\b|next,? i\b|then i\b|i('ll| will) (?:compute|calculate|determine)\b|thank you for the (?:search )?results\b|here(?: is|'s) what to add\b|in the meantime,? here\b|now i('ll| will)|i('ll| will) (?:now |first |then |start|check|look|get|read|load|search|find|work|help|gather|begin|use|call)|i need to|first,? (?:i|let)|ok(?:ay)?[,.]|good[,.—]|great[,.]|alright)/i;
+const CHATTER = /^(?:let me(?! know)|now let me|i already (?:see|have|know|checked|read)\b|now i need\b|i need (?:the|to)\b|this question (?:matches|fits|is about|asks)\b|i (?:don't|do not) have [^.]{0,60}\byet\b|i should (?:first|now)\b|i can see\b|i see that\b|i have (?:the|now|already|used|read|checked|found)\b|now i have\b|i found (?:that|the)\b|i('m| am) going to\b|next,? i\b|then i\b|i('ll| will) (?:compute|calculate|determine)\b|thank you for the (?:search )?results\b|here(?: is|'s) what to add\b|in the meantime,? here\b|now i('ll| will)|i('ll| will) (?:now |first |then |start|check|look|get|read|load|search|find|work|help|gather|begin|use|call|assess|review|analy[sz]e|examine|evaluate|go through|summari[sz]e)|i need to|first,? (?:i|let)|ok(?:ay)?[,.]|good[,.—]|great[,.]|alright)/i;
 function dropChatter(text) {
   const keep = [];
   for (const p of String(text).split(/\n{2,}/)) {
@@ -307,7 +307,7 @@ function dropRepeats(keep) {
       else items.push(...ks);
       continue;
     }
-    if (!t || t.length > 500 || /^\(Skill: /.test(t) || /\n/.test(t)) continue;
+    if (!t || t.length > 500 || /^\(Skill: /.test(t) || /\n/.test(t) || /\?/.test(t) || i === keep.length - 1) continue;
     const k = sentenceKey(t.split(/(?<=[.!?])\s+(?=[A-Z])/)[0]);
     const all = sentenceKey(t);
     const same = pre.some(x => { const X = new Set(x); const both = k.filter(w => X.has(w)).length; return k.length >= 4 && both / k.length >= 0.5; });
@@ -368,11 +368,11 @@ function oneClosingQuestion(keep) {
   // the project and job, I can ...", "so I asked you for ...") are said already.
   const lastQ = keep.length && /\?[*_)]*\s*(?:\([^)]*\))?$/.test(keep[keep.length - 1].trim()) && forJob(keep[keep.length - 1]);
   if (lastQ) {
-    const REQ = /^(?:or,? if you(?:'re| are) not sure\b|please (?:provide|tell|share|give|send)|to diagnose your specific job,? please|if (?:you (?:can |could )?(?:share|provide|give|tell|send)|the failing job is elsewhere)|once (?:you share|you tell|you give|I have (?:that|it|the))|I can then\b|[^.?!]{0,80}\bso I (?:asked|have asked) you\b)/i;
+    const REQ = /^(?:send me the\b|(?:for example|e\.g\.)[^.]{0,40}\b[PJ]\d+\b|[^.?!]{0,40}\bonce you (?:give|share|tell|send)\b|or,? if you(?:'re| are) not sure\b|please (?:provide|tell|share|give|send)|to diagnose your specific job,? please|if (?:you (?:can |could )?(?:share|provide|give|tell|send)|the failing job is elsewhere)|once (?:you share|you tell|you give|I have (?:that|it|the))|I can then\b|[^.?!]{0,80}\bso I (?:asked|have asked) you\b)/i;
     for (let i = 0; i < keep.length - 1; i++) {
       if (/^\s*(?:[|#>]|```)/.test(keep[i])) continue;
       const parts = keep[i].split(/(?<=[.!?]["”')]?)\s+(?=[A-Z*(])/);
-      const left = parts.filter(x => !(REQ.test(x.replace(/^[*_]+/, '').trim()) && (forJob(x) || /^(?:once|I can then|or,? if)/i.test(x.trim())))
+      const left = parts.filter(x => !(REQ.test(x.replace(/^[*_]+/, '').trim()) && (forJob(x) || /^(?:once|I can then|or,? if|for example|e\.g\.)|\bonce you\b/i.test(x.trim())))
         && !/^\((?:for example|e\.g\.)[^)]*\)\.?$/i.test(x.trim()));
       if (left.length !== parts.length) keep[i] = left.join(' ');
     }
@@ -1145,7 +1145,10 @@ function startAnswer(coreApi, { user, root, chatId, think, limits }) {
         let room = maxModelLen - last.prompt_tokens - last.completion_tokens - 1200;
         for (const c of wanted) {
           calls += 1;
-          const res = calls > limits.maxToolCalls
+          // At most two cryo-EM searches per answer (speed): a third gets a note to answer from what was read.
+          const searches = c.name === 'cryoem_search' ? g.tools.filter(t => t.fn === 'cryoem_search').length : 0;
+          const res = searches >= 2 ? { ok: false, text: 'Error: two searches were made for this answer already: answer now from the pages read (no more searches).' }
+            : calls > limits.maxToolCalls
             ? { ok: false, text: `Error: the limit of ${limits.maxToolCalls} tool uses for one answer is reached.` }
             : gated && !skills.SKILL_TOOLS.includes(c.name)
               ? { ok: false, text: `Error: the person turned on the ${grp.label} skills: first read the one that fits with load_skill, or call no_skill if none fits.` }
@@ -1221,7 +1224,7 @@ function startAnswer(coreApi, { user, root, chatId, think, limits }) {
           gens.set(g, 'content', t);
         }
         if (bad.length) {
-          gens.set(g, 'content', stripLinks(g.content, bad));
+          gens.set(g, 'content', dropChatter(stripLinks(g.content, bad))); // a Sources entry left without its link goes too
           gens.add(g, 'content', `\n\n(Checked by the system: ${bad.length === 1 ? 'a link' : `${bad.length} links`} that no source read for this answer gave ${bad.length === 1 ? 'was' : 'were'} removed.)`);
           gens.flush(g);
         }
