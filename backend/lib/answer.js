@@ -276,6 +276,7 @@ function dropChatter(text) {
     if (t.length < 600 && /\b(?:my previous answer|the previous answer|my earlier answer|the system note|this note|as noted by the system|I (?:also )?mentioned [^.]{0,80}\b(?:hypothetical|general statement|incorrectly|by mistake)|the skill (?:says|tells me|asks me)|so let me\b|(?:i|we) (?:do not|don't) need to search|no need to search)/i.test(t)) keep.splice(i, 1);
     else if (t.length < 400 && /\bI (?:do not|don't) need to (?:see|read|look at) (?:it|that|this)\b/i.test(t)) keep[i] = t.split(/(?<=[.!?])\s+(?=[A-Z*(])/).filter(x => !/\bI (?:do not|don't) need to (?:see|read|look at)\b/i.test(x)).join(' ');
     else if (/^[*_.\-–—]+$/.test(t)) keep.splice(i, 1);
+    else if (/^(?:#+\s*|\*\*)[^\n]{0,40}\b(?:corrections?|additions?|update)s?\b[^\n]{0,40}(?:answer|above)[^\n]*$/i.test(t.split('\n')[0])) keep[i] = t.split('\n').slice(1).join('\n');
   }
   // "Let me ..." / "Now I need ..." sentences anywhere (not "let me know") are narration.
   const NARR = /^(?:since you (?:did not|didn't|have not|haven't) (?:name|give|mention|provide)\b|since you (?:provided|gave|mentioned|named|asked)[^.!?]{0,120}\bI(?:'ll| will| can)\b|no (?:specific )?(?:job|project|workspace)[^.!?]{0,80}\b(?:so I|I(?:'ll| will))\b|I see (?:that )?you (?:mention|mentioned|asked|said|wrote)\b|let me(?! know)|now let me|now i need|i now have|i need to (?:check|get|find|read|look|search|load)|good\s*[—-]|great\s*[—-]|i('ll| will) (?:run|use|now|first|then|check|call|get|look|search|load|read|compute|calculate|determine|start|begin|gather|fetch|query|work out)\b)/i;
@@ -392,11 +393,11 @@ function oneClosingQuestion(keep) {
   // the project and job, I can ...", "so I asked you for ...") are said already.
   const lastQ = keep.length && (/\?[*_)]*\s*(?:\([^)]*\))?$/.test(keep[keep.length - 1].trim()) || isAsk(keep[keep.length - 1].trim())) && forJob(keep[keep.length - 1]);
   if (lastQ) {
-    const REQ = /^(?:(?:just )?tell me (?:the|which|your)\b|that will let me\b|if you(?:'d| would) like me to (?:look|check|read|diagnose)\b|or,? if you have\b|what would you like (?:me )?to do\b|send me the\b|(?:for example|e\.g\.)[^.]{0,40}\b[PJ]\d+\b|[^.?!]{0,40}\bonce you (?:give|share|tell|send)\b|or,? if you(?:'re| are) not sure\b|please (?:provide|tell|share|give|send)|to diagnose your specific job,? please|if (?:you (?:can |could )?(?:share|provide|give|tell|send)|the failing job is elsewhere)|once (?:you share|you tell|you give|I have (?:that|it|the))|I can then\b|[^.?!]{0,80}\bso I (?:asked|have asked) you\b)/i;
+    const REQ = /^(?:then I can\b|(?:just )?tell me (?:the|which|your)\b|that will let me\b|if you(?:'d| would) like me to (?:look|check|read|diagnose)\b|or,? if you have\b|what would you like (?:me )?to do\b|send me the\b|(?:for example|e\.g\.)[^.]{0,40}\b[PJ]\d+\b|[^.?!]{0,40}\bonce you (?:give|share|tell|send)\b|or,? if you(?:'re| are) not sure\b|please (?:provide|tell|share|give|send)|to diagnose your specific job,? please|if (?:you (?:can |could )?(?:share|provide|give|tell|send)|the failing job is elsewhere)|once (?:you share|you tell|you give|I have (?:that|it|the))|I can then\b|[^.?!]{0,80}\bso I (?:asked|have asked) you\b)/i;
     for (let i = 0; i < keep.length - 1; i++) {
       if (/^\s*(?:[|#>]|```)/.test(keep[i])) continue;
       const parts = keep[i].split(/(?<=[.!?]["”')]?)(?<!\b(?:e\.g|i\.e|etc|vs|cf|approx)\.)\s+(?=[A-Z*(])/);
-      const left = parts.filter(x => !(REQ.test(x.replace(/^[*_]+/, '').trim()) && (forJob(x) || /^(?:once|I can then|or,? if|for example|e\.g\.|what would you like|that will let me)|\bonce you\b/i.test(x.trim())))
+      const left = parts.filter(x => !(REQ.test(x.replace(/^[*_]+/, '').trim()) && (forJob(x) || /^(?:once|I can then|then I can|or,? if|for example|e\.g\.|what would you like|that will let me)|\bonce you\b/i.test(x.trim())))
         && !/^\((?:for example|e\.g\.)[^)]*\)\.?$/i.test(x.trim()));
       if (left.length !== parts.length) keep[i] = left.join(' ');
     }
@@ -1366,7 +1367,7 @@ function startAnswer(coreApi, { user, root, chatId, think, limits }) {
           t = t.split('\n').map(l => l.split(/(?<=[.!?])(?<!\b(?:e\.g|i\.e|etc|vs|cf|approx)\.)\s+(?=[A-Z*(])/).map(x => (/\b(?:title|record|named|labelled|says)\b/i.test(x) ? x
             : x.replace(/(?:[*_]{1,2})?\b(?:E\. ?coli|horse|human|mouse|murine|yeast|bovine|equine)(?:[- ]spleen)?(?:[*_]{1,2})?\s+(apo-?ferritin|ferritin)\b/gi, '$1'))).join(' ')).join('\n');
           // "particularly on larger-FOV microscopes" and the like, when nothing read says it: the aside goes.
-          t = t.replace(/,?\s*(?:especially|particularly|notably|mainly) (?:on|with|for|at) [^.,;:\n]{0,40}\b(microscopes?|instruments?|scopes?|detectors?|cameras?|Tundra|Krios|Glacios|Talos|Arctica)\b/gi, (m, w) => (hay.includes(m.trim().replace(/^,\s*/, '').toLowerCase()) ? m : ''));
+          t = t.replace(/,?\s*(?:especially|particularly|notably|mainly) (?:on|with|for|at) [^.,;:\n]{0,40}(?:\b(?:microscopes?|instruments?|scopes?|detectors?|cameras?|Tundra|Krios|Glacios|Talos|Arctica)\b|\b(?:large|larger|wide|small|smaller)[- ](?:FOV|field)[^.,;:\n]{0,20})/gi, (m, w) => (hay.includes(m.trim().replace(/^,\s*/, '').toLowerCase()) ? m : ''));
           const u = unsourcedClaims(t, srcs);
           if (u.removed.length && process.env.MFF_AI_DEBUG_QUOTES) console.error(`[ai] debug: unsourced removed: ${JSON.stringify(u.removed).slice(0, 500)}`); // tests only
           t = u.text;
