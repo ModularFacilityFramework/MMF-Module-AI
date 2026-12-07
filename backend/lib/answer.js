@@ -233,7 +233,7 @@ function stripLinks(text, bad) {
   return t;
 }
 // Narration before the answer ("Let me ...", "I'll ...") is not part of it.
-const CHATTER = /^(?:let me(?! know)|now let me|i already (?:see|have|know|checked|read)\b|now i need\b|i need (?:the|to)\b|this question (?:matches|fits|is about)\b|i (?:don't|do not) have [^.]{0,60}\byet\b|i should (?:first|now)\b|i can see\b|i see that\b|i have (?:the|now|already|used|read|checked|found)\b|now i have\b|i found (?:that|the)\b|i('m| am) going to\b|next,? i\b|then i\b|i('ll| will) compute\b|now i('ll| will)|i('ll| will) (?:now |first |then |start|check|look|get|read|load|search|find|work|help|gather|begin|use|call)|i need to|first,? (?:i|let)|ok(?:ay)?[,.]|good[,.—]|great[,.]|alright)/i;
+const CHATTER = /^(?:let me(?! know)|now let me|i already (?:see|have|know|checked|read)\b|now i need\b|i need (?:the|to)\b|this question (?:matches|fits|is about)\b|i (?:don't|do not) have [^.]{0,60}\byet\b|i should (?:first|now)\b|i can see\b|i see that\b|i have (?:the|now|already|used|read|checked|found)\b|now i have\b|i found (?:that|the)\b|i('m| am) going to\b|next,? i\b|then i\b|i('ll| will) (?:compute|calculate|determine)\b|now i('ll| will)|i('ll| will) (?:now |first |then |start|check|look|get|read|load|search|find|work|help|gather|begin|use|call)|i need to|first,? (?:i|let)|ok(?:ay)?[,.]|good[,.—]|great[,.]|alright)/i;
 function dropChatter(text) {
   const keep = [];
   for (const p of String(text).split(/\n{2,}/)) {
@@ -260,7 +260,7 @@ function dropChatter(text) {
     if (t.length < 600 && /\b(?:my previous answer|the previous answer|my earlier answer|the system note|this note|as noted by the system|I (?:also )?mentioned [^.]{0,80}\b(?:hypothetical|general statement|incorrectly|by mistake))/i.test(t)) keep.splice(i, 1);
   }
   // "Let me ..." / "Now I need ..." sentences anywhere (not "let me know") are narration.
-  const NARR = /^(?:let me(?! know)|now let me|now i need|i now have|i need to (?:check|get|find|read|look|search|load)|good\s*[—-]|great\s*[—-]|i('ll| will) (?:run|use|now|first|then|check|call|get|look|search|load|read|compute|start|begin|gather|fetch|query|work out)\b)/i;
+  const NARR = /^(?:let me(?! know)|now let me|now i need|i now have|i need to (?:check|get|find|read|look|search|load)|good\s*[—-]|great\s*[—-]|i('ll| will) (?:run|use|now|first|then|check|call|get|look|search|load|read|compute|calculate|determine|start|begin|gather|fetch|query|work out)\b)/i;
   for (let i = 0; i < keep.length; i++) {
     if (/^\s*(?:[|#]|```)/.test(keep[i])) continue;
     const parts = keep[i].split(/(?<=[.!?])\s+(?=[A-Z])/);
@@ -829,11 +829,20 @@ function startAnswer(coreApi, { user, root, chatId, think, limits }) {
           }
           // A question to the person before the cryo-EM processing answer searched the forum and guide: search first.
           if (ask && needsSearch()) {
-            // The model asked before answering: its draft is replaced by the full answer it now writes (sources, then the question).
+            // The model asked before searching. A draft that is little more than the question is replaced by the full answer
+            // (causes and fixes with sources, then the question); a real answer stays, and only the sources are added.
             srcNudged = true;
             gens.flush(g);
-            replaceFrom = roundFrom;
-            body.messages.push({ role: 'assistant', content: `${g.content.slice(roundFrom)}\n\n${(ask && ask.question) || ''}`.trim() || '(asked the person)' }, { role: 'user', content: ASK_SEARCH_NUDGE });
+            const draft = g.content.trim();
+            if (draft.length < 400) {
+              replaceFrom = roundFrom;
+              body.messages.push({ role: 'assistant', content: `${g.content.slice(roundFrom)}\n\n${(ask && ask.question) || ''}`.trim() || '(asked the person)' }, { role: 'user', content: ASK_SEARCH_NUDGE });
+            } else {
+              if (ask.question && !g.content.includes(ask.question)) gens.add(g, 'content', `\n\n${ask.question}`);
+              gens.add(g, 'content', '\n\n');
+              gens.flush(g);
+              body.messages.push({ role: 'assistant', content: g.content }, { role: 'user', content: SEARCH_NUDGE });
+            }
             continue;
           }
           if (ask) {
@@ -941,8 +950,10 @@ function startAnswer(coreApi, { user, root, chatId, think, limits }) {
       }
       // A resolution said to be within (or at the end of) a range it lies outside: the phrase is corrected in place.
       if (g.content) {
+        const anyRange = /(?:expected|typical|usual|reach(?:es)?)[^\n]{0,80}?(\d+(?:\.\d+)?)\s*(?:–|-|to)\s*(\d+(?:\.\d+)?)\s*(?:Å|A\b)/i.exec(g.content);
         const fixed = g.content.split('\n').map((line) => {
-          const range = /(\d+(?:\.\d+)?)\s*(?:–|-|to)\s*(\d+(?:\.\d+)?)\s*(?:Å|A\b)/.exec(line);
+          const range = /(\d+(?:\.\d+)?)\s*(?:–|-|to)\s*(\d+(?:\.\d+)?)\s*(?:Å|A\b)/.exec(line)
+            || (/\b(?:within|inside|in line with) (?:the |that )?(?:expected|typical|usual) range/i.test(line) ? anyRange : null);
           if (!range) return line;
           const [lo, hi] = [Number(range[1]), Number(range[2])].sort((a, b) => a - b);
           const vals = [...line.matchAll(/(\d+\.\d+)\s*(?:Å|A\b)(?!\s*\/\s*px|\s*²|2)/g)].filter(m => !/(?:nyquist|pixel|b-factor)[^\d]{0,25}$/i.test(line.slice(Math.max(0, m.index - 30), m.index)))
