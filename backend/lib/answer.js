@@ -252,7 +252,8 @@ function dropToolEcho(text) {
 }
 function dropChatter(text) {
   const keep = [];
-  for (const p of dropToolEcho(text).split(/\n{2,}/)) {
+  const noButtons = dropToolEcho(text).split('\n').filter(l => !/^\s*(?:\[[^\]\n]{2,60}\](?!\()\s*){2,}$/.test(l)).join('\n'); // "[Yes, plan it] [No] [Cancel]"
+  for (const p of noButtons.split(/\n{2,}/)) {
     const t = p.trim();
     if (!t) continue;
     const sk = /^\**\s*(\(Skill: [^)]+\))\s*\**$/.exec(t);
@@ -408,7 +409,7 @@ function oneClosingQuestion(keep) {
   // the project and job, I can ...", "so I asked you for ...") are said already.
   const lastQ = keep.length && (/\?[*_)]*\s*(?:\([^)]*\))?$/.test(keep[keep.length - 1].trim()) || isAsk(keep[keep.length - 1].trim())) && forJob(keep[keep.length - 1]);
   if (lastQ) {
-    const REQ = /^(?:without (?:it|that|this|them)\b|then I can\b|(?:just )?tell me (?:the|which|your)\b|that will let me\b|if you(?:'d| would) like me to (?:look|check|read|diagnose)\b|or,? if you have\b|what would you like (?:me )?to do\b|send me the\b|(?:for example|e\.g\.)[^.]{0,40}\b[PJ]\d+\b|[^.?!]{0,40}\bonce you (?:give|share|tell|send)\b|or,? if you(?:'re| are) not sure\b|please (?:provide|tell|share|give|send)|to diagnose your specific job,? please|if (?:you (?:can |could )?(?:share|provide|give|tell|send)|the failing job is elsewhere)|once (?:you share|you tell|you give|I have (?:that|it|the))|I can then\b|[^.?!]{0,80}\bso I (?:asked|have asked) you\b)/i;
+    const REQ = /^(?:if you(?:'re| are) not sure (?:of|about) the (?:exact )?(?:job|project)\b|reply with your\b|without (?:it|that|this|them)\b|then I can\b|(?:just )?tell me (?:the|which|your)\b|that will let me\b|if you(?:'d| would) like me to (?:look|check|read|diagnose)\b|or,? if you have\b|what would you like (?:me )?to do\b|send me the\b|(?:for example|e\.g\.)[^.]{0,40}\b[PJ]\d+\b|[^.?!]{0,40}\bonce you (?:give|share|tell|send)\b|or,? if you(?:'re| are) not sure\b|please (?:provide|tell|share|give|send)|to diagnose your specific job,? please|if (?:you (?:can |could )?(?:share|provide|give|tell|send)|the failing job is elsewhere)|once (?:you share|you tell|you give|I have (?:that|it|the))|I can then\b|[^.?!]{0,80}\bso I (?:asked|have asked) you\b)/i;
     const isReq = x => REQ.test(x.replace(/^[*_]+/, '').trim()) && (forJob(x) || /^(?:once|without (?:it|that|this|them)|I can then|then I can|or,? if|for example|e\.g\.|what would you like|that will let me)|\bonce you\b/i.test(x.trim()));
     for (let i = 0; i < keep.length - 1; i++) {
       if (/^\s*(?:[|#>]|```)/.test(keep[i])) continue;
@@ -430,7 +431,9 @@ function oneClosingQuestion(keep) {
     if (/^\s*(?:#+\s*)?\**\s*Sources\b/i.test(keep[i])) inSources = true;
     else if (/^\s*#/.test(keep[i])) inSources = false;
     if (!inSources) continue;
-    keep[i] = keep[i].split('\n').filter(l => !(/^\s*(?:[-*]|\d+[.)])\s/.test(l) && !/https?:\/\/|\]\(/.test(l) && /\b(?:forum|guide|cryoem ?101|documentation|community|website)\b/i.test(l) && !/\b(?:skill|rules|tool|record)\b/i.test(l))).join('\n');
+    // An entry without a link that is not the facility's own rules or a record (a page named but not linked, or what
+    // is left of one after its link was removed: "*Link:*", "*What it says:* ...") goes.
+    keep[i] = keep[i].split('\n').filter(l => !(/^\s*(?:[-*]|\d+[.)])\s/.test(l) && !/https?:\/\/|\]\(/.test(l) && !/\b(?:skill|rules|notes|tool|record|records|facility|import|collection document)\b/i.test(l))).join('\n');
   }
   // Sources: bare links without a title go; several Sources parts become one, after the answer (before the closing
   // question).
