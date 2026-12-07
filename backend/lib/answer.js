@@ -233,7 +233,7 @@ function dropChatter(text) {
     keep.push(p);
   }
   // "Let me ..." / "Now I need ..." sentences anywhere (not "let me know") are narration.
-  const NARR = /^(?:let me(?! know)|now let me|now i need|i now have|i need to (?:check|get|find|read|look|search|load)|good\s*[—-]|great\s*[—-])/i;
+  const NARR = /^(?:let me(?! know)|now let me|now i need|i now have|i need to (?:check|get|find|read|look|search|load)|good\s*[—-]|great\s*[—-]|i('ll| will) (?:run|use|now|first|then|check|call|get|look|search|load|read|compute|start|begin|gather|fetch|query|work out)\b)/i;
   for (let i = 0; i < keep.length; i++) {
     if (/^\s*(?:[|#]|```)/.test(keep[i])) continue;
     const parts = keep[i].split(/(?<=[.!?])\s+(?=[A-Z])/);
