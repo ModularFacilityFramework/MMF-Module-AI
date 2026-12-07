@@ -115,8 +115,9 @@ function methodsFactsText(d) {
   const e = (d && d.experiment) || {};
   const fac = e.facility || {};
   const out = [`Experiment ${e.id ?? '?'}: ${e.title || '(no title)'}`,
-    line(fac.name && `facility ${fac.name}`, e.visit && `visit ${e.visit}`, e.microscope && `microscope ${e.microscope}`,
-      (e.startDate || e.endDate) && `dates ${[e.startDate, e.endDate].filter(Boolean).map(formatDate).join(' to ')}`),
+    `- Facility (where the data were collected): ${fac.name || 'MISSING'}`,
+    `- Microscope (as recorded on the experiment): ${e.microscope || 'MISSING'}`,
+    line(e.visit && `- Visit: ${e.visit}`, (e.startDate || e.endDate) && `dates ${[e.startDate, e.endDate].filter(Boolean).map(formatDate).join(' to ')}`),
     `Acknowledgement wording of the facility: ${fac.acknowledgement ? `"${fac.acknowledgement}" (use it exactly as written)` : 'MISSING'}`];
   const samples = Array.isArray(d && d.samples) ? d.samples : [];
   out.push('', `Samples taken forward: ${samples.length}`);
@@ -135,6 +136,16 @@ function methodsFactsText(d) {
   out.push('', 'Every MISSING value is written as [to check: <what>] in the text, never guessed.');
   return out.join('\n');
 }
+// cryoSPARC's names of its job types, for the text (a type not here keeps the record's title or type).
+const JOB_NAMES = { import_movies: 'Import Movies', import_micrographs: 'Import Micrographs', patch_motion_correction_multi: 'Patch Motion Correction',
+  patch_ctf_estimation_multi: 'Patch CTF Estimation', ctffind4: 'CTFFIND4', curate_exposures_v2: 'Curate Exposures', blob_picker_gpu: 'Blob Picker',
+  template_picker_gpu: 'Template Picker', topaz_extract: 'Topaz Extract', inspect_picks_v2: 'Inspect Picks', extract_micrographs_multi: 'Extract From Micrographs',
+  downsample_particles: 'Downsample Particles', class_2D_new: '2D Classification', class_2D: '2D Classification', select_2D: 'Select 2D Classes',
+  homo_abinit: 'Ab-Initio Reconstruction', hetero_refine: 'Heterogeneous Refinement', homo_refine_new: 'Homogeneous Refinement',
+  nonuniform_refine_new: 'Non-Uniform Refinement', new_local_refine: 'Local Refinement', ctf_refine_global: 'Global CTF Refinement',
+  ctf_refine_local: 'Local CTF Refinement', reference_motion_correction: 'Reference Based Motion Correction', local_resolution: 'Local Resolution Estimation',
+  class_3D: '3D Classification', sharpen: 'Sharpening Tools', denoise_train: 'Micrograph Denoiser', orientation_diagnostics: 'Orientation Diagnostics' };
+const yesNo = v => (v === true ? 'yes' : v === false ? 'no' : v === undefined || v === null || v === '' ? 'MISSING' : v);
 function jobChainText(p, j, d) {
   const jobs = Array.isArray(d && d.jobs) ? d.jobs : [];
   const out = [`Chain of jobs to ${p} ${j}: ${jobs.length} jobs${d && d.version ? `; cryoSPARC version ${d.version}` : '; cryoSPARC version MISSING'}`];
@@ -142,7 +153,9 @@ function jobChainText(p, j, d) {
     const params = Array.isArray(x.params) ? x.params : [];
     const set = params.map(q => `${q.title || q.name} = ${q.value === undefined || q.value === null || q.value === '' ? '(empty)' : Array.isArray(q.value) ? q.value.join(', ') : q.value}${q.isDefault ? ' (default)' : ''}`);
     const counts = x.counts || {};
-    out.push(`${x.uid || '?'} ${x.type || '?'}${x.title && x.title !== x.type ? ` "${x.title}"` : ''}${x.version && x.version !== (d && d.version) ? ` (cryoSPARC ${x.version})` : ''}`
+    const name = JOB_NAMES[x.type] || x.type || '?';
+    const own = x.title && x.title !== x.type && x.title !== name && !new RegExp(`^${String(x.type || '').replace(/\W/g, '\\$&')}\\s+J\\d+$`).test(x.title);
+    out.push(`${x.uid || '?'} ${name}${own ? ` (titled "${x.title}")` : ''}${x.version && x.version !== (d && d.version) ? ` (cryoSPARC ${x.version})` : ''}`
       + `${x.inputs && x.inputs.length ? `; inputs ${x.inputs.join(', ')}` : ''}`
       + `${counts.micrographs !== undefined && counts.micrographs !== null ? `; micrographs ${counts.micrographs}` : ''}`
       + `${counts.particles !== undefined && counts.particles !== null ? `; particles ${counts.particles}` : ''}`
@@ -151,7 +164,7 @@ function jobChainText(p, j, d) {
       + `${set.length ? `\n  settings: ${set.join('; ')}` : ''}`);
   }
   const m = (d && d.motion) || {};
-  out.push(`Motion correction: dose weighting ${m.doseWeighting ?? 'MISSING'}; EER fractions ${m.eerFractions ?? 'MISSING'}; gain reference ${m.gainRef ?? 'MISSING'}`);
+  out.push(`Motion correction: dose weighting ${yesNo(m.doseWeighting)}; EER fractions ${yesNo(m.eerFractions)}; gain reference used ${yesNo(m.gainRef)}`);
   if (Array.isArray(d && d.problems) && d.problems.length) out.push(`Not available: ${d.problems.join('; ')}`);
   return out.join('\n');
 }

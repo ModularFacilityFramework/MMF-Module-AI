@@ -759,7 +759,8 @@ const ASK_RULE = 'When you need the person to choose or to give a missing detail
   + '(and a few short choices when there are clear options), and stop there. Every question to the person goes through ask_user, also a yes/no one (choices "Yes" and "No"), '
   + 'so they can answer with a click. Never ask the person a question and then keep using other tools in the same answer.';
 const DRAFT_RULE = 'This is a draft for a page of MFF, written while nobody waits: never ask the person anything and never offer to do more. '
-  + 'Write the whole text with what the tools give; anything missing goes in as [to check: ...].';
+  + 'Write the whole text with what the tools give; anything missing goes in as [to check: ...]. If a tool fails, do not look for the record another way '
+  + 'and do not write about it: the values it would have given are [to check: ...]. The text starts with its first heading.';
 // The question and choices of an ask_user call, cleaned; null when it has no question.
 function askOf(args) {
   let a;
@@ -828,8 +829,8 @@ function friendlyError(err) {
 // Starts an answer to the last message of a chat. Returns the generation.
 // A draft another module asked for (drafts.js): only the tools that read the person's records on this server
 // (no web, no literature, no job or export plans), and no ask_user: nobody is there to answer.
-const DRAFT_TOOLS = new Set(['cryoem_methods_facts', 'cryosparc_job_chain', 'cryosparc_job_details', 'cryosparc_job_results', 'cryosparc_jobs',
-  'cryosparc_projects', 'rawdata_datasets', 'cryoem_microscope', 'cryoem_camera', 'calculator', 'unit_converter', 'date_time',
+// The facts tool gives the records; the chain and the final job's results the processing. Nothing to look around with.
+const DRAFT_TOOLS = new Set(['cryoem_methods_facts', 'cryosparc_job_chain', 'cryosparc_job_results', 'calculator', 'unit_converter',
   'load_skill', 'find_skill', 'read_skill_file']);
 function startAnswer(coreApi, { user, root, chatId, think, limits, draft = false }) {
   const assistantId = randomUUID();

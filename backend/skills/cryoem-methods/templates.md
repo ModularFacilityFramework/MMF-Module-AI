@@ -1,7 +1,9 @@
 # Paragraph templates (fill from the tools; drop a sentence whose values are all missing only if it says nothing else)
 
-Values in <angle brackets> come from the tools. A missing one becomes **[to check: <what>]**. Parts in {braces} are
-written only when the records give them. Never copy the brackets or braces. The numbers in examples are invented.
+Values in <angle brackets> come from the tools. A missing one becomes **[to check: <what>]**, naming the value only
+("[to check: exposure time]", never "[to check: over exposure time]"). Parts in {braces} are optional: written when the
+records give their value, left out completely when they do not (no mark). Never copy the brackets or braces. The
+numbers in examples are invented.
 
 ## Sample and grid preparation (one sentence group per sample)
 <sample name> (<concentration with unit>, in <buffer>) was applied (<volume> µl) to <grid type> grids, glow-discharged
@@ -12,8 +14,9 @@ written only when the records give them. Never copy the brackets or braces. The 
 Data were collected at <facility> on a <microscope> operated at <voltage> kV, with a <detector> in <detector mode> mode,
 {using an energy filter (<energy filter model>) with a slit width of <slit> eV,} using <acquisition software and version>.
 <number of movies> movies were recorded at a nominal magnification of <magnification> (pixel size <pixel size> Å/px),
-with a total dose of <total dose> e/Å² {over <exposure time> s} {in <frames> frames, or <EER fractions> EER fractions},
-and a defocus range of <defocus min> to <defocus max> µm {in steps of <step> µm}.
+with a total dose of <total dose> e/Å², and a defocus range of <defocus min> to <defocus max> µm.
+After the dose, add only the ones the records give (nothing for the others): "over <exposure time> s", "in <frames>
+frames", "in <EER fractions> EER fractions"; after the defocus range: "in steps of <step> µm".
 A slit width alone does not name the filter: without its model write "an energy filter **[to check: energy filter model]**".
 Example (invented): "6,000 movies were recorded at a pixel size of 0.83 Å/px with a total dose of 50 e/Å²."
 

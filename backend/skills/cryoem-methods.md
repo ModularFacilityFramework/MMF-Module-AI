@@ -19,6 +19,8 @@ examples:
    final job (resolution at FSC 0.143, B-factor, particles, map box and pixel). Never other jobs or other projects.
 3. `read_skill_file` of this skill: `templates.md` (the paragraphs to fill), then `citations.md` (the only references).
 Do not search the web or the literature, do not plan jobs, and do not ask anything: write the whole text at once.
+If a tool fails, its values are [to check]: never look for the job or the record another way, and never write about
+tools, failures or what you will do. The text starts with its first heading.
 
 ## Write
 - Paragraphs only, past tense, under these headings: **Sample and grid preparation**, **Data collection**,

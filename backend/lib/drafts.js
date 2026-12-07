@@ -157,12 +157,31 @@ function toCheckList(text) {
   return items.length ? `${body}\n\n**To check**\n${items.map(x => `- ${x}`).join('\n')}` : body;
 }
 
+// A methods text: nothing before its first heading (notes about tools), and an Acknowledgements part even when the
+// facility's wording is not recorded, so the person sees it is missing.
+const HEADING = /^\s*(?:#+\s+\S.*|\*\*[^*\n]+\*\*:?)\s*$/m;
+function shape(text) {
+  // Optional parts of the templates copied with their braces: gone when their value is missing, else kept without braces.
+  let t = String(text).replace(/[ \t]?\{[^{}\n]*\[to check:[^\]]*\][^{}\n]*\}/gi, '').replace(/\{([^{}\n]*)\}/g, '$1').replace(/ +([,.;])/g, '$1');
+  // Marks for optional values left hanging after a sentence (they are left out when not recorded), and the chat's notes.
+  t = t.replace(/([.!?])[ \t]*((?:\**\[to check: (?:exposure time|frames(?: per movie)?|EER fractions|defocus step|dose rate)\]\**[ \t]*)+)(?=\n|$)/gi, '$1')
+    .replace(/^\(Checked by the system[^\n]*\)[ \t]*$/gim, '').replace(/\n{3,}/g, '\n\n');
+  const first = HEADING.exec(t);
+  if (first && first.index > 0) t = t.slice(first.index);
+  if (!/^\s*(?:#+\s*)?\**Acknowledge?ments?\**:?\s*$/im.test(t)) {
+    const ack = '**Acknowledgements**\n\n**[to check: acknowledgement wording of the facility]**';
+    const refs = /^\s*(?:#+\s*)?\**(?:References|To check)\**:?\s*$/im.exec(t);
+    t = refs ? `${t.slice(0, refs.index).trimEnd()}\n\n${ack}\n\n${t.slice(refs.index).trimStart()}` : `${t.trimEnd()}\n\n${ack}`;
+  }
+  return t.trimStart();
+}
+
 // The draft's text: the last answer in its chat, without the "(Skill: ...)" line.
 async function textOf(root, row) {
   const messages = await storage.readMessages(root, row.chat_id).catch(() => null);
   if (!messages) return null;
   const a = [...messages].reverse().find(m => m.role === 'assistant');
-  return a ? toCheckList(String(a.content || '').replace(/^\**[ \t]*\(Skill: [^)]+\)[ \t]*\**[ \t]*\n*/, '').trim()) : null;
+  return a ? toCheckList(shape(String(a.content || '').replace(/^\**[ \t]*\(Skill: [^)]+\)[ \t]*\**[ \t]*\n*/, '').trim())) : null;
 }
 
 async function get(coreApi, user, root, caller, id) {
@@ -214,4 +233,4 @@ async function purge(coreApi, rootFor) {
   return n;
 }
 
-module.exports = { KINDS, KEEP_DAYS, create, get, list, remove, purge, textOf, toCheckList };
+module.exports = { KINDS, KEEP_DAYS, create, get, list, remove, purge, textOf, toCheckList, shape };
