@@ -63,7 +63,8 @@ the export record). A dataset with a similar name, date or title is a guess: nev
   same GPU. For an extraction a Fourier crop does not help (the full box is transformed first); see
   `processing-rules.md` (GPU memory errors). Particle numbers are not a cause.
 - Queued for long: no free GPU on the lane, the person's GPU limit, or the job waits for its inputs to finish; not an
-  error. Check the queue message in `cryosparc_jobs` / `cryosparc_job_details`, and the cluster with the SLURM tools if offered.
+  error. Fixes that need the cryoSPARC command line or database (cryosparcm, icli, clear_job, database queries)
+  are for the facility: tell the person to ask the facility. Node names and node states only for facility staff. Check the queue message in `cryosparc_jobs` / `cryosparc_job_details`, and the cluster with the SLURM tools if offered.
 - FileNotFoundError on a movie or micrograph: the files the Import job linked were moved or renamed (cryoSPARC links, it
   does not copy). `cryoem_microscope` / `rawdata_datasets` show when a workspace's movies are no longer in a dataset MFF
   lists. Fix: make the old path valid again (ask the facility for a link from the old place) or re-import from the new

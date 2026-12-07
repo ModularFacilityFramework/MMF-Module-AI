@@ -233,7 +233,7 @@ function stripLinks(text, bad) {
   return t;
 }
 // Narration before the answer ("Let me ...", "I'll ...") is not part of it.
-const CHATTER = /^(?:let me(?! know)|now let me|i already (?:see|have|know|checked|read)\b|now i need\b|i need (?:the|to)\b|this question (?:matches|fits|is about|asks)\b|i (?:don't|do not) have [^.]{0,60}\byet\b|i should (?:first|now)\b|i can see\b|i see that\b|i have (?:the|now|already|used|read|checked|found)\b|now i have\b|i found (?:that|the)\b|i('m| am) going to\b|next,? i\b|then i\b|i('ll| will) (?:compute|calculate|determine)\b|i (?:don't|do not) have enough information to (?:create|make|plan|prepare)\b|the (?:\w+ )?skill (?:requires|was loaded)\b|i(?:'ve| have)? searched the\b|thank you for the (?:search )?results\b|here(?: is|'s) what to add\b|in the meantime,? here\b|now i('ll| will)|i('ll| will) (?:now |first |then |start|check|look|get|read|load|search|find|work|help|gather|begin|use|call|assess|review|analy[sz]e|examine|evaluate|go through|summari[sz]e)|i need to|first,? (?:i|let)|ok(?:ay)?[,.]|good[,.—]|great[,.]|alright)/i;
+const CHATTER = /^(?:let me(?! know)|now let me|i already (?:see|have|know|checked|read)\b|now i need\b|i need (?:the|to)\b|this question (?:matches|fits|is about|asks)\b|i (?:don't|do not) have [^.]{0,60}\byet\b|i should (?:first|now)\b|i can see\b|i see that\b|i have (?:the|now|already|used|read|checked|found)\b|now i have\b|i found (?:that|the)\b|i('m| am) going to\b|next,? i\b|then i\b|i('ll| will) (?:compute|calculate|determine)\b|i found a (?:likely |possible )?match\b|i (?:don't|do not) have enough information to (?:create|make|plan|prepare)\b|the (?:\w+ )?skill (?:requires|was loaded)\b|i(?:'ve| have)? searched the\b|thank you for the (?:search )?results\b|here(?: is|'s) what to add\b|in the meantime,? here\b|now i('ll| will)|i('ll| will) (?:now |first |then |start|check|look|get|read|load|search|find|work|help|gather|begin|use|call|assess|review|analy[sz]e|examine|evaluate|go through|summari[sz]e)|i need to|first,? (?:i|let)|ok(?:ay)?[,.]|good[,.—]|great[,.]|alright)/i;
 // Raw search output copied into the answer ("[3] cryoSPARC forum - title (date)", its link line, "cryoSPARC team #2
 // (date): Hi @user ...", "Also found, not read:") is not part of it.
 function dropToolEcho(text) {
@@ -274,6 +274,7 @@ function dropChatter(text) {
   for (let i = keep.length - 1; i >= 0; i--) {
     const t = keep[i].trim();
     if (t.length < 600 && /\b(?:my previous answer|the previous answer|my earlier answer|the system note|this note|as noted by the system|I (?:also )?mentioned [^.]{0,80}\b(?:hypothetical|general statement|incorrectly|by mistake)|the skill (?:says|tells me|asks me)|so let me\b|(?:i|we) (?:do not|don't) need to search|no need to search)/i.test(t)) keep.splice(i, 1);
+    else if (t.length < 400 && /\bI (?:do not|don't) need to (?:see|read|look at) (?:it|that|this)\b/i.test(t)) keep[i] = t.split(/(?<=[.!?])\s+(?=[A-Z*(])/).filter(x => !/\bI (?:do not|don't) need to (?:see|read|look at)\b/i.test(x)).join(' ');
     else if (/^[*_.\-–—]+$/.test(t)) keep.splice(i, 1);
   }
   // "Let me ..." / "Now I need ..." sentences anywhere (not "let me know") are narration.
@@ -287,6 +288,8 @@ function dropChatter(text) {
   for (let i = keep.length - 1; i >= 0; i--) if (!keep[i].trim()) keep.splice(i, 1);
   dropRepeats(keep);
   oneClosingQuestion(keep);
+  for (let i = keep.length - 1; i >= 0; i--) if (!keep[i].trim()) keep.splice(i, 1);
+  dropRepeats(keep); // again: questions moved out of opening paragraphs can leave two that say the same
   for (let i = keep.length - 1; i >= 0; i--) if (!keep[i].trim()) keep.splice(i, 1);
   // Instructions meant for the AI, copied from a tool's text, are not part of the answer.
   for (let i = 0; i < keep.length; i++) keep[i] = keep[i].replace(/[^.\n]*(?:copy these numbers exactly|do not compute (?:other )?box|computed by MFF: copy)[^.\n]*\.?/gi, '').replace(/[ \t]+\n/g, '\n').trimEnd();
@@ -308,6 +311,7 @@ function dropRepeats(keep) {
   // (drafts of several rounds: "I found a failed job (J300) but it is not an Extract job" three times).
   const firstBlock = keep.findIndex(t => /^\s*(?:[|#]|```|\*\*[^*\n]{1,60}\*\*:?\s*$)/.test(t));
   const pre = [];
+  const preIds = [];
   const items = [];
   const overlap = (k, x) => { const X = new Set(x); return k.filter(w => X.has(w)).length / Math.max(1, Math.min(k.length, x.length)); };
   for (let i = 0; i < (firstBlock < 0 ? keep.length : firstBlock); i++) {
@@ -326,7 +330,11 @@ function dropRepeats(keep) {
     if (!t || t.length > 500 || /^\(Skill: /.test(t) || /\n/.test(t) || /\?/.test(t) || i === keep.length - 1) continue;
     const k = sentenceKey(t.split(/(?<=[.!?])(?<!\b(?:e\.g|i\.e|etc|vs|cf|approx)\.)\s+(?=[A-Z])/)[0]);
     const all = sentenceKey(t);
-    const same = pre.some(x => { const X = new Set(x); const both = k.filter(w => X.has(w)).length; return k.length >= 4 && both / k.length >= 0.5; });
+    const ids = (t.match(/\bJ\d+\b/g) || []).join(' ');
+    const neg = /\b(?:not|no|neither|didn't|did not|don't|do not|cannot|can't)\b/i.test(t);
+    const same = pre.some(x => { const X = new Set(x); const both = k.filter(w => X.has(w)).length; return k.length >= 4 && both / k.length >= 0.5; })
+      || (ids && neg && preIds.some(x => x.neg && ids.split(' ').some(id => x.ids.includes(id))));
+    preIds.push({ ids, neg });
     if (same) keep[i] = '';
     else pre.push(all);
   }
@@ -368,7 +376,7 @@ function oneClosingQuestion(keep) {
     // A request for the project or job inside a prose paragraph that is not the last one: the sentence moves to the end.
     if (i < keep.length - 1 && !/\n/.test(t) && !/^\s*(?:[|#>]|```|\(Skill: |[-*]\s|\d+[.)]\s)/.test(t)) {
       const parts = t.split(/(?<=[.!?]["”')]?)(?<!\b(?:e\.g|i\.e|etc|vs|cf|approx)\.)\s+(?=[A-Z*(])/);
-      const ask = parts.filter(x => /\?[*_)]*$/.test(x.trim()) && forJob(t) && /\b(?:could|can|would) you|\bwhich\b|\bplease\b/i.test(x));
+      const ask = parts.filter(x => /\?[*_)]*$/.test(x.trim()) && forJob(t) && /\b(?:could|can|would) you|\bwhich\b|\bplease\b|\bdo you (?:have|know)\b/i.test(x));
       if (ask.length) {
         found.push(...ask);
         // "..., but I need to know which project ..." before the question goes with it.
@@ -401,6 +409,23 @@ function oneClosingQuestion(keep) {
     else if (/^\s*#/.test(keep[i])) inSources = false;
     if (!inSources) continue;
     keep[i] = keep[i].split('\n').filter(l => !(/^\s*(?:[-*]|\d+[.)])\s/.test(l) && !/https?:\/\/|\]\(/.test(l) && /\b(?:forum|guide|cryoem ?101|documentation|community|website)\b/i.test(l) && !/\b(?:skill|rules|tool|record)\b/i.test(l))).join('\n');
+  }
+  // Sources: bare links without a title go; several Sources parts become one, after the answer (before the closing
+  // question).
+  const isSrcHead = t => /^\s*(?:#+\s*)?\**\s*Sources(?: read for this answer)?\s*:?\s*\**:?\s*$/i.test(t.split('\n')[0]);
+  for (let k = 0; k < keep.length; k++) keep[k] = keep[k].split('\n').filter(l => !/^\s*[-*]\s*(?:\**Link\**:?\s*)?<?https?:\/\/\S+>?\s*$/.test(l)).join('\n');
+  const srcItems = [];
+  for (let k = keep.length - 1; k >= 0; k--) {
+    if (!isSrcHead(keep[k])) continue;
+    const rest = keep[k].split('\n').slice(1).filter(l => l.trim());
+    const next = keep[k + 1] && /^\s*(?:[-*]|\d+[.)])\s/.test(keep[k + 1]) ? keep[k + 1].split('\n') : [];
+    if (!rest.length && !next.length) continue;
+    srcItems.unshift(...rest, ...next);
+    keep.splice(k, next.length ? 2 : 1);
+  }
+  if (srcItems.length) {
+    const lastIsAsk = keep.length && (/\?[*_)]*\s*(?:\([^)]*\))?$/.test(keep[keep.length - 1].trim()) || isAsk(keep[keep.length - 1].trim()));
+    keep.splice(lastIsAsk ? keep.length - 1 : keep.length, 0, `**Sources:**\n${[...new Set(srcItems)].join('\n')}`);
   }
   // "**Sources:** the facility's rules" (a Sources line with no link) goes.
   for (let k = keep.length - 1; k >= 0; k--) if (/^\s*\**\s*Sources:?\s*\**:?\s+\S[^\n]*$/i.test(keep[k]) && !/https?:\/\/|\]\(/.test(keep[k])) keep.splice(k, 1);
@@ -545,6 +570,21 @@ function noCropClaims(text, sources) {
     return kept.length ? lead + kept.join(' ') : null;
   }).filter(l => l !== null).join('\n');
   return { text: hit ? out : text, fact: hit ? fact : null };
+}
+// Fixes that need the cryoSPARC command line or database (cryosparcm, icli, clear_job, db.jobs.find): for the facility.
+// For a person below the advanced level they are replaced by "ask the facility".
+const ADMIN_FIX = /\b(?:cryosparcm|icli|db\.jobs|clear_job|mongo(?:sh|db)?|cli\.\w+\(|scontrol|sacctmgr|scancel)\b|`[^`]*(?:cryosparcm|db\.|clear_job)[^`]*`/i;
+function adminFixesOut(text) {
+  let hit = false;
+  const out = String(text).split('\n').map((line) => {
+    if (!ADMIN_FIX.test(line)) return line;
+    hit = true;
+    if (/^\s*(?:\||```)/.test(line)) return null;
+    const lead = /^(\s*(?:[-*]|\d+[.)])\s+)?/.exec(line)[0];
+    const kept = line.slice(lead.length).split(/(?<=[.!?])(?<!\b(?:e\.g|i\.e|etc|vs|cf|approx)\.)\s+(?=[A-Z*(])/).filter(x => !ADMIN_FIX.test(x));
+    return kept.length ? lead + kept.join(' ') : null;
+  }).filter(l => l !== null).join('\n').replace(/```[^`]*```/g, m => (ADMIN_FIX.test(m) ? '' : m));
+  return hit ? `${out.trimEnd()}\n\nA job that stays stuck can be checked and cleared by the facility: ask them.` : text;
 }
 // Quotations in an answer that are not in what was read (pages, tool results, the person's words) in this answer.
 // A quotation counts as found when about three quarters of its word triples are in what was read (small differences
@@ -1319,6 +1359,7 @@ function startAnswer(coreApi, { user, root, chatId, think, limits }) {
       if (g.content) {
         const srcs = [...toolTexts, ...provRun.map(x => x.res.text), String(question || ''), ...history.filter(h => h.role === 'user').map(h => String(h.text || ''))];
         let t = hideToolNames(fixResolutionWords(g.content), [...available.map(x => x.definition.name), ...skills.SKILL_TOOLS]);
+        if (level !== 'advanced') t = adminFixesOut(t);
         if (toolTexts.length) {
           const hay = srcs.join('\n').toLowerCase();
           // A species before "apoferritin" with no record named in the sentence: the word goes ("E. coli apoferritin").
@@ -1481,4 +1522,4 @@ function startAnswer(coreApi, { user, root, chatId, think, limits }) {
   });
 }
 
-module.exports = { startAnswer, requireReady, DEFAULT_SYSTEM, dateLine, askOf, endsWithQuestion, scopesVerified, scopesUnverified, numberProblems, knownPixels, dropChatter, unknownLinks, stripLinks, unreadQuotes, fixResolutionWords, hideToolNames, unsourcedClaims, noCropClaims, dropToolEcho };
+module.exports = { startAnswer, requireReady, DEFAULT_SYSTEM, dateLine, askOf, endsWithQuestion, scopesVerified, scopesUnverified, numberProblems, knownPixels, dropChatter, unknownLinks, stripLinks, unreadQuotes, fixResolutionWords, hideToolNames, unsourcedClaims, noCropClaims, dropToolEcho, adminFixesOut };
