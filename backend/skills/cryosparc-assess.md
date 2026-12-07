@@ -25,6 +25,11 @@ their job to confirm (ask for the project and job at the end, with ask_user).
 - A Fourier crop bins (downsamples) particles; Local CTF Refinement refines per-particle defocus, Global CTF Refinement
   beam tilt, trefoil, 4th-order aberrations and anisotropic magnification.
 
+## Facts and names
+- Parameter, tab and menu names: only from `processing-rules.md` (cryoSPARC names), the job's own details or a page read.
+- Sample, species, instrument: only from the records, saying which. Quote pages exactly; nothing added inside quotes.
+- Answer once: no sentence twice, one closing question at most, no narration ("I'll ...", "Since you ...").
+
 ## Steps
 1. **Read the jobs**: `cryosparc_jobs` for the workspace (the chain), then `cryosparc_job_results` for the jobs that
    matter (CTF/curate for data quality; 2D for classes; refinements for FSC, resolution, B-factor, orientation) and

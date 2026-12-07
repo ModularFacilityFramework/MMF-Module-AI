@@ -14,9 +14,9 @@ examples:
 # Diagnose a cryoSPARC job
 
 ## No job named? Look for it, then answer
-If the person describes a problem but names no project or job: first look for their own recent failed or queued jobs
-(`cryosparc_projects`, then `cryosparc_jobs` for their recent workspaces) and read the likely one with
-`cryosparc_job_details`. Search `cryoem_search` with the error words or the symptom. Give the causes and fixes from what
+If the person describes a problem but names no project or job: first call `cryosparc_my_jobs` once (their own recent
+failed, queued and running jobs, in one call; never walk projects and workspaces one by one) and read the likely one
+with `cryosparc_job_details`. Search `cryoem_search` with the error words or the symptom. Give the causes and fixes from what
 you read, with links; if you found the job, apply them to it. Ask for the project and job only if you found none, and
 only after the answer.
 
@@ -26,6 +26,11 @@ only after the answer.
   of the cryosparc-parameters skill, Orientation).
 - A Fourier crop bins (downsamples) particles; Local CTF Refinement refines per-particle defocus, Global CTF Refinement
   beam tilt, trefoil, 4th-order aberrations and anisotropic magnification.
+
+## Facts and names
+- Parameter, tab and menu names: only from `processing-rules.md` (cryoSPARC names), the job's own details or a page read.
+- Sample, species, instrument: only from the records, saying which. Quote pages exactly; nothing added inside quotes.
+- Answer once: no sentence twice, one closing question at most, no narration ("I'll ...", "Since you ...").
 
 ## Steps
 1. **Read the job**: `cryosparc_job_details` (project and job). Note the status, the ERROR, the last event-log lines
@@ -52,8 +57,8 @@ the export record). A dataset with a similar name, date or title is a guess: nev
 
 ## Common causes (check, do not assume)
 - Out of GPU memory (cufftAllocFailed, CUDA out of memory): the box is too large for the GPU, or other processes use the
-  same GPU. Fixes: Fourier crop or a smaller box, one job per GPU, a GPU with more memory (see `processing-rules.md`).
-  The number of particles per micrograph is not a cause.
+  same GPU. For an extraction a Fourier crop does not help (the full box is transformed first); see
+  `processing-rules.md` (GPU memory errors). Particle numbers are not a cause.
 - Queued for long: no free GPU on the lane, the person's GPU limit, or the job waits for its inputs to finish; not an
   error. Check the queue message in `cryosparc_jobs` / `cryosparc_job_details`, and the cluster with the SLURM tools if offered.
 - FileNotFoundError on a movie or micrograph: the files the Import job linked were moved or renamed (cryoSPARC links, it

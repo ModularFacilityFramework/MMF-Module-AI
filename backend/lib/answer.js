@@ -261,7 +261,7 @@ function dropChatter(text) {
     else if (/^[*_.\-–—]+$/.test(t)) keep.splice(i, 1);
   }
   // "Let me ..." / "Now I need ..." sentences anywhere (not "let me know") are narration.
-  const NARR = /^(?:let me(?! know)|now let me|now i need|i now have|i need to (?:check|get|find|read|look|search|load)|good\s*[—-]|great\s*[—-]|i('ll| will) (?:run|use|now|first|then|check|call|get|look|search|load|read|compute|calculate|determine|start|begin|gather|fetch|query|work out)\b)/i;
+  const NARR = /^(?:since you (?:provided|gave|mentioned|named|asked)[^.!?]{0,120}\bI(?:'ll| will| can)\b|no (?:specific )?(?:job|project|workspace)[^.!?]{0,80}\b(?:so I|I(?:'ll| will))\b|I see (?:that )?you (?:mention|mentioned|asked|said|wrote)\b|let me(?! know)|now let me|now i need|i now have|i need to (?:check|get|find|read|look|search|load)|good\s*[—-]|great\s*[—-]|i('ll| will) (?:run|use|now|first|then|check|call|get|look|search|load|read|compute|calculate|determine|start|begin|gather|fetch|query|work out)\b)/i;
   for (let i = 0; i < keep.length; i++) {
     if (/^\s*(?:[|#]|```)/.test(keep[i])) continue;
     const parts = keep[i].split(/(?<=[.!?])\s+(?=[A-Z])/);
@@ -269,10 +269,66 @@ function dropChatter(text) {
     if (left.length !== parts.length) keep[i] = left.join(' ');
   }
   for (let i = keep.length - 1; i >= 0; i--) if (!keep[i].trim()) keep.splice(i, 1);
+  dropRepeats(keep);
+  oneClosingQuestion(keep);
+  for (let i = keep.length - 1; i >= 0; i--) if (!keep[i].trim()) keep.splice(i, 1);
   // Instructions meant for the AI, copied from a tool's text, are not part of the answer.
   for (let i = 0; i < keep.length; i++) keep[i] = keep[i].replace(/[^.\n]*(?:copy these numbers exactly|do not compute (?:other )?box|computed by MFF: copy)[^.\n]*\.?/gi, '').replace(/[ \t]+\n/g, '\n').trimEnd();
   // "(Skill: ...)" lines first.
   return [...keep.filter(k => /^\(Skill: /.test(k.trim())), ...keep.filter(k => !/^\(Skill: /.test(k.trim()))].join('\n\n');
+}
+// The same sentence said twice ("I can't find J12 ..." and later "I wasn't able to find J12 ..."): the later one goes.
+// Prose and list items only; tables, headings and code stay as they are.
+const FILLER = new Set("i i'm i've can't cannot couldn't could can not wasn't was were able to find found finding locate any a an the in of for on this that these your you it its is are be been there here which with and or so also however but".split(' '));
+const sentenceKey = s => [...new Set(String(s).toLowerCase().replace(/[*_`]/g, '').replace(/[^a-z0-9'.]+/g, ' ').split(' ').map(w => w.replace(/^'+|'+$|\.+$/g, '')).filter(w => w && !FILLER.has(w)))];
+function sameSentence(a, b) {
+  if (a.length < 3 || b.length < 3) return false;
+  const B = new Set(b);
+  const both = a.filter(w => B.has(w)).length;
+  return both / (a.length + b.length - both) >= 0.8;
+}
+function dropRepeats(keep) {
+  const seen = [];
+  for (let i = 0; i < keep.length; i++) {
+    if (/^\s*(?:[|#]|```|\(Skill: )/.test(keep[i])) continue;
+    const lines = keep[i].split('\n').map((line) => {
+      const lead = /^(\s*(?:[-*]|\d+[.)])\s+)?/.exec(line)[0];
+      const parts = line.slice(lead.length).split(/(?<=[.!?])\s+(?=[A-Z*(])/);
+      const left = parts.filter((sent) => {
+        const k = sentenceKey(sent);
+        if (seen.some(x => sameSentence(k, x))) return false;
+        if (k.length >= 3) seen.push(k);
+        return true;
+      });
+      if (left.length === parts.length) return line;
+      return left.length ? lead + left.join(' ') : null;
+    });
+    keep[i] = lines.filter(l => l !== null).join('\n');
+  }
+}
+// One closing question: with two or more questions at the end ("Would you like me to plan it? Shall I also look at
+// the GPUs?"), only the first stays.
+function oneClosingQuestion(keep) {
+  let asked = false;
+  for (let i = keep.length - 1; i >= 0 && i >= keep.length - 3; i--) {
+    const t = keep[i].trim();
+    if (/^\s*(?:[|#]|```|\(Skill: )/.test(t) || /\n/.test(t)) break;
+    const parts = t.split(/(?<=[.!?])\s+(?=[A-Z*(])/);
+    let j = parts.length - 1;
+    while (j >= 0 && /\?[*_)]*$/.test(parts[j].trim())) j--;
+    const qs = parts.length - 1 - j; // questions at the end of this paragraph
+    if (!qs) break;
+    if (j >= 0 || t.length > 400) { // the paragraph has other sentences: its trailing questions are the end
+      const first = parts.slice(0, j + 1).concat(parts[j + 1]);
+      keep[i] = first.join(' ');
+      if (asked) keep.splice(i + 1, keep.length - i - 1);
+      return;
+    }
+    // A paragraph of questions only: keep its first; earlier closing paragraphs may hold an earlier one.
+    keep[i] = parts[0];
+    if (asked) keep.splice(i + 1, 1);
+    asked = true;
+  }
 }
 // Quotations in an answer that are not in what was read (pages, tool results, the person's words) in this answer.
 // A quotation counts as found when about three quarters of its word triples are in what was read (small differences

@@ -13,6 +13,11 @@ examples:
 ---
 # Choose parameters for the person's data
 
+## Facts and names
+- Parameter, tab and menu names: only from `processing-rules.md` (cryoSPARC names), the job's own details or a page read.
+- Sample, species, instrument: only from the records, saying which. Quote pages exactly; nothing added inside quotes.
+- Answer once: no sentence twice, one closing question at most, no narration ("I'll ...", "Since you ...").
+
 ## Steps
 1. **What is there already**: `cryosparc_jobs` for the workspace: the Extract job(s) and the refinements. Read the best
    refinement's resolution with `cryosparc_job_results` (none if nothing was refined yet).

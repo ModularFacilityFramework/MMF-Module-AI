@@ -11,7 +11,11 @@
 - Expected resolution: use the dataset's own voltage (from cryoem_microscope), not another microscope's.
 - Name only sources you read in this answer (a tool, a skill file or a page cryoem_search returned); never "the guide
   says" or "the standard recommendation" without such a page. Put words in quotation marks only when they are in a
-  page you read in this answer; otherwise say it in your own words.
+  page you read in this answer, exactly, adding nothing inside the marks (a note goes outside, in brackets).
+  Cite only pages about the same problem (a Topaz or MotionCor2 thread is no source for an extraction error).
+- Facts about the data come only from its records: name the sample, species or instrument only when a record says it,
+  and say which (for example "the workspace title says E. coli ferritin"). Never attach a claim to a named
+  microscope (for example "especially on a Tundra") unless a record or a page read says it.
 
 ## Resolution words
 - A resolution is always a larger number than Nyquist: say "within the Nyquist limit (1.15 A)" or "coarser than Nyquist",
@@ -97,9 +101,18 @@ Refinement (per-particle defocus), then Non-Uniform Refinement with O symmetry. 
 on the list of jobs the AI may plan: recommend it for the person to run.
 
 ## GPU memory errors (cufftAllocFailed, CUDA out of memory)
-Causes: the box is too large for the GPU (extraction, 2D, refinement), or other processes use the same GPU. Fixes: a
-Fourier crop or a smaller box, one job per GPU, or a GPU with more memory. The number of particles per micrograph is
-not a cause.
+Causes: the box is too large for the GPU, or other processes use the same GPU. In Extract From Micrographs the full box
+is transformed before any Fourier crop, so a crop does not lower the extraction's own memory; it lowers the memory of
+the jobs after it (2D, ab initio, refinement). Fixes for extraction: a smaller box (but keep about 2 x the diameter),
+one job per GPU, a GPU with more memory. Fixes for later jobs: a Fourier crop at extraction. Neither the number of
+particles nor a particle subset is a cause.
+
+## cryoSPARC names (use only these, or names shown by cryosparc_job_details or a page read)
+- Extract From Micrographs (extract_micrographs_multi): box_size_pix (the extraction box, in pixels, not A),
+  bin_size_pix (the Fourier-crop box, in pixels), compute_num_gpus (the number of GPUs). Name them by the titles
+  cryosparc_job_details shows for them, or in plain words ("the extraction box size"); never make up a title.
+- Never name a parameter, a tab, a menu or a button that is not in this file, in cryosparc_job_details' parameters or
+  on a page you read in this answer. Say "the box size" in plain words instead.
 
 ## Statistics from cryoSPARC's records
 - The exposure statistics (CTF fit, defocus, astigmatism, ice) come from histograms: the quantiles are approximate.
