@@ -105,7 +105,7 @@
 The usual next steps (for example a 2.6 A map at 200 kV): Reference Based Motion Correction, then Global CTF
 Refinement (beam tilt, trefoil, 4th order (spherical aberration, tetrafoil), anisotropic magnification), then Local CTF
 Refinement (per-particle defocus), then Non-Uniform Refinement with O symmetry. Reference Based Motion Correction is not
-on the list of jobs the AI may plan: recommend it for the person to run. Reference Based Motion Correction writes the
+on the list of jobs the AI may plan: still give it first, for the person to run in cryoSPARC. Reference Based Motion Correction writes the
 motion-corrected particles itself: feed them straight to Global CTF Refinement (no re-extraction step).
 
 ## GPU memory errors (cufftAllocFailed, CUDA out of memory)
