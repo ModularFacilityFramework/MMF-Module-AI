@@ -104,7 +104,8 @@
 The usual next steps (for P67 W2's 2.58 A map on a Glacios): Reference Based Motion Correction, then Global CTF
 Refinement (beam tilt, trefoil, 4th order (spherical aberration, tetrafoil), anisotropic magnification), then Local CTF
 Refinement (per-particle defocus), then Non-Uniform Refinement with O symmetry. Reference Based Motion Correction is not
-on the list of jobs the AI may plan: recommend it for the person to run.
+on the list of jobs the AI may plan: recommend it for the person to run. Reference Based Motion Correction writes the
+motion-corrected particles itself: feed them straight to Global CTF Refinement (no re-extraction step).
 
 ## GPU memory errors (cufftAllocFailed, CUDA out of memory)
 Causes: the box is too large for the GPU, or other processes use the same GPU. In Extract From Micrographs the full box

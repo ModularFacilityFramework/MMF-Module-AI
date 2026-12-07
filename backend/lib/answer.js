@@ -409,8 +409,14 @@ function oneClosingQuestion(keep) {
   const lastQ = keep.length && (/\?[*_)]*\s*(?:\([^)]*\))?$/.test(keep[keep.length - 1].trim()) || isAsk(keep[keep.length - 1].trim())) && forJob(keep[keep.length - 1]);
   if (lastQ) {
     const REQ = /^(?:without (?:it|that|this|them)\b|then I can\b|(?:just )?tell me (?:the|which|your)\b|that will let me\b|if you(?:'d| would) like me to (?:look|check|read|diagnose)\b|or,? if you have\b|what would you like (?:me )?to do\b|send me the\b|(?:for example|e\.g\.)[^.]{0,40}\b[PJ]\d+\b|[^.?!]{0,40}\bonce you (?:give|share|tell|send)\b|or,? if you(?:'re| are) not sure\b|please (?:provide|tell|share|give|send)|to diagnose your specific job,? please|if (?:you (?:can |could )?(?:share|provide|give|tell|send)|the failing job is elsewhere)|once (?:you share|you tell|you give|I have (?:that|it|the))|I can then\b|[^.?!]{0,80}\bso I (?:asked|have asked) you\b)/i;
+    const isReq = x => REQ.test(x.replace(/^[*_]+/, '').trim()) && (forJob(x) || /^(?:once|without (?:it|that|this|them)|I can then|then I can|or,? if|for example|e\.g\.|what would you like|that will let me)|\bonce you\b/i.test(x.trim()));
     for (let i = 0; i < keep.length - 1; i++) {
       if (/^\s*(?:[|#>]|```)/.test(keep[i])) continue;
+      // A list item that is only such a request ("- Send me the project and job ID ...") goes.
+      if (/\n|^\s*(?:[-*]|\d+[.)])\s/.test(keep[i])) {
+        keep[i] = keep[i].split('\n').filter(l => !(/^\s*(?:[-*]|\d+[.)])\s/.test(l) && isReq(l.replace(/^\s*(?:[-*]|\d+[.)])\s+/, '')))).join('\n');
+        continue;
+      }
       const parts = keep[i].split(/(?<=[.!?](?:["”')]|[*_]{1,2})?)(?<!\b(?:e\.g|i\.e|etc|vs|cf|approx)\.)\s+(?=[A-Z*(])/);
       const left = parts.filter(x => !(REQ.test(x.replace(/^[*_]+/, '').trim()) && (forJob(x) || /^(?:once|without (?:it|that|this|them)|I can then|then I can|or,? if|for example|e\.g\.|what would you like|that will let me)|\bonce you\b/i.test(x.trim())))
         && !/^\((?:for example|e\.g\.)[^)]*\)\.?$/i.test(x.trim()));
@@ -541,8 +547,11 @@ function hideToolNames(text, names) {
 // Numbers that need a source: a percentage, or a status or message text quoted as what cryoSPARC "says", that is in
 // nothing read for this answer. The sentence (or, after a dash, the clause) goes.
 const nrm = s => String(s).toLowerCase().replace(/[‘’“”"'`]/g, '').replace(/\s+/g, ' ');
-function unsourcedClaims(text, sources) {
+function unsourcedClaims(text, sources, records) {
   const hay = nrm(sources.join(' \n '));
+  // A status or message quoted as what cryoSPARC shows must be in a record (job details, job lists), not only in a page;
+  // a sentence that names the page ("the forum thread says ...") may quote the page.
+  const recHay = nrm((records || sources).join(' \n '));
   const removed = [];
   const STATUS_Q = /\b(?:queue message|status|message|log|error|says?|shows?|reads?|reports?|displays?)\b[^.!?\n|]{0,40}?["“`]([^"”`\n|]{3,60})["”`]/i;
   const out = String(text).split('\n').map((line) => {
@@ -550,7 +559,7 @@ function unsourcedClaims(text, sources) {
     if (/^\s*\|/.test(line) && !/^\s*\|[\s:|-]+$/.test(line)) {
       return line.split('|').map((c) => {
         const sents = c.split(/(?<=[.!?;])\s+/);
-        const left = sents.filter((x) => { const q = STATUS_Q.exec(x); if (q && /[a-z]\s+[a-z]/i.test(q[1]) && !hay.includes(nrm(q[1]))) { removed.push(q[1]); return false; } return true; });
+        const left = sents.filter((x) => { const q = STATUS_Q.exec(x); if (q && /[a-z]\s+[a-z]/i.test(q[1]) && !(/\b(?:forum|guide|thread|post|page)\b/i.test(x) ? hay : recHay).includes(nrm(q[1]))) { removed.push(q[1]); return false; } return true; });
         return left.length === sents.length ? c : ` ${left.join(' ').trim()} `;
       }).join('|');
     }
@@ -569,7 +578,7 @@ function unsourcedClaims(text, sources) {
       }
       // A message or status quoted as cryoSPARC's words.
       const q = /\b(?:queue message|status|message|log|error|says?|shows?|reads?|reports?|displays?)\b[^.!?\n]{0,40}?["“`]([^"”`\n]{3,60})["”`]/i.exec(sent);
-      if (q && /[a-z]\s+[a-z]/i.test(q[1]) && !hay.includes(nrm(q[1]))) { removed.push(q[1]); return null; }
+      if (q && /[a-z]\s+[a-z]/i.test(q[1]) && !(/\b(?:forum|guide|thread|post|page)\b/i.test(sent) ? hay : recHay).includes(nrm(q[1]))) { removed.push(q[1]); return null; }
       return sent;
     }).filter(x => x !== null);
     if (!kept.length) return lead ? null : '';
@@ -1089,6 +1098,7 @@ function startAnswer(coreApi, { user, root, chatId, think, limits }) {
       let replaceFrom = null;
       const searchRead = []; // pages cryoem_search read in this answer: { title, url }
       const toolTexts = []; // results of this answer's tools: the micrograph pixel sizes the number check uses
+      const recordTexts = []; // the same without pages read from the web (records only)
       let lastRoundStart = 0;
       let numNudged = 0;
       let srcNudged = false;
@@ -1329,6 +1339,7 @@ function startAnswer(coreApi, { user, root, chatId, think, limits }) {
           // or skill name), never the question, the arguments or the result.
           logTool(c.name, res);
           if (res.ok) toolTexts.push(res.text);
+          if (res.ok && !/^(?:cryoem_search|web_search|web_read|read_skill_file|load_skill)$/.test(c.name)) recordTexts.push(res.text);
           if (c.name === 'cryoem_search' && res.ok) searchRead.push(...[...res.text.matchAll(/^\[\d+\] ([^\n]+)\n(https?:\/\/\S+)$/gm)].map(m => ({ title: m[1], url: m[2] })));
           let text = res.text;
           const budget = Math.max(200, Math.floor(room * 2)); // characters; about 3 per token
@@ -1431,7 +1442,7 @@ function startAnswer(coreApi, { user, root, chatId, think, limits }) {
             : x.replace(/(?:[*_]{1,2})?\b(?:E\. ?coli|horse|human|mouse|murine|yeast|bovine|equine)(?:[- ]spleen)?(?:[*_]{1,2})?\s+(apo-?ferritin|ferritin)\b/gi, '$1'))).join(' ')).join('\n');
           // "particularly on larger-FOV microscopes" and the like, when nothing read says it: the aside goes.
           t = t.replace(/,?\s*(?:especially|particularly|notably|mainly) (?:on|with|for|at) [^.,;:\n]{0,40}(?:\b(?:microscopes?|instruments?|scopes?|detectors?|cameras?|Tundra|Krios|Glacios|Talos|Arctica)\b|\b(?:large|larger|wide|small|smaller)[- ](?:FOV|field)[^.,;:\n]{0,20})/gi, (m, w) => (hay.includes(m.trim().replace(/^,\s*/, '').toLowerCase()) ? m : ''));
-          const u = unsourcedClaims(t, srcs);
+          const u = unsourcedClaims(t, srcs, [...recordTexts, ...provRun.map(x => x.res.text), String(question || '')]);
           if (u.removed.length && process.env.MFF_AI_DEBUG_QUOTES) console.error(`[ai] debug: unsourced removed: ${JSON.stringify(u.removed).slice(0, 500)}`); // tests only
           t = u.text;
           const nc = noCropClaims(t, srcs);
