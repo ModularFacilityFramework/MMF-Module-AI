@@ -1032,4 +1032,4 @@ TOOLS.push(MICROSCOPE_TOOL, CAMERA_TOOL, BOX_TOOL);
 TOOLS.push(...JOB_TOOLS);
 
 
-module.exports = { TOOLS, CONFIRM, plans, JOB_TYPES, pendingFor };
+module.exports = { TOOLS, CONFIRM, plans, JOB_TYPES, pendingFor, asksForJob };

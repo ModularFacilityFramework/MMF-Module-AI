@@ -384,11 +384,11 @@ function oneClosingQuestion(keep) {
   // the project and job, I can ...", "so I asked you for ...") are said already.
   const lastQ = keep.length && (/\?[*_)]*\s*(?:\([^)]*\))?$/.test(keep[keep.length - 1].trim()) || isAsk(keep[keep.length - 1].trim())) && forJob(keep[keep.length - 1]);
   if (lastQ) {
-    const REQ = /^(?:or,? if you have\b|what would you like (?:me )?to do\b|send me the\b|(?:for example|e\.g\.)[^.]{0,40}\b[PJ]\d+\b|[^.?!]{0,40}\bonce you (?:give|share|tell|send)\b|or,? if you(?:'re| are) not sure\b|please (?:provide|tell|share|give|send)|to diagnose your specific job,? please|if (?:you (?:can |could )?(?:share|provide|give|tell|send)|the failing job is elsewhere)|once (?:you share|you tell|you give|I have (?:that|it|the))|I can then\b|[^.?!]{0,80}\bso I (?:asked|have asked) you\b)/i;
+    const REQ = /^(?:that will let me\b|if you(?:'d| would) like me to (?:look|check|read|diagnose)\b|or,? if you have\b|what would you like (?:me )?to do\b|send me the\b|(?:for example|e\.g\.)[^.]{0,40}\b[PJ]\d+\b|[^.?!]{0,40}\bonce you (?:give|share|tell|send)\b|or,? if you(?:'re| are) not sure\b|please (?:provide|tell|share|give|send)|to diagnose your specific job,? please|if (?:you (?:can |could )?(?:share|provide|give|tell|send)|the failing job is elsewhere)|once (?:you share|you tell|you give|I have (?:that|it|the))|I can then\b|[^.?!]{0,80}\bso I (?:asked|have asked) you\b)/i;
     for (let i = 0; i < keep.length - 1; i++) {
       if (/^\s*(?:[|#>]|```)/.test(keep[i])) continue;
       const parts = keep[i].split(/(?<=[.!?]["”')]?)\s+(?=[A-Z*(])/);
-      const left = parts.filter(x => !(REQ.test(x.replace(/^[*_]+/, '').trim()) && (forJob(x) || /^(?:once|I can then|or,? if|for example|e\.g\.|what would you like)|\bonce you\b/i.test(x.trim())))
+      const left = parts.filter(x => !(REQ.test(x.replace(/^[*_]+/, '').trim()) && (forJob(x) || /^(?:once|I can then|or,? if|for example|e\.g\.|what would you like|that will let me)|\bonce you\b/i.test(x.trim())))
         && !/^\((?:for example|e\.g\.)[^)]*\)\.?$/i.test(x.trim()));
       if (left.length !== parts.length) keep[i] = left.join(' ');
     }
@@ -494,7 +494,16 @@ const nrm = s => String(s).toLowerCase().replace(/[‘’“”"'`]/g, '').repla
 function unsourcedClaims(text, sources) {
   const hay = nrm(sources.join(' \n '));
   const removed = [];
+  const STATUS_Q = /\b(?:queue message|status|message|log|error|says?|shows?|reads?|reports?|displays?)\b[^.!?\n|]{0,40}?["“`]([^"”`\n|]{3,60})["”`]/i;
   const out = String(text).split('\n').map((line) => {
+    // A table row: a cell's sentence quoting a status no source has goes (the cell stays).
+    if (/^\s*\|/.test(line) && !/^\s*\|[\s:|-]+$/.test(line)) {
+      return line.split('|').map((c) => {
+        const sents = c.split(/(?<=[.!?;])\s+/);
+        const left = sents.filter((x) => { const q = STATUS_Q.exec(x); if (q && /[a-z]\s+[a-z]/i.test(q[1]) && !hay.includes(nrm(q[1]))) { removed.push(q[1]); return false; } return true; });
+        return left.length === sents.length ? c : ` ${left.join(' ').trim()} `;
+      }).join('|');
+    }
     if (/^\s*(?:\||```|>)/.test(line)) return line;
     const lead = /^(\s*(?:[-*]|\d+[.)])\s+)?/.exec(line)[0];
     const parts = line.slice(lead.length).split(/(?<=[.!?])\s+(?=[A-Z*(])/);
@@ -1022,7 +1031,8 @@ function startAnswer(coreApi, { user, root, chatId, think, limits }) {
       // once per answer it is sent back to make the plan, so the click has something to start.
       const planFns = ['cryosparc_job_plan', 'cryosparc_export_plan'].filter(fn => toolDefs.some(d => d.function.name === fn));
       let nudged = false;
-      const confirmsUnplanned = (text, ask) => planFns.length > 0 && !nudged && !clickHandled
+      // Only when the person asked for a job (or said yes to one): an offer ("Shall I plan it?") is not a plan to confirm.
+      const confirmsUnplanned = (text, ask) => planFns.length > 0 && !nudged && !clickHandled && cryoemTools.asksForJob({ text: String(question || '') })
         && !g.tools.some(t => t.ok && planFns.includes(t.fn))
         && ((ask && Array.isArray(ask.choices) && ask.choices.includes(cryoemTools.CONFIRM))
           || (endsWithQuestion(text) && /\b(queue|start|launch|submit)\b/i.test(text.slice(-400)) && /cryosparc|job|picker|extract|refine|class|export/i.test(text)));
@@ -1311,7 +1321,7 @@ function startAnswer(coreApi, { user, root, chatId, think, limits }) {
           const hay = srcs.join('\n').toLowerCase();
           // A species before "apoferritin" with no record named in the sentence: the word goes ("E. coli apoferritin").
           t = t.split('\n').map(l => l.split(/(?<=[.!?])\s+(?=[A-Z*(])/).map(x => (/\b(?:title|record|named|labelled|says)\b/i.test(x) ? x
-            : x.replace(/\b(?:E\. ?coli|horse|human|mouse|murine|yeast|bovine|equine)(?:[- ]spleen)?\s+(apo-?ferritin|ferritin)\b/gi, '$1'))).join(' ')).join('\n');
+            : x.replace(/(?:[*_]{1,2})?\b(?:E\. ?coli|horse|human|mouse|murine|yeast|bovine|equine)(?:[- ]spleen)?(?:[*_]{1,2})?\s+(apo-?ferritin|ferritin)\b/gi, '$1'))).join(' ')).join('\n');
           // "particularly on larger-FOV microscopes" and the like, when nothing read says it: the aside goes.
           t = t.replace(/,?\s*(?:especially|particularly|notably|mainly) (?:on|with|for|at) [^.,;:\n]{0,40}\b(microscopes?|instruments?|scopes?|detectors?|cameras?|Tundra|Krios|Glacios|Talos|Arctica)\b/gi, (m, w) => (hay.includes(m.trim().replace(/^,\s*/, '').toLowerCase()) ? m : ''));
           const u = unsourcedClaims(t, srcs);
