@@ -2,7 +2,8 @@
 // wherever core's bars leave it: 62 px of bars normally, none in Focus mode. Measured again
 // when the window or any container above it changes size (a banner above), and after a click or
 // a key (Focus mode is turned on and off with a button, F and Esc, which may move it without
-// resizing anything).
+// resizing anything). The top is measured from the start of the page, whichever element scrolls
+// it: the window, or #root while core's help panel is docked beside the app (core 0.1.321).
 // Returns a callback ref: the element may appear later (after loading).
 import { useCallback, useEffect, useRef } from 'react';
 
@@ -20,7 +21,8 @@ export default function useFillHeight() {
     const measure = () => {
       cancelAnimationFrame(frame);
       frame = requestAnimationFrame(() => {
-        const top = el.getBoundingClientRect().top + window.scrollY;
+        let top = el.getBoundingClientRect().top + window.scrollY;
+        for (let n = el.parentElement; n && n !== document.documentElement; n = n.parentElement) top += n.scrollTop || 0;
         const v = `${Math.max(0, Math.round(top)) + BOTTOM}px`;
         if (v !== last) { last = v; el.style.setProperty('--ai-chat-offset', v); }
       });
