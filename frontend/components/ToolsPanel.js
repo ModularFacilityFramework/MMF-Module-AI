@@ -152,10 +152,10 @@ function ToolsPanel({ coreApi }) {
       {!data.docs && data.tools.some(t => ['docs_index', 'search_docs', 'read_doc'].includes(t.key) && t.installed) && (
         <div style={S.warningBanner}>
           The MFF docs are not available on this server, so the AI cannot look anything up in them and says so when asked.
-          They come from an MFF-docs checkout beside the core checkout (coreApi.docs), or from MODULE_AI_DOCS_DIR.
+          They come from core's documentation (coreApi.docs: the MFF-Module-Help-Documentation repo), or from MODULE_AI_DOCS_DIR.
         </div>
       )}
-      {open.docs && (!data.docs ? <div style={S.empty}>The MFF docs are not available on this server: core has no docs (no MFF-docs checkout beside it) and MODULE_AI_DOCS_DIR is not set.</div> : (
+      {open.docs && (!data.docs ? <div style={S.empty}>The MFF docs are not available on this server: core has no docs (coreApi.docs) and MODULE_AI_DOCS_DIR is not set.</div> : (
         <SortedTable
           coreApi={coreApi}
           rows={data.docs}

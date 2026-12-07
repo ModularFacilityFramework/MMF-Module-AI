@@ -4,7 +4,7 @@
 //
 // Where the docs come from: coreApi.docs (core 0.1.219: available/list/read)
 // when it has docs, else the folder MODULE_AI_DOCS_DIR. Where neither has any
-// (production until an MFF-docs checkout is put beside core), the tools are
+// (production until core is given the documentation checkout), the tools are
 // not offered and the AI says the docs are not available on this server.
 //
 // Who may read which doc (the user's rule, 26/11/2026): user guides are for
@@ -53,7 +53,7 @@ async function source(coreApi, cfg) {
 }
 
 // INDEX.json, as { files: { name: entry } } or { files: [ { file, ...entry } ] }
-// (the form mff-docs proposed); audience values as described above.
+// (the form the documentation session proposed); audience values as described above.
 // -> { found, entries: { name: { audience, summary } } }
 async function readIndexFile(cfg) {
   if (!cfg.docsDir) return { found: false, entries: {} };
