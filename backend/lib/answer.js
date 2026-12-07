@@ -280,7 +280,7 @@ function dropChatter(text) {
   const NARR = /^(?:since you (?:did not|didn't|have not|haven't) (?:name|give|mention|provide)\b|since you (?:provided|gave|mentioned|named|asked)[^.!?]{0,120}\bI(?:'ll| will| can)\b|no (?:specific )?(?:job|project|workspace)[^.!?]{0,80}\b(?:so I|I(?:'ll| will))\b|I see (?:that )?you (?:mention|mentioned|asked|said|wrote)\b|let me(?! know)|now let me|now i need|i now have|i need to (?:check|get|find|read|look|search|load)|good\s*[—-]|great\s*[—-]|i('ll| will) (?:run|use|now|first|then|check|call|get|look|search|load|read|compute|calculate|determine|start|begin|gather|fetch|query|work out)\b)/i;
   for (let i = 0; i < keep.length; i++) {
     if (/^\s*(?:[|#]|```)/.test(keep[i])) continue;
-    const parts = keep[i].split(/(?<=[.!?]["”')]?)\s+(?=[A-Z])/);
+    const parts = keep[i].split(/(?<=[.!?]["”')]?)(?<!\b(?:e\.g|i\.e|etc|vs|cf|approx)\.)\s+(?=[A-Z])/);
     const left = parts.filter(s => !NARR.test(s.trim()) && !/^[^.!?]{0,60}\s[—–-]\s*let me(?! know)\b/i.test(s.trim()) && !/^(?:the rules continue|the skill continues)\b/i.test(s.trim()));
     if (left.length !== parts.length) keep[i] = left.join(' ');
   }
@@ -324,7 +324,7 @@ function dropRepeats(keep) {
       continue;
     }
     if (!t || t.length > 500 || /^\(Skill: /.test(t) || /\n/.test(t) || /\?/.test(t) || i === keep.length - 1) continue;
-    const k = sentenceKey(t.split(/(?<=[.!?])\s+(?=[A-Z])/)[0]);
+    const k = sentenceKey(t.split(/(?<=[.!?])(?<!\b(?:e\.g|i\.e|etc|vs|cf|approx)\.)\s+(?=[A-Z])/)[0]);
     const all = sentenceKey(t);
     const same = pre.some(x => { const X = new Set(x); const both = k.filter(w => X.has(w)).length; return k.length >= 4 && both / k.length >= 0.5; });
     if (same) keep[i] = '';
@@ -335,7 +335,7 @@ function dropRepeats(keep) {
     if (/^\s*(?:[|#]|```|\(Skill: )/.test(keep[i])) continue;
     const lines = keep[i].split('\n').map((line) => {
       const lead = /^(\s*(?:[-*]|\d+[.)])\s+)?/.exec(line)[0];
-      const parts = line.slice(lead.length).split(/(?<=[.!?])\s+(?=[A-Z*(])/);
+      const parts = line.slice(lead.length).split(/(?<=[.!?])(?<!\b(?:e\.g|i\.e|etc|vs|cf|approx)\.)\s+(?=[A-Z*(])/);
       const left = parts.filter((sent) => {
         const k = sentenceKey(sent);
         if (seen.some(x => sameSentence(k, x))) return false;
@@ -367,7 +367,7 @@ function oneClosingQuestion(keep) {
     if (isAsk(t)) { found.push(t); keep[i] = ''; continue; }
     // A request for the project or job inside a prose paragraph that is not the last one: the sentence moves to the end.
     if (i < keep.length - 1 && !/\n/.test(t) && !/^\s*(?:[|#>]|```|\(Skill: |[-*]\s|\d+[.)]\s)/.test(t)) {
-      const parts = t.split(/(?<=[.!?]["”')]?)\s+(?=[A-Z*(])/);
+      const parts = t.split(/(?<=[.!?]["”')]?)(?<!\b(?:e\.g|i\.e|etc|vs|cf|approx)\.)\s+(?=[A-Z*(])/);
       const ask = parts.filter(x => /\?[*_)]*$/.test(x.trim()) && forJob(t) && /\b(?:could|can|would) you|\bwhich\b|\bplease\b/i.test(x));
       if (ask.length) {
         found.push(...ask);
@@ -384,10 +384,10 @@ function oneClosingQuestion(keep) {
   // the project and job, I can ...", "so I asked you for ...") are said already.
   const lastQ = keep.length && (/\?[*_)]*\s*(?:\([^)]*\))?$/.test(keep[keep.length - 1].trim()) || isAsk(keep[keep.length - 1].trim())) && forJob(keep[keep.length - 1]);
   if (lastQ) {
-    const REQ = /^(?:that will let me\b|if you(?:'d| would) like me to (?:look|check|read|diagnose)\b|or,? if you have\b|what would you like (?:me )?to do\b|send me the\b|(?:for example|e\.g\.)[^.]{0,40}\b[PJ]\d+\b|[^.?!]{0,40}\bonce you (?:give|share|tell|send)\b|or,? if you(?:'re| are) not sure\b|please (?:provide|tell|share|give|send)|to diagnose your specific job,? please|if (?:you (?:can |could )?(?:share|provide|give|tell|send)|the failing job is elsewhere)|once (?:you share|you tell|you give|I have (?:that|it|the))|I can then\b|[^.?!]{0,80}\bso I (?:asked|have asked) you\b)/i;
+    const REQ = /^(?:(?:just )?tell me (?:the|which|your)\b|that will let me\b|if you(?:'d| would) like me to (?:look|check|read|diagnose)\b|or,? if you have\b|what would you like (?:me )?to do\b|send me the\b|(?:for example|e\.g\.)[^.]{0,40}\b[PJ]\d+\b|[^.?!]{0,40}\bonce you (?:give|share|tell|send)\b|or,? if you(?:'re| are) not sure\b|please (?:provide|tell|share|give|send)|to diagnose your specific job,? please|if (?:you (?:can |could )?(?:share|provide|give|tell|send)|the failing job is elsewhere)|once (?:you share|you tell|you give|I have (?:that|it|the))|I can then\b|[^.?!]{0,80}\bso I (?:asked|have asked) you\b)/i;
     for (let i = 0; i < keep.length - 1; i++) {
       if (/^\s*(?:[|#>]|```)/.test(keep[i])) continue;
-      const parts = keep[i].split(/(?<=[.!?]["”')]?)\s+(?=[A-Z*(])/);
+      const parts = keep[i].split(/(?<=[.!?]["”')]?)(?<!\b(?:e\.g|i\.e|etc|vs|cf|approx)\.)\s+(?=[A-Z*(])/);
       const left = parts.filter(x => !(REQ.test(x.replace(/^[*_]+/, '').trim()) && (forJob(x) || /^(?:once|I can then|or,? if|for example|e\.g\.|what would you like|that will let me)|\bonce you\b/i.test(x.trim())))
         && !/^\((?:for example|e\.g\.)[^)]*\)\.?$/i.test(x.trim()));
       if (left.length !== parts.length) keep[i] = left.join(' ');
@@ -402,6 +402,8 @@ function oneClosingQuestion(keep) {
     if (!inSources) continue;
     keep[i] = keep[i].split('\n').filter(l => !(/^\s*(?:[-*]|\d+[.)])\s/.test(l) && !/https?:\/\/|\]\(/.test(l) && /\b(?:forum|guide|cryoem ?101|documentation|community|website)\b/i.test(l) && !/\b(?:skill|rules|tool|record)\b/i.test(l))).join('\n');
   }
+  // "**Sources:** the facility's rules" (a Sources line with no link) goes.
+  for (let k = keep.length - 1; k >= 0; k--) if (/^\s*\**\s*Sources:?\s*\**:?\s+\S[^\n]*$/i.test(keep[k]) && !/https?:\/\/|\]\(/.test(keep[k])) keep.splice(k, 1);
   // A "Sources" heading followed by no link: it goes.
   for (let k = keep.length - 1; k >= 0; k--) {
     if (/^\s*(?:#+\s*)?\**\s*Sources\b[^\n]*$/i.test(keep[k]) && !/https?:\/\/|\]\(/.test(keep[k + 1] || '')) keep.splice(k, 1);
@@ -419,7 +421,7 @@ function oneClosingQuestion(keep) {
   for (let i = keep.length - 1; i >= 0 && i >= keep.length - 3; i--) {
     const t = keep[i].trim();
     if (/^\s*(?:[|#]|```|\(Skill: )/.test(t) || /\n/.test(t)) break;
-    const parts = t.split(/(?<=[.!?])\s+(?=[A-Z*(])/);
+    const parts = t.split(/(?<=[.!?])(?<!\b(?:e\.g|i\.e|etc|vs|cf|approx)\.)\s+(?=[A-Z*(])/);
     let j = parts.length - 1;
     while (j >= 0 && /\?[*_)]*$/.test(parts[j].trim())) j--;
     const qs = parts.length - 1 - j; // questions at the end of this paragraph
@@ -506,7 +508,7 @@ function unsourcedClaims(text, sources) {
     }
     if (/^\s*(?:\||```|>)/.test(line)) return line;
     const lead = /^(\s*(?:[-*]|\d+[.)])\s+)?/.exec(line)[0];
-    const parts = line.slice(lead.length).split(/(?<=[.!?])\s+(?=[A-Z*(])/);
+    const parts = line.slice(lead.length).split(/(?<=[.!?])(?<!\b(?:e\.g|i\.e|etc|vs|cf|approx)\.)\s+(?=[A-Z*(])/);
     const kept = parts.map((sent) => {
       // A percentage not found in the sources.
       for (const m of sent.matchAll(/~?\s*(\d+(?:\.\d+)?)\s*%/g)) {
@@ -539,7 +541,7 @@ function noCropClaims(text, sources) {
     hit = true;
     if (/^\s*\|/.test(line)) return line.split('|').map(c => (NO_CROP.test(c) ? c.split(/(?<=[.;])\s+/).filter(x => !NO_CROP.test(x)).join(' ').replace(/\s*\([^)]*=\s*[^)]*\)/, '') || ' ' : c)).join('|');
     const lead = /^(\s*(?:[-*]|\d+[.)])\s+)?/.exec(line)[0];
-    const kept = line.slice(lead.length).split(/(?<=[.!?])\s+(?=[A-Z*(])/).filter(x => !NO_CROP.test(x));
+    const kept = line.slice(lead.length).split(/(?<=[.!?])(?<!\b(?:e\.g|i\.e|etc|vs|cf|approx)\.)\s+(?=[A-Z*(])/).filter(x => !NO_CROP.test(x));
     return kept.length ? lead + kept.join(' ') : null;
   }).filter(l => l !== null).join('\n');
   return { text: hit ? out : text, fact: hit ? fact : null };
@@ -1320,7 +1322,7 @@ function startAnswer(coreApi, { user, root, chatId, think, limits }) {
         if (toolTexts.length) {
           const hay = srcs.join('\n').toLowerCase();
           // A species before "apoferritin" with no record named in the sentence: the word goes ("E. coli apoferritin").
-          t = t.split('\n').map(l => l.split(/(?<=[.!?])\s+(?=[A-Z*(])/).map(x => (/\b(?:title|record|named|labelled|says)\b/i.test(x) ? x
+          t = t.split('\n').map(l => l.split(/(?<=[.!?])(?<!\b(?:e\.g|i\.e|etc|vs|cf|approx)\.)\s+(?=[A-Z*(])/).map(x => (/\b(?:title|record|named|labelled|says)\b/i.test(x) ? x
             : x.replace(/(?:[*_]{1,2})?\b(?:E\. ?coli|horse|human|mouse|murine|yeast|bovine|equine)(?:[- ]spleen)?(?:[*_]{1,2})?\s+(apo-?ferritin|ferritin)\b/gi, '$1'))).join(' ')).join('\n');
           // "particularly on larger-FOV microscopes" and the like, when nothing read says it: the aside goes.
           t = t.replace(/,?\s*(?:especially|particularly|notably|mainly) (?:on|with|for|at) [^.,;:\n]{0,40}\b(microscopes?|instruments?|scopes?|detectors?|cameras?|Tundra|Krios|Glacios|Talos|Arctica)\b/gi, (m, w) => (hay.includes(m.trim().replace(/^,\s*/, '').toLowerCase()) ? m : ''));
@@ -1343,7 +1345,7 @@ function startAnswer(coreApi, { user, root, chatId, think, limits }) {
             if (/^\s*>/.test(q)) t = t.split('\n').filter(l => l !== q).join('\n');
             else {
               const inner = q.slice(1, -1);
-              t = t.split('\n').map(l => (l.includes(inner) ? l.split(/(?<=[.!?])\s+(?=[A-Z*\[])/).filter(x => !x.includes(inner)).join(' ') : l)).join('\n');
+              t = t.split('\n').map(l => (l.includes(inner) ? l.split(/(?<=[.!?])(?<!\b(?:e\.g|i\.e|etc|vs|cf|approx)\.)\s+(?=[A-Z*\[])/).filter(x => !x.includes(inner)).join(' ') : l)).join('\n');
             }
           }
           gens.set(g, 'content', t);

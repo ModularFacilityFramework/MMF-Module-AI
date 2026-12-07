@@ -84,7 +84,8 @@
 ## B-factor (Guinier, from the refinement)
 - cryoSPARC gives it as a negative number (-92 A^2). Compare its size: a larger size means the signal falls faster with
   resolution (more motion, worse ice, flexibility, or a worse microscope/camera), not over-sharpening. It is used to
-  sharpen the map. Typical sizes: about 50 to 100 A^2 for a good rigid sample at 300 kV; larger at 100 to 200 kV.
+  sharpen the map. Typical sizes: about 50 to 100 A^2 for a good rigid sample at 300 kV; larger at 100 to 200 kV. P67 J122's -92 A^2 at 200 kV is
+  in the usual range: do not call it large.
 
 ## Orientation (refinement)
 - cFAR (cryoSPARC 5, orientation diagnostics): about 1 is isotropic; below about 0.5 suggests a preferred orientation.
