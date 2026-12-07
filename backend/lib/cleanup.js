@@ -55,6 +55,11 @@ async function run(coreApi) {
       console.error(`[ai] cleanup failed for user ${userId}: ${err.code || err.name}`);
     }
   }
+  // Drafts other modules never collected (drafts.js): after 30 days, to the person's trash.
+  total.drafts = await require('./drafts').purge(coreApi, async (userId) => {
+    const ws = await coreApi.getUserWorkspacePathForUserId(userId);
+    return ws.active ? path.join(ws.path, storageSubdir) : null;
+  }).catch((err) => { console.error(`[ai] draft cleanup failed: ${err.code || err.name}`); return 0; });
   return total;
 }
 

@@ -3,8 +3,18 @@
 //
 // GET /external/clicks/:token: the person's click on "Yes, queue it" for a cryoSPARC
 // job plan (lib/clicks.js). Answers once, within 15 minutes; then 404.
+//
+// Drafts (lib/drafts.js), the person's own only:
+//   POST   /external/drafts                  {kind: "methods", experimentId, lineId?} -> 202 {draft}
+//   GET    /external/drafts?experimentId=    -> {drafts: [...]} newest first
+//   GET    /external/drafts/:id              -> {draft} (with text once done)
+//   DELETE /external/drafts/:id              -> 204 (stops it if still being written; its chat goes to the AI trash)
 const express = require('express');
 const clicks = require('../lib/clicks');
+const drafts = require('../lib/drafts');
+const storage = require('../lib/storage');
+const cleanup = require('../lib/cleanup');
+const { readConfig } = require('../lib/config');
 
 const CALLERS = ['cryoem'];
 
@@ -25,6 +35,47 @@ module.exports = function buildExternalRouter(coreApi) {
       return res.status(500).json({ error: 'The click record could not be read.' });
     }
   });
+
+  // --- drafts ------------------------------------------------------------------
+
+  const fail = (res, err) => {
+    if (res.headersSent) { res.end(); return; }
+    if (err.status) { res.status(err.status).json({ error: err.message, code: err.code || null }); return; }
+    console.error(`[ai] draft request failed: ${err.code || err.name}`);
+    res.status(500).json({ error: 'Something went wrong in the AI module.', code: 'internal' });
+  };
+  const wrap = fn => (req, res) => Promise.resolve(fn(req, res)).catch(err => fail(res, err));
+  // Only a module on the list, as the person; and the person's own AI storage (the draft is a chat there).
+  const fromModule = (req, res, next) => {
+    const by = caller(req);
+    if (!by || !CALLERS.includes(by)) { res.status(403).json({ error: 'Only the CryoEM module may use AI drafts.', code: 'caller' }); return; }
+    req.draftCaller = by;
+    next();
+  };
+  const withRoot = async (req, res, next) => {
+    try {
+      const ws = await coreApi.getUserWorkspacePath(req.user);
+      if (!ws || !ws.active) throw new storage.HttpError(403, 'no_storage', 'This person has no server storage for the AI (Users & Groups -> server storage).');
+      req.aiRoot = await storage.rootForWorkspace(ws, readConfig(coreApi).storageSubdir);
+      cleanup.noteUser(coreApi.pool, req.user.id);
+      next();
+    } catch (err) { fail(res, err); }
+  };
+  const gate = [coreApi.authenticateToken, fromModule, withRoot];
+
+  router.post('/external/drafts', ...gate, express.json({ limit: '16kb' }), wrap(async (req, res) => {
+    res.status(202).json({ draft: await drafts.create(coreApi, req.user, req.aiRoot, req.draftCaller, req.body) });
+  }));
+  router.get('/external/drafts', ...gate, wrap(async (req, res) => {
+    res.json({ drafts: await drafts.list(coreApi, req.user, req.draftCaller, req.query.experimentId) });
+  }));
+  router.get('/external/drafts/:id', ...gate, wrap(async (req, res) => {
+    res.json({ draft: await drafts.get(coreApi, req.user, req.aiRoot, req.draftCaller, req.params.id) });
+  }));
+  router.delete('/external/drafts/:id', ...gate, wrap(async (req, res) => {
+    await drafts.remove(coreApi, req.user, req.aiRoot, req.draftCaller, req.params.id);
+    res.status(204).end();
+  }));
 
   return router;
 };

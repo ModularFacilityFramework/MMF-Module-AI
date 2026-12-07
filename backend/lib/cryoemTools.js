@@ -22,7 +22,7 @@ const WUID_RE = /^W\d{1,6}$/i;
 const JUID_RE = /^J\d{1,7}$/i;
 const clicks = require('./clicks');
 const provenance = require('./provenance');
-const { formatDateTime } = require('./dates');
+const { formatDate, formatDateTime } = require('./dates');
 const plans = new Map(); // planId -> { kind: 'export'|'job', userId, chatId, at, summary, used }
 
 async function call(ctx, method, path, opts = {}) {
@@ -100,6 +100,62 @@ function forget() {
 }
 
 const ro = { kind: 'service', risk: 'reads only', status: 'tested' };
+// --- Materials and methods: the experiment's facts and the job chain, as text for the model ---
+const factVal = (f) => {
+  if (!f || typeof f !== 'object') return '';
+  const st = String(f.status || '').toLowerCase();
+  if (st === 'missing' || f.value === undefined || f.value === null || f.value === '') return 'MISSING';
+  const v = Array.isArray(f.value) ? f.value.join(', ') : typeof f.value === 'object' ? JSON.stringify(f.value) : String(f.value);
+  const shown = /date$|_at$|^date/.test(String(f.key || '')) && /^\d{4}-\d{2}-\d{2}/.test(v) ? formatDate(v) : v;
+  return `${shown}${f.unit ? ` ${f.unit}` : ''}`;
+};
+const factLine = f => `- ${f.label || f.key}: ${factVal(f)}${factVal(f) !== 'MISSING' ? ` (${[f.status === 'entered' ? 'entered by hand' : f.status, f.source].filter(Boolean).join(', ')})` : ''}`;
+const factLines = facts => (Array.isArray(facts) && facts.length ? facts.map(factLine).join('\n') : '- (no facts recorded)');
+function methodsFactsText(d) {
+  const e = (d && d.experiment) || {};
+  const fac = e.facility || {};
+  const out = [`Experiment ${e.id ?? '?'}: ${e.title || '(no title)'}`,
+    line(fac.name && `facility ${fac.name}`, e.visit && `visit ${e.visit}`, e.microscope && `microscope ${e.microscope}`,
+      (e.startDate || e.endDate) && `dates ${[e.startDate, e.endDate].filter(Boolean).map(formatDate).join(' to ')}`),
+    `Acknowledgement wording of the facility: ${fac.acknowledgement ? `"${fac.acknowledgement}" (use it exactly as written)` : 'MISSING'}`];
+  const samples = Array.isArray(d && d.samples) ? d.samples : [];
+  out.push('', `Samples taken forward: ${samples.length}`);
+  for (const s of samples) {
+    out.push(`Sample ${s.name || '?'}${s.lineId !== undefined && s.lineId !== null ? ` (line ${s.lineId})` : ''}${s.restricted ? ' - restricted: only its name and grid preparation may be used' : ''}`, factLines(s.facts));
+  }
+  const sets = Array.isArray(d && d.datasets) ? d.datasets : [];
+  out.push('', `Datasets: ${sets.length}`);
+  for (const x of sets) {
+    const pr = x.processing;
+    out.push(`Dataset ${x.label || x.id || '?'}: ${x.kind || 'kind MISSING'}${x.lineId !== undefined && x.lineId !== null ? ` (sample line ${x.lineId})` : ''}`, factLines(x.facts),
+      pr && pr.project && pr.finalJob ? `- Processing: cryoSPARC ${pr.project}${pr.workspace ? ` ${pr.workspace}` : ''}, final job ${pr.finalJob} (read the chain with cryosparc_job_chain)`
+        : '- Processing: MISSING (no final cryoSPARC job recorded, or not visible to this person)');
+  }
+  if (Array.isArray(d && d.problems) && d.problems.length) out.push('', `Not available: ${d.problems.join('; ')}`);
+  out.push('', 'Every MISSING value is written as [to check: <what>] in the text, never guessed.');
+  return out.join('\n');
+}
+function jobChainText(p, j, d) {
+  const jobs = Array.isArray(d && d.jobs) ? d.jobs : [];
+  const out = [`Chain of jobs to ${p} ${j}: ${jobs.length} jobs${d && d.version ? `; cryoSPARC version ${d.version}` : '; cryoSPARC version MISSING'}`];
+  for (const x of jobs) {
+    const params = Array.isArray(x.params) ? x.params : [];
+    const set = params.map(q => `${q.title || q.name} = ${q.value === undefined || q.value === null || q.value === '' ? '(empty)' : Array.isArray(q.value) ? q.value.join(', ') : q.value}${q.isDefault ? ' (default)' : ''}`);
+    const counts = x.counts || {};
+    out.push(`${x.uid || '?'} ${x.type || '?'}${x.title && x.title !== x.type ? ` "${x.title}"` : ''}${x.version && x.version !== (d && d.version) ? ` (cryoSPARC ${x.version})` : ''}`
+      + `${x.inputs && x.inputs.length ? `; inputs ${x.inputs.join(', ')}` : ''}`
+      + `${counts.micrographs !== undefined && counts.micrographs !== null ? `; micrographs ${counts.micrographs}` : ''}`
+      + `${counts.particles !== undefined && counts.particles !== null ? `; particles ${counts.particles}` : ''}`
+      + `${Number(x.pixelA) > 0 ? `; ${/extract/.test(x.type || '') ? 'particle' : /refine|abinit/.test(x.type || '') ? 'map' : 'output'} pixel ${x.pixelA} Å/px` : ''}`
+      + `${x.completedAt ? `; completed ${formatDate(x.completedAt)}` : ''}`
+      + `${set.length ? `\n  settings: ${set.join('; ')}` : ''}`);
+  }
+  const m = (d && d.motion) || {};
+  out.push(`Motion correction: dose weighting ${m.doseWeighting ?? 'MISSING'}; EER fractions ${m.eerFractions ?? 'MISSING'}; gain reference ${m.gainRef ?? 'MISSING'}`);
+  if (Array.isArray(d && d.problems) && d.problems.length) out.push(`Not available: ${d.problems.join('; ')}`);
+  return out.join('\n');
+}
+
 const TOOLS = [
   {
     ...ro,
@@ -747,6 +803,58 @@ const JOB_TOOLS = [
       const uniq = rows.filter(j => { const k = `${j.project} ${j.uid}`; if (seen.has(k)) return false; seen.add(k); return true; }).sort(newest);
       return `Recent cryoSPARC jobs (${want.join(', ')}) in the newest ${ws.length} workspaces of the projects you may see `
         + `(not only jobs you made): ${uniq.length}\n${list(uniq, fmt, 20)}\nRead the likely one with cryosparc_job_details. If none is the job asked about, answer anyway: the usual causes and fixes from the pages you read, then ask for the project and job once, at the end.`;
+    }
+  },
+  {
+    ...ro,
+    key: 'cryoem_methods_facts',
+    name: 'Cryo-EM experiment: facts for the methods',
+    what: 'Reads the recorded facts of one cryo-EM experiment (facility, samples and their grid preparation, data collection of each dataset, its final cryoSPARC job) for the Materials and methods text, through the CryoEM module, with the person\'s own rights.',
+    example: 'Write the materials and methods for experiment 12',
+    sees: 'Only what the CryoEM module shows this person: a sample of a project they may not see comes with its name and grid preparation only.',
+    definition: {
+      name: 'cryoem_methods_facts',
+      description: 'The recorded facts of a cryo-EM experiment for Materials and methods: facility (name, acknowledgement wording), samples taken forward with grid preparation, '
+        + 'each dataset\'s data collection values and kind (single particle, tomography), and its final cryoSPARC job. Each fact says its value, unit, source and whether it is '
+        + 'recorded, entered by hand or MISSING. Read it first; never write a value it does not give.',
+      parameters: { type: 'object', properties: {
+        experiment: { type: 'string', description: 'The experiment id, e.g. 12' },
+        line: { type: 'string', description: 'Only this sample line of the experiment (optional)' }
+      }, required: ['experiment'] }
+    },
+    labelFor: () => 'Cryo-EM: experiment facts',
+    run: async (args, ctx) => {
+      const id = String(args.experiment || '').trim();
+      if (!/^[A-Za-z0-9_-]{1,64}$/.test(id)) throw new Error('give the experiment id, e.g. 12');
+      const lineId = args.line === undefined || args.line === null ? '' : String(args.line).trim();
+      if (lineId && !/^[A-Za-z0-9_-]{1,64}$/.test(lineId)) throw new Error('give the line id as letters and digits');
+      const d = await call(ctx, 'GET', `/external/experiments/${encodeURIComponent(id)}/methods-facts`, { params: lineId ? { line: lineId } : {} });
+      return methodsFactsText(d);
+    }
+  },
+  {
+    ...ro,
+    key: 'cryosparc_job_chain',
+    name: 'cryoSPARC: the chain of jobs behind a map',
+    what: 'Reads every job from the import to a final cryoSPARC job, in order, with each job\'s type, key settings (defaults included), counts and cryoSPARC version, and the motion-correction details, through the CryoEM module, with the person\'s own rights.',
+    example: 'Which jobs and settings led to J52 in P12?',
+    sees: 'Only the final job of a dataset of an experiment the person may see.',
+    definition: {
+      name: 'cryosparc_job_chain',
+      description: 'The chain of cryoSPARC jobs from the import to a final job (the final job named in cryoem_methods_facts), in order: type, title, cryoSPARC version, '
+        + 'key settings (defaults marked), micrograph and particle counts, inputs; and the motion-correction details (dose weighting, EER fractions, gain). For the processing part of Materials and methods.',
+      parameters: { type: 'object', properties: {
+        project: { type: 'string', description: 'Project uid, e.g. P12' },
+        job: { type: 'string', description: 'The final job uid, e.g. J52' }
+      }, required: ['project', 'job'] }
+    },
+    labelFor: args => `cryoSPARC: job chain of ${args.project || '?'} ${args.job || '?'}`,
+    run: async (args, ctx) => {
+      const p = String(args.project || '').trim().toUpperCase();
+      const j = String(args.job || '').trim().toUpperCase();
+      if (!UID_RE.test(p) || !JUID_RE.test(j)) throw new Error('give the project and the final job, e.g. P12 and J52');
+      const d = await call(ctx, 'GET', `/external/cryosparc/projects/${p}/jobs/${j}/chain`);
+      return jobChainText(p, j, d);
     }
   },
   {

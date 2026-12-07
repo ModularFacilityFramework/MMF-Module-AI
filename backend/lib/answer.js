@@ -531,7 +531,7 @@ function fixResolutionWords(text) {
 // Internal tool and file names never reach the person ("check the queue message in cryosparc_job_details").
 const TOOL_WORDS = {
   cryosparc_job_details: "the job's details", cryosparc_job_results: "the job's results", cryosparc_jobs: 'the job list',
-  cryosparc_my_jobs: 'your recent jobs', cryosparc_projects: 'your projects', slurm_cluster: 'the cluster status',
+  cryosparc_my_jobs: 'your recent jobs', cryosparc_projects: 'your projects', cryoem_methods_facts: 'the experiment records', cryosparc_job_chain: 'the cryoSPARC job records', slurm_cluster: 'the cluster status',
   cryoem_box_plan: 'the box plan', cryoem_search: 'a search of the cryoSPARC forum and guide', cryoem_microscope: 'the microscope records',
   cryoem_camera: 'the camera records', rawdata_datasets: 'your datasets', read_skill_file: 'the AI\'s notes', load_skill: 'the AI\'s notes',
   'processing-rules.md': 'the facility\'s processing notes'
@@ -758,6 +758,8 @@ function scopesUnverified(text, entries) {
 const ASK_RULE = 'When you need the person to choose or to give a missing detail before you can go on, call the ask_user tool with your question '
   + '(and a few short choices when there are clear options), and stop there. Every question to the person goes through ask_user, also a yes/no one (choices "Yes" and "No"), '
   + 'so they can answer with a click. Never ask the person a question and then keep using other tools in the same answer.';
+const DRAFT_RULE = 'This is a draft for a page of MFF, written while nobody waits: never ask the person anything and never offer to do more. '
+  + 'Write the whole text with what the tools give; anything missing goes in as [to check: ...].';
 // The question and choices of an ask_user call, cleaned; null when it has no question.
 function askOf(args) {
   let a;
@@ -824,7 +826,12 @@ function friendlyError(err) {
 }
 
 // Starts an answer to the last message of a chat. Returns the generation.
-function startAnswer(coreApi, { user, root, chatId, think, limits }) {
+// A draft another module asked for (drafts.js): only the tools that read the person's records on this server
+// (no web, no literature, no job or export plans), and no ask_user: nobody is there to answer.
+const DRAFT_TOOLS = new Set(['cryoem_methods_facts', 'cryosparc_job_chain', 'cryosparc_job_details', 'cryosparc_job_results', 'cryosparc_jobs',
+  'cryosparc_projects', 'rawdata_datasets', 'cryoem_microscope', 'cryoem_camera', 'calculator', 'unit_converter', 'date_time',
+  'load_skill', 'find_skill', 'read_skill_file']);
+function startAnswer(coreApi, { user, root, chatId, think, limits, draft = false }) {
   const assistantId = randomUUID();
   const askedAt = Date.now();
 
@@ -964,6 +971,7 @@ function startAnswer(coreApi, { user, root, chatId, think, limits }) {
         available = available.filter(t => !docs.TOOLS.includes(t));
         docsMissing = true;
       }
+      if (draft) available = available.filter(t => DRAFT_TOOLS.has(t.definition.name));
       // Why a tool a skill names is not offered (not installed, off, roles, audience): said in the skill's note.
       const offWhy = caps.includes('tools') ? await tools.whyOff(coreApi, user, level).catch(() => ({})) : {};
       if (docsMissing) for (const t of docs.TOOLS) if (t.definition) offWhy[t.definition.name] = 'no docs on this server';
@@ -974,7 +982,7 @@ function startAnswer(coreApi, { user, root, chatId, think, limits }) {
       const webPrompt = [available.some(t => webTools.TOOLS.includes(t)) ? webTools.PROMPT : '', available.some(t => cryoemSearch.TOOLS.includes(t)) ? cryoemSearch.PROMPT : ''].filter(Boolean).join(' ');
       // Who the AI is and its field (Setup -> Identity), in every chat, before the model's own prompt.
       const who = await identity.forAnswer(coreApi.pool, level);
-      const fullSystem = [dateLine(history[history.length - 1].at), who, system, available.length ? `${TOOL_RULE} ${ASK_RULE}` : '', docsPrompt, webPrompt, skillSet.prompt]
+      const fullSystem = [dateLine(history[history.length - 1].at), who, system, available.length ? (draft ? `${TOOL_RULE} ${DRAFT_RULE}` : `${TOOL_RULE} ${ASK_RULE}`) : '', docsPrompt, webPrompt, skillSet.prompt]
         .filter(Boolean).join('\n\n').trim();
       const built = await context.build(
         { cfg: o.cfg, modelId: o.vllm.modelId, root, chatId, vision: caps.includes('vision'), maxModelLen, tools: available.length > 0 },
@@ -993,7 +1001,8 @@ function startAnswer(coreApi, { user, root, chatId, think, limits }) {
       if (canToggle) body.chat_template_kwargs = { enable_thinking: thinking };
       for (const k of ['temperature', 'top_p', 'top_k']) if (typeof perModel[k] === 'number') body[k] = perModel[k];
 
-      if (available.length) body.tools = [...toolDefs, ASK_TOOL];
+      const askTool = draft ? [] : [ASK_TOOL];
+      if (available.length) body.tools = [...toolDefs, ...askTool];
       const toolCtx = () => ({
         root, chatId, history, limits, created: g.files, pool: coreApi.pool, userId: user.id, answerId: assistantId, keyword,
         coreApi, cfg: o.cfg, level, guardOn: pol.guard, guardDown: sset.guardDown, user,
@@ -1090,7 +1099,7 @@ function startAnswer(coreApi, { user, root, chatId, think, limits }) {
             { role: 'tool', tool_call_id: 'call_skill', content: text }];
         } else {
           gated = true;
-          body.tools = [...toolDefs.filter(d => skills.SKILL_TOOLS.includes(d.function.name)), ASK_TOOL];
+          body.tools = [...toolDefs.filter(d => skills.SKILL_TOOLS.includes(d.function.name)), ...askTool];
         }
       }
 
@@ -1359,7 +1368,7 @@ function startAnswer(coreApi, { user, root, chatId, think, limits }) {
         // A skill was read, or the model said none fits: all the tools from now on.
         if (gated && g.tools.some(t => t.ok && (t.fn === 'load_skill' || t.fn === 'no_skill'))) {
           gated = false;
-          body.tools = [...toolDefs, ASK_TOOL];
+          body.tools = [...toolDefs, ...askTool];
         }
         body.max_tokens = Math.max(256, Math.min(maxTokens, room));
         // Last round, or hardly any room left: no more tools, just answer.

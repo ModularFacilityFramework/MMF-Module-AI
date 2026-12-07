@@ -314,3 +314,25 @@ CREATE TABLE IF NOT EXISTS ai_click_confirmations (
   used_by VARCHAR(40) NULL,
   KEY idx_ai_click_confirmations_user (user_id, created_at)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+-- Drafts another module asked for, as a person (the CryoEM module's "Write with
+-- AI" for Materials and methods; POST /ai/external/drafts). The text is never
+-- here: the draft is written as a chat in the person's own AI storage, and this
+-- row only says which chat, for which record, and its state. Kept until the
+-- module collects it (DELETE) or 30 days, then the chat goes to the trash.
+CREATE TABLE IF NOT EXISTS ai_drafts (
+  id CHAR(36) NOT NULL PRIMARY KEY,
+  user_id BIGINT NOT NULL,
+  caller VARCHAR(32) NOT NULL,
+  kind VARCHAR(32) NOT NULL,
+  experiment_id VARCHAR(64) NOT NULL,
+  line_id VARCHAR(64) NULL,
+  chat_id CHAR(36) NOT NULL,
+  generation_id CHAR(36) NULL,
+  state VARCHAR(16) NOT NULL,
+  error VARCHAR(300) NULL,
+  created_at DATETIME(3) NOT NULL,
+  finished_at DATETIME(3) NULL,
+  KEY idx_ai_drafts_user (user_id, caller, experiment_id),
+  KEY idx_ai_drafts_created (created_at)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
