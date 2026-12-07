@@ -677,6 +677,51 @@ const JOB_TOOLS = [
   },
   {
     ...ro,
+    key: 'cryosparc_my_jobs',
+    name: 'cryoSPARC: my failed, queued and running jobs',
+    what: 'Lists the person\'s recent cryoSPARC jobs that failed, are queued or are running, in one call, through the CryoEM module, with the person\'s own rights.',
+    example: 'My job has been queued for hours',
+    sees: 'Only projects the CryoEM module shows this person.',
+    definition: {
+      name: 'cryosparc_my_jobs',
+      description: 'The person\'s recent cryoSPARC jobs that failed, were killed, are queued, waiting or running (project, workspace, job, type, status, queue message, error), newest first, in ONE call. '
+        + 'Use it when a problem is described without a project or job; never list projects and workspaces one by one for this.',
+      parameters: { type: 'object', properties: { status: { type: 'string', enum: ['problems', 'failed', 'queued', 'running'], description: 'Which jobs (default problems = failed, killed, queued, waiting and running)' } } }
+    },
+    labelFor: () => 'cryoSPARC: my recent problem jobs',
+    run: async (args, ctx) => {
+      const want = { failed: ['failed', 'killed'], queued: ['queued', 'launched', 'waiting'], running: ['started', 'running'] }[args.status]
+        || ['failed', 'killed', 'queued', 'launched', 'waiting', 'started', 'running'];
+      const fmt = j => line(`${j.project || '?'} ${j.workspace || ''} ${j.uid}`.replace(/\s+/g, ' '), j.type, j.title, j.status, j.queueMessage, j.error && String(j.error).slice(0, 300), j.createdAt && `made ${formatDateTime(j.createdAt)}`, j.endedAt && `ended ${formatDateTime(j.endedAt)}`);
+      const newest = (a, b) => String(b.endedAt || b.createdAt || '').localeCompare(String(a.endedAt || a.createdAt || ''));
+      try {
+        const d = await call(ctx, 'GET', '/external/cryosparc/my-jobs', { params: { status: want.join(','), limit: 20 } });
+        const rows = (d.jobs || []).filter(j => want.includes(String(j.status || '').toLowerCase())).sort(newest);
+        return `Your recent cryoSPARC jobs (${want.join(', ')}): ${rows.length}\n${list(rows, fmt, 20)}${(d.problems || []).length ? `\nNot available: ${d.problems.join('; ')}` : ''}\nRead the likely one with cryosparc_job_details.`;
+      } catch (err) {
+        if (err.status !== 404 && !/does not have this yet|no route/.test(err.message)) throw err;
+      }
+      // The CryoEM module has no my-jobs route yet: the backend looks through the newest workspaces of the projects
+      // the person may see (server side, in parallel), instead of the model listing them one by one.
+      const pr = await call(ctx, 'GET', '/external/cryosparc/projects');
+      const projects = (pr.projects || []).slice(0, 40);
+      const ws = (await Promise.all(projects.map(p => call(ctx, 'GET', `/external/cryosparc/projects/${p.uid}/workspaces`)
+        .then(d => (d.workspaces || []).map(w => ({ project: p.uid, uid: w.uid, at: String(w.updatedAt || w.createdAt || '') }))).catch(() => [])))).flat()
+        .sort((a, b) => b.at.localeCompare(a.at)).slice(0, 30);
+      const rows = [];
+      for (let i = 0; i < ws.length; i += 8) {
+        const got = await Promise.all(ws.slice(i, i + 8).map(w => call(ctx, 'GET', `/external/cryosparc/projects/${w.project}/workspaces/${w.uid}/jobs`)
+          .then(d => (d.jobs || []).map(j => ({ ...j, project: w.project, workspace: w.uid }))).catch(() => [])));
+        rows.push(...got.flat().filter(j => want.includes(String(j.status || '').toLowerCase())));
+      }
+      const seen = new Set();
+      const uniq = rows.filter(j => { const k = `${j.project} ${j.uid}`; if (seen.has(k)) return false; seen.add(k); return true; }).sort(newest);
+      return `Recent cryoSPARC jobs (${want.join(', ')}) in the newest ${ws.length} workspaces of the projects you may see `
+        + `(not only jobs you made): ${uniq.length}\n${list(uniq, fmt, 20)}\nRead the likely one with cryosparc_job_details.`;
+    }
+  },
+  {
+    ...ro,
     key: 'cryosparc_job_details',
     name: 'cryoSPARC: job details and event log',
     what: 'Reads one cryoSPARC job\'s parameters (those changed from the default first), its inputs, its error message and the last lines of its event log, through the CryoEM module, with the person\'s own rights.',
