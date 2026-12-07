@@ -402,6 +402,88 @@ function oneClosingQuestion(keep) {
     asked = true;
   }
 }
+// Better / worse between two resolutions (a smaller number in A is better): a word that says the opposite of the numbers
+// is corrected in place ("2.58 A ... slightly worse than J121's 2.61 A" -> "slightly better than").
+const RES = '(\\d+(?:\\.\\d+)?)\\s*(?:Å|A\\b)(?!\\s*\\/\\s*px|\\s*²|2)';
+const BETTER = { better: 'worse', worse: 'better', finer: 'coarser', coarser: 'finer' };
+function fixResolutionWords(text) {
+  const unit = line => line.split(/(?<=[.!?;])\s+(?=[A-Z*(])/);
+  return String(text).split('\n').map((line) => {
+    // A table row is one unit; prose is split into sentences.
+    const parts = /^\s*\|/.test(line) ? [line] : unit(line);
+    return parts.map((sent) => {
+      let t = sent;
+      // "A ... better/worse/finer/coarser [resolution] than ... B"
+      t = t.replace(new RegExp(`${RES}([^.!?\\n]{0,120}?)\\b(better|worse|finer|coarser)\\b((?:\\s+resolution)?\\s+than\\b(?:(?!\\d+(?:\\.\\d+)?\\s*(?:Å|A\\b))[^.!?\\n]){0,40}?)${RES}`, 'gi'),
+        (m, a, mid, word, rest, b) => {
+          const A = Number(a); const B = Number(b);
+          if (A === B || /nyquist|pixel|b-factor/i.test(mid)) return m;
+          const good = /better|finer/i.test(word) ? A < B : A > B;
+          if (good) return m;
+          const w = BETTER[word.toLowerCase()];
+          return m.replace(new RegExp(`\\b${word}\\b`), word[0] === word[0].toUpperCase() ? w[0].toUpperCase() + w.slice(1) : w);
+        });
+      // "improved from B to A" / "worsened from B to A"
+      t = t.replace(new RegExp(`\\b(improved|improvement|got better|worsened|got worse|dropped|degraded)\\b([^.!?\\n\\d]{0,30}?)\\bfrom\\s+${RES}\\s+to\\s+${RES}`, 'gi'),
+        (m, word, mid, b, a) => {
+          const A = Number(a); const B = Number(b);
+          const up = /improv|better/i.test(word);
+          if (A === B || (up ? A < B : A > B)) return m;
+          return m.replace(word, up ? 'went from' : 'improved').replace(/^went from([^\n]*?)from/, 'went$1from');
+        });
+      return t;
+    }).join(/^\s*\|/.test(line) ? '' : ' ');
+  }).join('\n');
+}
+// Internal tool and file names never reach the person ("check the queue message in cryosparc_job_details").
+const TOOL_WORDS = {
+  cryosparc_job_details: "the job's details", cryosparc_job_results: "the job's results", cryosparc_jobs: 'the job list',
+  cryosparc_my_jobs: 'your recent jobs', cryosparc_projects: 'your projects', slurm_cluster: 'the cluster status',
+  cryoem_box_plan: 'the box plan', cryoem_search: 'a search of the cryoSPARC forum and guide', cryoem_microscope: 'the microscope records',
+  cryoem_camera: 'the camera records', rawdata_datasets: 'your datasets', read_skill_file: 'the AI\'s notes', load_skill: 'the AI\'s notes',
+  'processing-rules.md': 'the facility\'s processing notes'
+};
+function hideToolNames(text, names) {
+  const all = [...new Set([...Object.keys(TOOL_WORDS), ...(names || [])])].filter(n => /_|\.md$/.test(n));
+  let t = String(text);
+  for (const n of all.sort((a, b) => b.length - a.length)) {
+    const esc = n.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    const say = TOOL_WORDS[n] || 'the AI\'s tools';
+    t = t.replace(new RegExp(`\`${esc}\``, 'g'), say).replace(new RegExp(`(?<![\\w/.-])${esc}(?![\\w-])`, 'g'), say);
+  }
+  // "with the AI's tools / your recent jobs" leftovers such as "(the job list / the job's details)" read fine; "the the" does not.
+  return t.replace(/\bthe the\b/gi, 'the').replace(/\b(?:in|from|with) the AI's notes\b/g, 'in the AI\'s notes');
+}
+// Numbers that need a source: a percentage, or a status or message text quoted as what cryoSPARC "says", that is in
+// nothing read for this answer. The sentence (or, after a dash, the clause) goes.
+const nrm = s => String(s).toLowerCase().replace(/[‘’“”"'`]/g, '').replace(/\s+/g, ' ');
+function unsourcedClaims(text, sources) {
+  const hay = nrm(sources.join(' \n '));
+  const removed = [];
+  const out = String(text).split('\n').map((line) => {
+    if (/^\s*(?:\||```|>)/.test(line)) return line;
+    const lead = /^(\s*(?:[-*]|\d+[.)])\s+)?/.exec(line)[0];
+    const parts = line.slice(lead.length).split(/(?<=[.!?])\s+(?=[A-Z*(])/);
+    const kept = parts.map((sent) => {
+      // A percentage not found in the sources.
+      for (const m of sent.matchAll(/~?\s*(\d+(?:\.\d+)?)\s*%/g)) {
+        const n = m[1];
+        if (new RegExp(`(?<![\\d.])${n.replace('.', '\\.')}\\s*(?:%|percent)`).test(hay)) continue;
+        removed.push(m[0].trim());
+        const dash = sent.search(/\s[—–-]\s/);
+        if (dash > 20 && dash < m.index) return `${sent.slice(0, dash).trimEnd()}${/[.!?]$/.test(sent.slice(0, dash).trim()) ? '' : '.'}`;
+        return null;
+      }
+      // A message or status quoted as cryoSPARC's words.
+      const q = /\b(?:queue message|status|message|log|error|says?|shows?|reads?|reports?|displays?)\b[^.!?\n]{0,40}?["“`]([^"”`\n]{3,60})["”`]/i.exec(sent);
+      if (q && /[a-z]\s+[a-z]/i.test(q[1]) && !hay.includes(nrm(q[1]))) { removed.push(q[1]); return null; }
+      return sent;
+    }).filter(x => x !== null);
+    if (!kept.length) return lead ? null : '';
+    return lead + kept.join(' ');
+  }).filter(l => l !== null).join('\n');
+  return { text: out, removed };
+}
 // Quotations in an answer that are not in what was read (pages, tool results, the person's words) in this answer.
 // A quotation counts as found when about three quarters of its word triples are in what was read (small differences
 // such as GB/GiB or the kind of quote mark are allowed; a made-up quotation shares few).
@@ -1144,6 +1226,17 @@ function startAnswer(coreApi, { user, root, chatId, think, limits }) {
         }).join('\n');
         if (fixed !== g.content) gens.set(g, 'content', fixed);
       }
+      // Better/worse between resolutions; internal tool names; unsourced percentages and status texts.
+      if (g.content) {
+        const srcs = [...toolTexts, ...provRun.map(x => x.res.text), String(question || ''), ...history.filter(h => h.role === 'user').map(h => String(h.text || ''))];
+        let t = hideToolNames(fixResolutionWords(g.content), [...available.map(x => x.definition.name), ...skills.SKILL_TOOLS]);
+        if (toolTexts.length) {
+          const u = unsourcedClaims(t, srcs);
+          if (u.removed.length && process.env.MFF_AI_DEBUG_QUOTES) console.error(`[ai] debug: unsourced removed: ${JSON.stringify(u.removed).slice(0, 500)}`); // tests only
+          t = u.text;
+        }
+        if (t !== g.content) gens.set(g, 'content', t);
+      }
       // Quotations not found in anything read in this answer: the line or sentence goes, and the person is told.
       if (g.content && toolTexts.length) {
         // The sources: what the tools returned in this answer, and the person's own words in this chat.
@@ -1284,4 +1377,4 @@ function startAnswer(coreApi, { user, root, chatId, think, limits }) {
   });
 }
 
-module.exports = { startAnswer, requireReady, DEFAULT_SYSTEM, dateLine, askOf, endsWithQuestion, scopesVerified, scopesUnverified, numberProblems, knownPixels, dropChatter, unknownLinks, stripLinks, unreadQuotes };
+module.exports = { startAnswer, requireReady, DEFAULT_SYSTEM, dateLine, askOf, endsWithQuestion, scopesVerified, scopesUnverified, numberProblems, knownPixels, dropChatter, unknownLinks, stripLinks, unreadQuotes, fixResolutionWords, hideToolNames, unsourcedClaims };

@@ -31,6 +31,9 @@ only after the answer.
 - Parameter, tab and menu names: only from `processing-rules.md` (cryoSPARC names), the job's own details or a page read.
 - Sample, species, instrument: only from the records, saying which. Quote pages exactly; nothing added inside quotes.
 - Answer once: no sentence twice, one closing question at most, no narration ("I'll ...", "Since you ...").
+- Never name internal tools or files in the answer (cryosparc_..., cryoem_..., slurm_..., processing-rules.md): say
+  "the job's details", "the cluster status". Numbers (percentages, counts) and quoted cryoSPARC messages only from a
+  record or a page read, with its link.
 
 ## Steps
 1. **Read the job**: `cryosparc_job_details` (project and job). Note the status, the ERROR, the last event-log lines

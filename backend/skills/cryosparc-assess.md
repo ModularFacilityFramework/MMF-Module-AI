@@ -31,9 +31,10 @@ their job to confirm (ask for the project and job at the end, with ask_user).
 - Answer once: no sentence twice, one closing question at most, no narration ("I'll ...", "Since you ...").
 
 ## Steps
-1. **Read the jobs**: `cryosparc_jobs` for the workspace (the chain), then `cryosparc_job_results` for the jobs that
-   matter (CTF/curate for data quality; 2D for classes; refinements for FSC, resolution, B-factor, orientation) and
-   `cryosparc_job_details` for their parameters. Never guess job numbers or numbers.
+1. **Read the jobs**: `cryosparc_jobs` for the workspace (the chain), then `cryosparc_job_results` and
+   `cryosparc_job_details` for the job the person named (or the newest refinement). Read other jobs only when the answer
+   needs them: at most the CTF/curate job for data quality and the one refinement before it for a comparison; never
+   walk the whole chain. Never guess job numbers or numbers.
 2. **Facts**: microscope and camera (`cryoem_microscope`, `cryoem_camera`), pixel size and dose. Box, pixel, field of
    view and Nyquist of a map or extraction: as the job results give them (map box and pixel, particle pixel, the
    input particles' job); never recompute them, and say which job each comes from. Judge each result
@@ -53,3 +54,8 @@ their job to confirm (ask for the project and job at the end, with ask_user).
      the person's click); if the data are the problem, say what to change at the microscope next time;
    - **Sources**: the guide or forum pages used, as links.
 5. Numbers that no tool returned are "not available"; never estimate them.
+6. **Words**: judge the job the person named; never call two refinements "equivalent". Comparing resolutions, a smaller
+   number in A is better (2.58 A is better than 2.61 A). The box against the particle is "box / diameter" (800 px x
+   0.287 A = 229.6 A for a 120 A particle: the box is 1.9 x the diameter), never "oversampling". Internal tool and file
+   names (cryosparc_..., cryoem_..., processing-rules.md) never appear in the answer.
+7. **Speed**: one `cryoem_search` (two at most), one read of `processing-rules.md`.

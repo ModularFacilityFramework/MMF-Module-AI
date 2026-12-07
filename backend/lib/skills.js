@@ -30,7 +30,7 @@ const MAX = {
   listed: 40,            // skills named in the system prompt
   listedDescription: 300 // characters of each description in the system prompt
 };
-const PART_CHARS = 8000;
+const PART_CHARS = 12000; // the processing rules (about 11k) in one read
 const CHOOSE_RULE = 'Choosing a skill: compare the request with each skill\'s description, "when to use" and example requests, not only its name. '
   + 'If one clearly fits, load it with load_skill BEFORE using any other tool for that task, and follow it. If none clearly fits but one might, call find_skill with the person\'s own words first. '
   + 'If two or more could fit, ask with ask_user "Which do you mean?" with those skills as choices. Start an answer that uses a skill with one line "(Skill: <name>)".';

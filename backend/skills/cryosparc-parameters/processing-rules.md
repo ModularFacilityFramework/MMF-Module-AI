@@ -18,6 +18,8 @@
   microscope (for example "especially on a Tundra") unless a record or a page read says it.
 
 ## Resolution words
+- A smaller number in A is a better resolution: 2.58 A is better than 2.61 A (an improvement of 0.03 A).
+- Box against the particle: "the box is 1.9 x the diameter" (box in A / diameter), never "oversampling".
 - A resolution is always a larger number than Nyquist: say "within the Nyquist limit (1.15 A)" or "coarser than Nyquist",
   never "below Nyquist". A smaller number in A is a better (higher) resolution.
 - Comparing with a range: a larger number is worse. 2.58 A against "1.7 to 2.5 A" is just outside the range, on the worse
