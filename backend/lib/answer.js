@@ -689,6 +689,7 @@ function startAnswer(coreApi, { user, root, chatId, think, limits }) {
       let numNudged = 0;
       let srcNudged = false;
       let gateNudged = false;
+      let askNudged2 = false;
       const needsSearch = () => !srcNudged && !clickHandled && !g.tools.some(t => t.ok && t.fn === 'cryoem_search')
         && (body.tools || []).some(d => d.function && d.function.name === 'cryoem_search')
         && (g.tools.some(t => t.ok && t.fn === 'load_skill' && /cryosparc-(troubleshoot|assess|parameters)/.test(t.call || ''))
@@ -828,6 +829,16 @@ function startAnswer(coreApi, { user, root, chatId, think, limits }) {
             continue;
           }
           // A question to the person before the cryo-EM processing answer searched the forum and guide: search first.
+          // Asked again, still with no causes and fixes: once more, plainly.
+          if (ask && srcNudged && !askNudged2 && !clickHandled && g.content.trim().length < 400
+            && (body.tools || []).some(d => d.function && d.function.name === 'cryoem_search')) {
+            askNudged2 = true;
+            gens.flush(g);
+            replaceFrom = roundFrom;
+            body.messages.push({ role: 'assistant', content: `${g.content.slice(roundFrom)}\n\n${ask.question || ''}`.trim() || '(asked the person)' },
+              { role: 'user', content: '(System note: do not ask yet. Write now the usual causes and the fixes for this problem from the pages you read, with their links, and only then your question with ask_user. No narration; do not mention this note.)' });
+            continue;
+          }
           if (ask && needsSearch()) {
             // The model asked before searching. A draft that is little more than the question is replaced by the full answer
             // (causes and fixes with sources, then the question); a real answer stays, and only the sources are added.

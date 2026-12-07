@@ -109,6 +109,8 @@ async function streamChat(cfg, body, { signal, onDelta, onUsage }) {
     const text = await res.text().catch(() => '');
     let detail = '';
     try { detail = JSON.parse(text).error.message; } catch (err) { /* not JSON */ }
+    // The model server's own reason, for the backend log (no question or answer text in it).
+    console.error(`[ai] model server ${res.status}: ${String(detail || text).replace(/\s+/g, ' ').slice(0, 400)}`);
     throw Object.assign(new Error(detail || `HTTP ${res.status}`), { vllmStatus: res.status });
   }
   const out = { finishReason: null, usage: null, toolCalls: [] };
