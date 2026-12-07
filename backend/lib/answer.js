@@ -233,7 +233,7 @@ function stripLinks(text, bad) {
   return t;
 }
 // Narration before the answer ("Let me ...", "I'll ...") is not part of it.
-const CHATTER = /^(?:let me(?! know)|now let me|i already (?:see|have|know|checked|read)\b|now i need\b|i need (?:the|to)\b|this question (?:matches|fits|is about|asks)\b|i (?:don't|do not) have [^.]{0,60}\byet\b|i should (?:first|now)\b|i can see\b|i see that\b|i have (?:the|now|already|used|read|checked|found)\b|now i have\b|i found (?:that|the)\b|i('m| am) going to\b|next,? i\b|then i\b|i('ll| will) (?:compute|calculate|determine)\b|thank you for the (?:search )?results\b|here(?: is|'s) what to add\b|in the meantime,? here\b|now i('ll| will)|i('ll| will) (?:now |first |then |start|check|look|get|read|load|search|find|work|help|gather|begin|use|call|assess|review|analy[sz]e|examine|evaluate|go through|summari[sz]e)|i need to|first,? (?:i|let)|ok(?:ay)?[,.]|good[,.—]|great[,.]|alright)/i;
+const CHATTER = /^(?:let me(?! know)|now let me|i already (?:see|have|know|checked|read)\b|now i need\b|i need (?:the|to)\b|this question (?:matches|fits|is about|asks)\b|i (?:don't|do not) have [^.]{0,60}\byet\b|i should (?:first|now)\b|i can see\b|i see that\b|i have (?:the|now|already|used|read|checked|found)\b|now i have\b|i found (?:that|the)\b|i('m| am) going to\b|next,? i\b|then i\b|i('ll| will) (?:compute|calculate|determine)\b|i (?:don't|do not) have enough information to (?:create|make|plan|prepare)\b|the (?:\w+ )?skill (?:requires|was loaded)\b|i(?:'ve| have)? searched the\b|thank you for the (?:search )?results\b|here(?: is|'s) what to add\b|in the meantime,? here\b|now i('ll| will)|i('ll| will) (?:now |first |then |start|check|look|get|read|load|search|find|work|help|gather|begin|use|call|assess|review|analy[sz]e|examine|evaluate|go through|summari[sz]e)|i need to|first,? (?:i|let)|ok(?:ay)?[,.]|good[,.—]|great[,.]|alright)/i;
 // Raw search output copied into the answer ("[3] cryoSPARC forum - title (date)", its link line, "cryoSPARC team #2
 // (date): Hi @user ...", "Also found, not read:") is not part of it.
 function dropToolEcho(text) {
@@ -355,11 +355,11 @@ function oneClosingQuestion(keep) {
   // project and job?"): one stays, at the end.
   const isAsk = t => !/^\s*(?:[|#]|```|\(Skill: )/.test(t) && (
     (!/\n/.test(t) && t.length < 320 && /\?\s*(?:\([^)]*\))?[*_]*$/.test(t) && !/[.!:]\s+[A-Z]/.test(t.replace(/\([^)]*\)/g, '')))
-    || (/^[^\n]{0,200}\b(?:could|can|would) you (?:tell|share|give|confirm|let me know)\b[^\n]*[:?]\s*\n(?:\s*(?:[-*]|\d+[.)])\s[^\n]*\n?)+$/i.test(t)));
+    || (/^[^\n]{0,240}\b(?:(?:could|can|would) you (?:tell|share|give|confirm|let me know)|tell me|let me know|send me)\b[^\n]*[:?]\s*\n(?:\s*(?:[-*]|\d+[.)])\s[^\n]*\n?)+$/i.test(t)));
   const forJob = t => /\b(?:project|workspace|job|dataset)\b/i.test(t);
   // "Could you share:" and the list under it in the next paragraph are one request.
   for (let i = keep.length - 2; i >= 0; i--) {
-    if (/\b(?:could|can|would) you [^.?!\n]{0,40}:\s*$/i.test(keep[i]) && /^\s*(?:[-*]|\d+[.)])\s/.test(keep[i + 1])) keep.splice(i, 2, `${keep[i].trimEnd()}\n${keep[i + 1].trim()}`);
+    if (/\b(?:(?:could|can|would) you [^.?!\n]{0,40}|tell me|let me know|send me|share)\s*:\s*$/i.test(keep[i]) && /^\s*(?:[-*]|\d+[.)])\s/.test(keep[i + 1])) keep.splice(i, 2, `${keep[i].trimEnd()}\n${keep[i + 1].trim()}`);
   }
   const found = [];
   for (let i = 0; i < keep.length; i++) {
@@ -382,13 +382,13 @@ function oneClosingQuestion(keep) {
   }
   // With a closing question, other requests for the project or job ("Please provide the project ...", "Once you share
   // the project and job, I can ...", "so I asked you for ...") are said already.
-  const lastQ = keep.length && /\?[*_)]*\s*(?:\([^)]*\))?$/.test(keep[keep.length - 1].trim()) && forJob(keep[keep.length - 1]);
+  const lastQ = keep.length && (/\?[*_)]*\s*(?:\([^)]*\))?$/.test(keep[keep.length - 1].trim()) || isAsk(keep[keep.length - 1].trim())) && forJob(keep[keep.length - 1]);
   if (lastQ) {
-    const REQ = /^(?:send me the\b|(?:for example|e\.g\.)[^.]{0,40}\b[PJ]\d+\b|[^.?!]{0,40}\bonce you (?:give|share|tell|send)\b|or,? if you(?:'re| are) not sure\b|please (?:provide|tell|share|give|send)|to diagnose your specific job,? please|if (?:you (?:can |could )?(?:share|provide|give|tell|send)|the failing job is elsewhere)|once (?:you share|you tell|you give|I have (?:that|it|the))|I can then\b|[^.?!]{0,80}\bso I (?:asked|have asked) you\b)/i;
+    const REQ = /^(?:or,? if you have\b|what would you like (?:me )?to do\b|send me the\b|(?:for example|e\.g\.)[^.]{0,40}\b[PJ]\d+\b|[^.?!]{0,40}\bonce you (?:give|share|tell|send)\b|or,? if you(?:'re| are) not sure\b|please (?:provide|tell|share|give|send)|to diagnose your specific job,? please|if (?:you (?:can |could )?(?:share|provide|give|tell|send)|the failing job is elsewhere)|once (?:you share|you tell|you give|I have (?:that|it|the))|I can then\b|[^.?!]{0,80}\bso I (?:asked|have asked) you\b)/i;
     for (let i = 0; i < keep.length - 1; i++) {
       if (/^\s*(?:[|#>]|```)/.test(keep[i])) continue;
       const parts = keep[i].split(/(?<=[.!?]["”')]?)\s+(?=[A-Z*(])/);
-      const left = parts.filter(x => !(REQ.test(x.replace(/^[*_]+/, '').trim()) && (forJob(x) || /^(?:once|I can then|or,? if|for example|e\.g\.)|\bonce you\b/i.test(x.trim())))
+      const left = parts.filter(x => !(REQ.test(x.replace(/^[*_]+/, '').trim()) && (forJob(x) || /^(?:once|I can then|or,? if|for example|e\.g\.|what would you like)|\bonce you\b/i.test(x.trim())))
         && !/^\((?:for example|e\.g\.)[^)]*\)\.?$/i.test(x.trim()));
       if (left.length !== parts.length) keep[i] = left.join(' ');
     }
@@ -1168,7 +1168,7 @@ function startAnswer(coreApi, { user, root, chatId, think, limits }) {
             srcNudged = true;
             gens.flush(g);
             const draft = g.content.trim();
-            if (draft.length < 400 || (draft.length < 2000 && !/\n\s*(?:#|\|)/.test(draft))) {
+            if (draft.length < 400 || (draft.length < 3000 && !/\n\s*\|/.test(draft))) {
               replaceFrom = roundFrom;
               body.messages.push({ role: 'assistant', content: `${g.content.slice(roundFrom)}\n\n${(ask && ask.question) || ''}`.trim() || '(asked the person)' }, { role: 'user', content: ASK_SEARCH_NUDGE });
             } else {
@@ -1308,6 +1308,12 @@ function startAnswer(coreApi, { user, root, chatId, think, limits }) {
         const srcs = [...toolTexts, ...provRun.map(x => x.res.text), String(question || ''), ...history.filter(h => h.role === 'user').map(h => String(h.text || ''))];
         let t = hideToolNames(fixResolutionWords(g.content), [...available.map(x => x.definition.name), ...skills.SKILL_TOOLS]);
         if (toolTexts.length) {
+          const hay = srcs.join('\n').toLowerCase();
+          // A species before "apoferritin" with no record named in the sentence: the word goes ("E. coli apoferritin").
+          t = t.split('\n').map(l => l.split(/(?<=[.!?])\s+(?=[A-Z*(])/).map(x => (/\b(?:title|record|named|labelled|says)\b/i.test(x) ? x
+            : x.replace(/\b(?:E\. ?coli|horse|human|mouse|murine|yeast|bovine|equine)(?:[- ]spleen)?\s+(apo-?ferritin|ferritin)\b/gi, '$1'))).join(' ')).join('\n');
+          // "particularly on larger-FOV microscopes" and the like, when nothing read says it: the aside goes.
+          t = t.replace(/,?\s*(?:especially|particularly|notably|mainly) (?:on|with|for|at) [^.,;:\n]{0,40}\b(microscopes?|instruments?|scopes?|detectors?|cameras?|Tundra|Krios|Glacios|Talos|Arctica)\b/gi, (m, w) => (hay.includes(m.trim().replace(/^,\s*/, '').toLowerCase()) ? m : ''));
           const u = unsourcedClaims(t, srcs);
           if (u.removed.length && process.env.MFF_AI_DEBUG_QUOTES) console.error(`[ai] debug: unsourced removed: ${JSON.stringify(u.removed).slice(0, 500)}`); // tests only
           t = u.text;
