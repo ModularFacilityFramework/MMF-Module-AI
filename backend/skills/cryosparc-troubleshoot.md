@@ -20,6 +20,13 @@ If the person describes a problem but names no project or job: first look for th
 you read, with links; if you found the job, apply them to it. Ask for the project and job only if you found none, and
 only after the answer.
 
+## Terms
+- cFAR = conical FSC area ratio (cryoSPARC's orientation diagnostics): about 1 isotropic, below about 0.5 suggests a
+  preferred orientation; for high symmetry (apoferritin, O) it is computed on the symmetrised map (see `processing-rules.md`
+  of the cryosparc-parameters skill, Orientation).
+- A Fourier crop bins (downsamples) particles; Local CTF Refinement refines per-particle defocus, Global CTF Refinement
+  beam tilt, trefoil, 4th-order aberrations and anisotropic magnification.
+
 ## Steps
 1. **Read the job**: `cryosparc_job_details` (project and job). Note the status, the ERROR, the last event-log lines
    (the first error line and the line before it matter most), the parameters changed from the default, the inputs and
