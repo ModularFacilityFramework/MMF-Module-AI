@@ -37,6 +37,10 @@ their job to confirm (ask for the project and job at the end, with ask_user).
    - **Sources**: the forum posts or guide pages used, as links, with their date and cryoSPARC version if given.
 5. If nothing explains it, say so, give what you checked, and suggest what to send to the facility (job report, log).
 
+## Datasets
+Link a job to a dataset only when a tool shows it (the Import job's dataset in `cryoem_microscope`'s "Datasets read", or
+the export record). A dataset with a similar name, date or title is a guess: never offer it as the job's dataset.
+
 ## Common causes (check, do not assume)
 - Out of GPU memory (cufftAllocFailed, CUDA out of memory): box too large; Fourier crop at extraction, fewer GPUs per
   job sharing a card, or the low-memory mode of the job.

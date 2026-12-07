@@ -254,6 +254,11 @@ function dropChatter(text) {
     if (rest !== t && CHATTER.test(rest) && rest.length < 200 && !/[.!?]\s+\S/.test(rest)) continue;
     keep.push(p);
   }
+  // Talk about the answer itself ("in my previous answer I mentioned ...", "the system note") is not part of it.
+  for (let i = keep.length - 1; i >= 0; i--) {
+    const t = keep[i].trim();
+    if (t.length < 600 && /\b(?:my previous answer|the previous answer|my earlier answer|the system note|this note|as noted by the system|I (?:also )?mentioned [^.]{0,80}\b(?:hypothetical|general statement|incorrectly|by mistake))/i.test(t)) keep.splice(i, 1);
+  }
   // "Let me ..." / "Now I need ..." sentences anywhere (not "let me know") are narration.
   const NARR = /^(?:let me(?! know)|now let me|now i need|i now have|i need to (?:check|get|find|read|look|search|load)|good\s*[—-]|great\s*[—-]|i('ll| will) (?:run|use|now|first|then|check|call|get|look|search|load|read|compute|start|begin|gather|fetch|query|work out)\b)/i;
   for (let i = 0; i < keep.length; i++) {
@@ -317,6 +322,9 @@ function scopesUnverified(text, entries) {
       if (/\?\s*$/.test(seg)) continue; // a question is not a claim
       const ts = [...seg.matchAll(TARGET_RE)].map(m => m[0].toLowerCase()).filter(x => checked.has(x));
       const ok = ts.length ? new Set(verdicts.filter(v => v.name && v.targets.some(x => ts.includes(x))).flatMap(v => words(v.name))) : all;
+      // A claim about this data: it names a checked target or says the data was recorded/collected on it.
+      const aboutData = ts.length || /\b(?:recorded|collected|acquired|imaged|your data|this data|the data|this dataset|these movies|the movies|was (?:on|from)|were (?:on|from))\b/i.test(seg);
+      if (!aboutData) { if (c.sites) for (const m of seg.matchAll(SITE_RE)) if (!NEGATED.test(seg.slice(Math.max(0, m.index - 60), m.index))) found.push(m[1] || m[2]); continue; }
       for (const m of seg.matchAll(c.re)) {
         if (words(m[0]).every(x => ok.has(x))) continue;
         // Said to be wrong ("not recorded on a Talos Arctica", "no Talos among the candidates"): not a claim.
