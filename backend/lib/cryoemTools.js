@@ -837,27 +837,30 @@ const CAMERA_TOOL = {
 // Box, Fourier crop, pixel, field of view and Nyquist, computed here from the job's real values (never by the model).
 const even = x => Math.max(2, 2 * Math.round(x / 2));
 const r2 = x => (Math.abs(x) < 1 ? Math.round(x * 1000) / 1000 : Math.round(x * 100) / 100);
+// A micrograph pixel below this is taken for an upsampled (EER x2) or super-resolution pixel: never refined at.
+const UPSAMPLED_BELOW = 0.45;
+// One box (about 2x the diameter), Fourier crops that bin it: about 1.5 A/px for 2D and ab initio, and for refinement a
+// pixel whose Nyquist is about 0.55x the resolution aimed for (0.5-0.7 is sensible). No refinement at an upsampled pixel.
 function boxTable(mpix, diameter, target) {
   const rows = [];
-  for (const f of [1.5, 2, 2.5]) {
-    const box = even(f * diameter / mpix);
-    const fov = Math.round(box * mpix * 10) / 10;
-    const uses = [];
-    const fast = even(box * mpix / 1.5); // about 1.5 A/px for 2D / ab initio
-    if (fast < box) uses.push({ crop: fast, use: 'fast 2D / ab initio (about 1.5 A/px)' });
-    if (target) {
-      const want = target / 3;
-      // The smallest even crop whose pixel is not larger than wanted; none needed when that is the whole box.
-      const refine = want > mpix ? 2 * Math.ceil(box * mpix / want / 2) : null;
-      if (refine && refine < box - 2 && refine !== fast) uses.push({ crop: refine, use: `refinement to ${target} A (pixel at most ${r2(want)} A)` });
-    }
-    uses.push({ crop: null, use: 'no crop (final refinement)' });
-    for (const u of uses) {
-      const px = u.crop ? box * mpix / u.crop : mpix;
-      rows.push({ factor: f, box, fov, crop: u.crop, pixel: r2(px), nyquist: r2(2 * px), use: u.use });
-    }
+  const box = even(2 * diameter / mpix);
+  const fov = Math.round(box * mpix * 10) / 10;
+  const add = (crop, use) => { const px = crop ? box * mpix / crop : mpix; rows.push({ box, fov, crop, pixel: r2(px), nyquist: r2(2 * px), use }); };
+  const fast = even(box * mpix / 1.5);
+  if (fast < box) add(fast, '2D classification / ab initio (about 1.5 A/px)');
+  const upsampled = mpix < UPSAMPLED_BELOW;
+  if (target) {
+    const want = 0.55 * target / 2; // pixel giving Nyquist = 0.55 x target
+    const crop = even(box * mpix / want);
+    if (crop < box - 2 && crop !== fast) add(crop, `refinement aiming at ${target} A (Nyquist ${r2(2 * box * mpix / crop)} A = ${r2(2 * box * mpix / crop / target)} x target)`);
+    else if (!upsampled) add(null, `refinement aiming at ${target} A (no crop: the pixel is already coarse enough)`);
+  } else if (upsampled) {
+    const crop = even(box / 2); // back to the physical pixel (EER x2 / super-resolution)
+    add(crop, 'refinement at the physical pixel (half the upsampled box)');
+  } else {
+    add(null, 'refinement (no crop)');
   }
-  return rows;
+  return { rows, box, upsampled };
 }
 const BOX_TOOL = {
   ...ro,
@@ -876,7 +879,7 @@ const BOX_TOOL = {
       job: { type: 'string', description: 'An Extract, Patch Motion Correction or refinement job of that project, e.g. J6' },
       micrograph_pixel_A: { type: 'number', description: 'Only when no job: the micrograph pixel size the person gave (A)' },
       particle_diameter_A: { type: 'number', description: 'Longest particle dimension in A (e.g. 120 for 12 nm)' },
-      target_resolution_A: { type: 'number', description: 'Optional: the resolution hoped for, in A' }
+      target_resolution_A: { type: 'number', description: 'The resolution aimed for, in A: about 0.8 x the best resolution already reached in the workspace (from its refinements); none when nothing was refined yet' }
     }, required: ['particle_diameter_A'] }
   },
   labelFor: a => `Box and crop table${a.job ? ` (${a.project} ${a.job})` : ''}`,
@@ -901,6 +904,11 @@ const BOX_TOOL = {
           const crop = st.cropPixels || null;
           const px = crop ? st.boxPixels * mpix / crop : mpix;
           lines.push(`Existing extraction ${j}: box ${st.boxPixels} px (field of view ${mpix ? r2(st.boxPixels * mpix) : '?'} A)${crop ? `, Fourier crop ${crop} px` : ', no crop'}; particle pixel ${st.particlePixelA ? `${r2(st.particlePixelA)} A (from the job's output)` : `${mpix ? r2(px) : '?'} A (box x micrograph pixel / crop)`}, Nyquist ${mpix ? r2(2 * (st.particlePixelA || px)) : '?'} A.`);
+          const factor = mpix ? st.boxPixels * mpix / d : null;
+          const ppx = st.particlePixelA || px;
+          const ratio = target ? 2 * ppx / target : null;
+          const ok = factor && factor >= 1.5 && factor <= 2.6 && (!ratio || (ratio >= 0.4 && ratio <= 0.75)) && !(ppx < UPSAMPLED_BELOW);
+          lines.push(`Existing extraction ${j} judged: box ${factor ? Math.round(factor * 100) / 100 : '?'} x the diameter${ratio ? `, Nyquist ${Math.round(ratio * 100) / 100} x the resolution aimed for` : ''}${ppx < UPSAMPLED_BELOW ? ', particles at an upsampled pixel' : ''}: ${ok ? 'SENSIBLE as it is (say so first; suggest changes only if there is a reason)' : 'worth changing (say why)'}.`);
           if (st.particlePixelA && mpix && Math.abs(st.particlePixelA - px) > 0.01 * px) lines.push(`Note: the job's output pixel (${st.particlePixelA} A) differs from box x pixel / crop (${r2(px)} A): use the job's own value.`);
         }
       } else if (st.kind === 'motion') {
@@ -916,13 +924,14 @@ const BOX_TOOL = {
     }
     if (!mpix && Number(args.micrograph_pixel_A) > 0) { mpix = Number(args.micrograph_pixel_A); from = 'the pixel size given'; }
     if (!mpix) throw new Error('give a job of the workspace (Extract or Patch Motion) or micrograph_pixel_A');
-    const rows = boxTable(mpix, d, target);
-    lines.unshift(`Micrograph pixel: ${mpix} A (from ${from}). Particle diameter: ${d} A${target ? `; resolution hoped for: ${target} A` : ''}.`);
-    lines.push('Box options (box = factor x diameter / micrograph pixel, even; a Fourier crop keeps the field of view and enlarges the pixel: pixel = box x micrograph pixel / crop; Nyquist = 2 x pixel):');
-    lines.push('| box factor | box (px) | field of view (A) | Fourier crop (px) | pixel (A) | Nyquist (A) | use |');
-    for (const x of rows) lines.push(`| ${x.factor}x | ${x.box} | ${x.fov} | ${x.crop || 'none'} | ${x.pixel} | ${x.nyquist} | ${x.use} |`);
+    const { rows, box, upsampled } = boxTable(mpix, d, target);
+    lines.unshift(`Micrograph pixel: ${mpix} A (from ${from}). Particle diameter: ${d} A${target ? `; resolution aimed for: ${target} A` : ''}.`);
+    if (upsampled) lines.push(`Note: ${mpix} A is an upsampled (EER x2) or super-resolution pixel. Never refine at it: the extra Nyquist is useless and a ${box} px box costs a lot of memory and time.`);
+    lines.push(`Box: ${box} px (about 2 x the particle diameter; field of view ${rows[0] ? rows[0].fov : Math.round(box * mpix * 10) / 10} A). A Fourier crop bins (downsamples) the particles: pixel = box x micrograph pixel / crop, the field of view stays; Nyquist = 2 x pixel.`);
+    lines.push('| box (px) | field of view (A) | Fourier crop (px) | pixel (A) | Nyquist (A) | use |');
+    for (const x of rows) lines.push(`| ${x.box} | ${x.fov} | ${x.crop || 'none'} | ${x.pixel} | ${x.nyquist} | ${x.use} |`);
     lines.push('Computed by MFF: copy these numbers exactly; do not compute other box, crop, pixel or Nyquist values. '
-      + 'Nyquist is the best resolution the pixel allows; in practice a map reaches about 1.2 to 1.5 x Nyquist at best (so a resolution hoped for needs a Nyquist well below it). A Fourier crop makes the pixel larger (coarser), never smaller.');
+      + 'Nyquist is the best resolution the pixel allows; a map reaches about 1.2 to 1.5 x Nyquist at best. A Fourier crop bins (downsamples): the pixel gets larger, never smaller.');
     return lines.join('\n');
   }
 };

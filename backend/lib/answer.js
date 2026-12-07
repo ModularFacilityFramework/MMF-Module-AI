@@ -274,6 +274,20 @@ function dropChatter(text) {
   // "(Skill: ...)" lines first.
   return [...keep.filter(k => /^\(Skill: /.test(k.trim())), ...keep.filter(k => !/^\(Skill: /.test(k.trim()))].join('\n\n');
 }
+// Quotations in an answer that are not in what was read (pages, tool results) in this answer.
+const qnorm = s => String(s).toLowerCase().replace(/[’‘`]/g, "'").replace(/[^a-z0-9']+/g, ' ').trim();
+function unreadQuotes(text, sources) {
+  const hay = qnorm(sources.join(' \n '));
+  const bad = [];
+  const check = (q) => {
+    const parts = q.split(/\.\.\.|…/).map(qnorm).filter(x => x.length >= 15);
+    return parts.length && parts.some(x => !hay.includes(x));
+  };
+  const body = String(text).replace(/```[\s\S]*?```/g, ' ');
+  for (const m of body.matchAll(/^\s*>\s*(.+)$/gm)) { const q = m[1].replace(/^[*_"“]+|[*_"”]+$/g, ''); if (q.length >= 25 && !/^`/.test(q) && check(q)) bad.push(m[0]); }
+  for (const m of body.matchAll(/[“"]([^"”\n]{25,400})[”"]/g)) if (check(m[1])) bad.push(m[0]);
+  return [...new Set(bad)];
+}
 const NEGATED = /(?:\b(?:not|no|never|neither|nor|cannot|rather than|instead of)\b|n't\b)[^.;:|]*$/i;
 const CHECKS = [
   { fn: 'cryoem_microscope', head: 'Microscope', re: new RegExp(SCOPE_RE.source, 'gi'), sites: true },
@@ -964,6 +978,7 @@ function startAnswer(coreApi, { user, root, chatId, think, limits }) {
       if (g.content) {
         const anyRange = /(?:expected|typical|usual|reach(?:es)?)[^\n]{0,80}?(\d+(?:\.\d+)?)\s*(?:–|-|to)\s*(\d+(?:\.\d+)?)\s*(?:Å|A\b)/i.exec(g.content);
         const fixed = g.content.split('\n').map((line) => {
+          if (/\boutside\b|\bworse than\b|\bbeyond\b/i.test(line)) return line; // already says it is outside
           const range = /(\d+(?:\.\d+)?)\s*(?:–|-|to)\s*(\d+(?:\.\d+)?)\s*(?:Å|A\b)/.exec(line)
             || (/\b(?:within|inside|in line with) (?:the |that )?(?:expected|typical|usual) range/i.test(line) ? anyRange : null);
           if (!range) return line;
@@ -976,6 +991,20 @@ function startAnswer(coreApi, { user, root, chatId, think, limits }) {
             (m, the, kind) => `${out > hi ? 'just outside (worse than)' : 'better than'}${the || ' the'} ${kind || ''}range`);
         }).join('\n');
         if (fixed !== g.content) gens.set(g, 'content', fixed);
+      }
+      // Quotations not found in anything read in this answer: the line or sentence goes, and the person is told.
+      if (g.content && toolTexts.length) {
+        const bad = unreadQuotes(g.content, [...toolTexts, ...provRun.map(x => x.res.text)]);
+        if (bad.length) {
+          let t = g.content;
+          for (const q of bad) {
+            if (/^\s*>/.test(q)) t = t.split('\n').filter(l => l !== q).join('\n');
+            else t = t.split('\n').map(l => (l.includes(q) ? l.split(/(?<=[.!?])\s+(?=[A-Z*\[])/).filter(s => !s.includes(q)).join(' ') : l)).join('\n');
+          }
+          gens.set(g, 'content', t);
+          gens.add(g, 'content', `\n\n(Checked by the system: ${bad.length === 1 ? 'a quotation' : `${bad.length} quotations`} not found in the pages read for this answer ${bad.length === 1 ? 'was' : 'were'} removed.)`);
+          gens.flush(g);
+        }
       }
       // Numbers that still do not add up: the person is told which, with the right values.
       if (g.content && !clickHandled) {
@@ -1095,4 +1124,4 @@ function startAnswer(coreApi, { user, root, chatId, think, limits }) {
   });
 }
 
-module.exports = { startAnswer, requireReady, DEFAULT_SYSTEM, dateLine, askOf, endsWithQuestion, scopesVerified, scopesUnverified, numberProblems, knownPixels, dropChatter, unknownLinks, stripLinks };
+module.exports = { startAnswer, requireReady, DEFAULT_SYSTEM, dateLine, askOf, endsWithQuestion, scopesVerified, scopesUnverified, numberProblems, knownPixels, dropChatter, unknownLinks, stripLinks, unreadQuotes };

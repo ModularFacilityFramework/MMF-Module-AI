@@ -14,23 +14,21 @@ examples:
 # Choose parameters for the person's data
 
 ## Steps
-1. **Facts first** (never assume them): the pixel size and the EER upsampling from the Import Movies job
-   (`cryosparc_job_details` or `cryosparc_job_results`) or `cryosparc_export_options`; the microscope and camera
-   (`cryoem_microscope`, `cryoem_camera`); the particle size from the person or the literature (`structure-literature-check`).
-2. **Box, Fourier crop, pixel, field of view, Nyquist: call `cryoem_box_plan`** with the project and an Extract or
-   Patch Motion job of the workspace (it reads the real micrograph pixel from the job's output), or with the pixel size
-   the person gave, the particle diameter and the resolution hoped for (only if the person gave one: never invent a
-   target). With no target, give the table for fast 2D / ab initio and for a final refinement without crop first; you may
-   ask about the target after the answer, never instead of it. Copy its table and numbers exactly; never
-   compute them yourself, never from the import pixel and the upsampling. For the other parameters use the rules in
-   `processing-rules.md` (read_skill_file).
-3. **Check** against the cryoSPARC guide or forum with `cryoem_search` when a choice is not routine (very small or very
-   large particle, membrane protein, filament, low symmetry, unusual camera mode).
-4. **Answer** with a short table: parameter (as cryoSPARC names it), value, why. Say which values are defaults. Offer to
-   plan the job (only the approved job types, after the person's click).
+1. **What is there already**: `cryosparc_jobs` for the workspace: the Extract job(s) and the refinements. Read the best
+   refinement's resolution with `cryosparc_job_results` (none if nothing was refined yet).
+2. **Box and Fourier crop: call `cryoem_box_plan`** with the project and the workspace's Extract job (it reads the real
+   micrograph pixel and judges that extraction), the particle diameter, and target_resolution_A = about 0.8 x the best
+   resolution reached (leave it out when nothing was refined). With no Extract job, give the Patch Motion job, or the
+   pixel size the person gave. Copy its numbers exactly; never compute them yourself.
+3. **Answer in this order**: (a) the existing extraction and whether it is sensible (the tool's verdict); (b) what to use
+   for 2D / ab initio and for refinement, from the table, and why; (c) other parameters from `processing-rules.md`
+   (read_skill_file) when asked. Use `cryoem_search` for anything not routine.
+4. Offer to plan the job (approved job types only, after the person's click).
 
 ## Do not
 - take the pixel size or the microscope from a title or from what is usual;
 - give a box that is not even, or a Fourier crop larger than the box;
 - give values without saying where they come from;
-- write narration ("Let me ..."): give the answer only.
+- write narration ("Let me ..."): give the answer only;
+- recommend refining at an upsampled or super-resolution pixel, or say a refinement "downsamples internally";
+- say that a Fourier crop upsamples (it bins).

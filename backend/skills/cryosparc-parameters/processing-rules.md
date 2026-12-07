@@ -1,16 +1,17 @@
 # Rules of thumb for cryoSPARC parameters (check unusual cases with cryoem_search)
 
 ## Terms (use them exactly)
-- cFAR: conical FSC area ratio, from cryoSPARC's orientation diagnostics; about 1 isotropic, below 0.5 suggests
-  preferred orientation, below 0.1 severe.
+- cFAR: conical FSC area ratio, from cryoSPARC's orientation diagnostics; about 1 isotropic, below about 0.5 suggests
+  preferred orientation (for high symmetry see Orientation below).
 - Curate Exposures selects micrographs (exposures), never particles; particle numbers come from extraction, Select 2D
   and the refinements.
 - Local CTF Refinement refines per-particle defocus; Global CTF Refinement refines per-group beam tilt, trefoil,
-  spherical aberration, tetrafoil and anisotropic magnification. Neither corrects motion (that is Reference Based
+  4th-order aberrations (spherical aberration, tetrafoil) and anisotropic magnification. Neither corrects motion (that is Reference Based
   Motion Correction).
 - Expected resolution: use the dataset's own voltage (from cryoem_microscope), not another microscope's.
 - Name only sources you read in this answer (a tool, a skill file or a page cryoem_search returned); never "the guide
-  says" or "the standard recommendation" without such a page.
+  says" or "the standard recommendation" without such a page. Put words in quotation marks only when they are in a
+  page you read in this answer; otherwise say it in your own words.
 
 ## Resolution words
 - A resolution is always a larger number than Nyquist: say "within the Nyquist limit (1.15 A)" or "coarser than Nyquist",
@@ -35,20 +36,21 @@
   at the picks in cryoSPARC. Too many picks on ice or carbon edges: raise the thresholds; few picks: lower them.
 
 ## Box and Fourier crop (Extract From Micrographs)
-- Box (px) = about 1.5 to 2 x the longest particle dimension / micrograph pixel size, rounded to an even number; up to
-  2.5x for high resolution at high defocus (CTF delocalisation) or a flexible particle. The box's field of view is
-  box x micrograph pixel (A).
-- Fourier crop does NOT cut the particle: the field of view stays the same (box x pixel); only the pixel grows.
-  New pixel = box x micrograph pixel / crop. Nyquist = 2 x new pixel. Choose crop = box x pixel / new pixel wanted,
-  rounded to an even number smaller than the box.
-- New pixel wanted: for picking checks, 2D and ab initio about 1 to 2 A/px (fast, low memory); for the final refinement
-  no crop, or a pixel below 1/3 of the resolution hoped for (2.5 A -> 0.8 A/px or smaller).
-- P67 W2 (apoferritin 120 A; movies 0.574 A entered with EER upsampling 2, so movies and micrographs are 0.287 A/px, as
-  Patch Motion J85's output says): the 2.58 A map came from Extract J108, box 800 px (229.6 A) Fourier-cropped to 400 px,
-  particles 0.574 A/px (the job's output), Nyquist 1.148 A; the refinements' maps are 400 px at 0.574 A.
-- Never compute these values yourself: `cryoem_box_plan` computes the box, crop, pixel, field of view and Nyquist from
-  the job's real values; copy its numbers. The real pixel of an existing job is the one its output records.
-- A box over about 1024 px needs a lot of GPU memory: crop, or check the GPU first.
+- One rule: box (px) = about 2 x the longest particle dimension / micrograph pixel, even. `cryoem_box_plan` computes it;
+  give that one box (not a list of factors), so the same question gets the same answer.
+- A Fourier crop bins (downsamples) the particles: the field of view stays, the pixel gets larger.
+  New pixel = box x micrograph pixel / crop; Nyquist = 2 x new pixel. It never "upsamples".
+- 2D classification and ab initio: crop to about 1.5 A/px (fast, low memory).
+- Refinement: crop to a pixel whose Nyquist is about 0.5 to 0.7 of the resolution aimed for. Aim at about 0.8 x the best
+  resolution already reached in the workspace (from its refinements), not at a made-up target.
+- Never recommend refining at an upsampled (EER x2) or super-resolution pixel (P67 W2's 0.287 A): the extra Nyquist is
+  useless and the memory and time cost is huge. Bin back to the physical pixel or coarser. A refinement does not
+  "downsample internally": the particles are refined at the pixel they were extracted at.
+- Start from the person's existing extraction: say whether it is already sensible, then suggest changes only if there is a
+  reason. Never say a suggestion "matches" the existing one unless the box and crop are the same.
+- P67 W2 (apoferritin 120 A, micrographs 0.287 A from EER x2 of 0.574 A): Extract J108 used box 800 (229.6 A, 1.9x)
+  cropped to 400, particles 0.574 A, Nyquist 1.148 A, and gave the 2.58 A map: sensible as it is.
+- A box over about 1024 px needs a lot of GPU memory: crop.
 
 ## 2D classification
 - Number of classes: about 50 to 200; roughly one class per 1,000 to 3,000 particles in early rounds (so 100 to 150 for
@@ -76,15 +78,28 @@
   sharpen the map. Typical sizes: about 50 to 100 A^2 for a good rigid sample at 300 kV; larger at 100 to 200 kV.
 
 ## Orientation (refinement)
-- cFAR (cryoSPARC 5): about 1 is isotropic; below about 0.5 suggests a preferred orientation (anisotropic map,
-  streaks in one direction). Check the guide (cryoem_search "cFAR"). Fixes: orientation rebalancing of the particles,
-  more views from re-picking, or at the microscope a tilted collection or another grid type.
+- cFAR (cryoSPARC 5, orientation diagnostics): about 1 is isotropic; below about 0.5 suggests a preferred orientation.
+  Give the value as the job reports it; never guess a value or invent other thresholds.
+- High symmetry (O, I, D-groups of many copies; apoferritin is O): cFAR is computed on the symmetrised map and is not a
+  sign that orientation limits the map; do not advise tilted collection, new grids, re-picking or heterogeneous
+  refinement "to separate orientations" for it.
+- A streaky or anisotropic map of a low-symmetry particle: confirm with Orientation Diagnostics (cFAR, directional FSC).
+  Remedies that the sources give: orientation rebalancing of the particles, more of the rare views (re-picking with
+  templates of them), and at the microscope tilted collection or other grids or additives. CTF refinement does not fix
+  anisotropy. Report the GSFSC resolution as the resolution; the directional FSC describes the anisotropy.
 - A gap of more than about 0.5 A between the loose and the tight-mask FSC, or a dip in the corrected curve, points to
   the mask.
 
-## Cameras and movie formats
-- EER movies are written only by Thermo Fisher Falcon cameras (Falcon 4, 4i, C); never by a Gatan camera. Falcons also
-  write TIFF and MRC, so a TIFF or MRC file does not tell the camera. The camera of a dataset: `cryoem_camera`.
+## Apoferritin (and other rigid high-symmetry test samples) after a first good map
+The usual next steps (for P67 W2's 2.58 A map on a Glacios): Reference Based Motion Correction, then Global CTF
+Refinement (beam tilt, trefoil, 4th order (spherical aberration, tetrafoil), anisotropic magnification), then Local CTF
+Refinement (per-particle defocus), then Non-Uniform Refinement with O symmetry. Reference Based Motion Correction is not
+on the list of jobs the AI may plan: recommend it for the person to run.
+
+## GPU memory errors (cufftAllocFailed, CUDA out of memory)
+Causes: the box is too large for the GPU (extraction, 2D, refinement), or other processes use the same GPU. Fixes: a
+Fourier crop or a smaller box, one job per GPU, or a GPU with more memory. The number of particles per micrograph is
+not a cause.
 
 ## Statistics from cryoSPARC's records
 - The exposure statistics (CTF fit, defocus, astigmatism, ice) come from histograms: the quantiles are approximate.

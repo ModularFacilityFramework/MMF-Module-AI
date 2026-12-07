@@ -31,6 +31,8 @@ their job to confirm (ask for the project and job at the end, with ask_user).
 3. **Judge** with the data-quality and refinement rules in the cryosparc-parameters skill's `processing-rules.md`
    (read_skill_file with skill cryosparc-parameters) and, when unsure, `cryoem_search` (for example "cFAR low preferred
    orientation", "FSC dip corrected mask too tight").
+   High symmetry (apoferritin, O): cFAR is computed on the symmetrised map; orientation is not the limit there (see
+   `processing-rules.md`, Orientation and Apoferritin). Give the usual next steps for such a sample from that file.
 4. **Answer** in this order:
    - **Verdict** in one line (good / usable with caveats / poor), with the numbers that decide it and their job numbers;
    - **What each number means** briefly (GSFSC 0.143 resolution; gap between loose and tight mask FSC; a dip in the

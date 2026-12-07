@@ -33,13 +33,11 @@ You never create other job types, never change other settings, and never kill, c
 
 ## Defaults (change them here)
 - **Particle diameter:** the person's protein; apoferritin: min 120 Å, max 150 Å (nothing to calculate: use these).
-- **Box (px):** about 1.5 to 2 times the largest diameter divided by the micrograph pixel size, rounded to an even number
-  (apoferritin at 0.287 Å/px: 600). Fourier crop (optional) to a smaller even box: it keeps the field of view and makes
-  the pixel larger (new pixel = box × pixel / crop): about 0.6 to 1 Å for a high-resolution target like apoferritin
-  (P67 W2's best map: box 800 cropped to 400, 0.574 Å/px), 1 to 2 Å for fast 2D. Take the numbers from `cryoem_box_plan`
-  (it computes them from the real micrograph pixel) and say the final pixel size and its Nyquist in the plan.
-  Apoferritin, ready to use: micrographs 0.287 Å/px -> box 600, crop 256 (0.67 Å/px); 0.349 Å/px -> box 600, crop 300 (0.70 Å/px);
-  0.9 Å/px (no upsampling) -> box 256, no crop. Use the calculator only for another pixel size, once.
+- **Box and Fourier crop:** from `cryoem_box_plan` (project and a job of the workspace, the particle diameter): one box of
+  about 2 x the diameter; a Fourier crop bins it to about 1.5 Å/px for picking checks, 2D and ab initio, and for refinement
+  to a pixel whose Nyquist is 0.5 to 0.7 of the resolution aimed for. Never refine at an upsampled (EER x2) or
+  super-resolution pixel. P67 W2's best map came from box 800 cropped to 400 (0.574 Å/px). Say the final pixel size and
+  its Nyquist in the plan.
 - **2D classes:** 50 classes; mask diameter about 1.1 × the largest diameter (apoferritin 160 Å), or none.
 - **Select 2D:** never choose classes yourself. A 2D Classification's results give only the number of classes: cryoSPARC
   gives per-class particles and resolution only after a selection. Give the person the workspace link, ask them to look at

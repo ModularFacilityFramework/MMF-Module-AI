@@ -13,10 +13,12 @@ examples:
 ---
 # Diagnose a cryoSPARC job
 
-## No job named? Answer first
-If the person describes a problem but names no project or job, do NOT stop to ask. Search with `cryoem_search`
-(the error words or the symptom), give the usual causes and fixes from what you read, with links, then offer to read
-their job to confirm (ask for the project and job at the end, with ask_user).
+## No job named? Look for it, then answer
+If the person describes a problem but names no project or job: first look for their own recent failed or queued jobs
+(`cryosparc_projects`, then `cryosparc_jobs` for their recent workspaces) and read the likely one with
+`cryosparc_job_details`. Search `cryoem_search` with the error words or the symptom. Give the causes and fixes from what
+you read, with links; if you found the job, apply them to it. Ask for the project and job only if you found none, and
+only after the answer.
 
 ## Steps
 1. **Read the job**: `cryosparc_job_details` (project and job). Note the status, the ERROR, the last event-log lines
@@ -42,8 +44,9 @@ Link a job to a dataset only when a tool shows it (the Import job's dataset in `
 the export record). A dataset with a similar name, date or title is a guess: never offer it as the job's dataset.
 
 ## Common causes (check, do not assume)
-- Out of GPU memory (cufftAllocFailed, CUDA out of memory): box too large; Fourier crop at extraction, fewer GPUs per
-  job sharing a card, or the low-memory mode of the job.
+- Out of GPU memory (cufftAllocFailed, CUDA out of memory): the box is too large for the GPU, or other processes use the
+  same GPU. Fixes: Fourier crop or a smaller box, one job per GPU, a GPU with more memory (see `processing-rules.md`).
+  The number of particles per micrograph is not a cause.
 - Queued for long: no free GPU on the lane, the person's GPU limit, or the job waits for its inputs to finish; not an
   error. Check the queue message in `cryosparc_jobs` / `cryosparc_job_details`, and the cluster with the SLURM tools if offered.
 - FileNotFoundError on a movie or micrograph: the files the Import job linked were moved or renamed (cryoSPARC links, it
