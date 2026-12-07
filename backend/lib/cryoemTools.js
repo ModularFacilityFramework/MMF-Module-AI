@@ -151,7 +151,7 @@ function jobChainText(p, j, d) {
   const out = [`Chain of jobs to ${p} ${j}: ${jobs.length} jobs${d && d.version ? `; cryoSPARC version ${d.version}` : '; cryoSPARC version MISSING'}`];
   for (const x of jobs) {
     const params = Array.isArray(x.params) ? x.params : [];
-    const set = params.map(q => `${q.title || q.name} = ${q.value === undefined || q.value === null || q.value === '' ? '(empty)' : Array.isArray(q.value) ? q.value.join(', ') : q.value}${q.isDefault ? ' (default)' : ''}`);
+    const set = params.map(q => `${q.title || q.name} = ${q.value === undefined || q.value === null || q.value === '' ? '(empty)' : Array.isArray(q.value) ? q.value.join(', ') : `${q.value}${q.unit ? ` ${q.unit}` : ''}`}${q.isDefault ? ' (default)' : ''}`);
     const counts = x.counts || {};
     const name = JOB_NAMES[x.type] || x.type || '?';
     const own = x.title && x.title !== x.type && x.title !== name && !new RegExp(`^${String(x.type || '').replace(/\W/g, '\\$&')}\\s+J\\d+$`).test(x.title);
