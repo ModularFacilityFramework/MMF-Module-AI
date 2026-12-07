@@ -160,7 +160,7 @@ function numberProblems(text, pixels) {
       if (!pixels.some(p => near(pix, box * p / crop))) probs.push(`"${m[0].slice(0, 80)}": box ${box} cropped to ${crop} gives ${pixels.map(p => Math.round(box * p / crop * 1000) / 1000).join(' or ')} A/px, not ${pix}`);
     }
     const pm = [...seg.matchAll(/(\d+\.\d+)\s*(?:Å|A)\s*\/\s*px/g)];
-    const nm = [...seg.matchAll(/Nyquist[^\d\n]{0,12}(\d+(?:\.\d+)?)\s*(?:Å|A\b)/gi)];
+    const nm = [...seg.matchAll(/Nyquist[^\d\n]{0,12}(\d+(?:\.\d+)?)\s*(?:Å|A\b)(?!\s*\/\s*px)/gi)];
     if (pm.length === 1 && nm.length === 1 && !near(Number(nm[0][1]), 2 * Number(pm[0][1]))) probs.push(`"${seg.trim().slice(0, 80)}": Nyquist should be 2 x ${pm[0][1]} = ${Math.round(2 * Number(pm[0][1]) * 1000) / 1000} A, not ${nm[0][1]}`);
   }
   // "the same 1.5 A/px" when the paragraph gives another pixel for what it compares with.
@@ -180,7 +180,7 @@ function numberProblems(text, pixels) {
       for (const v of vals) if (v > hi * 1.005 || v < lo * 0.995) probs.push(`"${sen.trim().slice(0, 100)}": ${v} A is outside ${lo} to ${hi} A (${v > hi ? 'on the worse side' : 'better than the range'}), not within it`);
     }
     const nyq = /Nyquist[^.\n]{0,40}?(?:is |are )?(?:well |much |far )?coarser than[^.\n]{0,40}?(\d+(?:\.\d+)?)\s*(?:Å|A\b)/i.exec(sen);
-    const nyqv = /Nyquist[^\d\n]{0,20}(\d+(?:\.\d+)?)\s*(?:Å|A\b)/i.exec(sen) || null;
+    const nyqv = /Nyquist[^\d\n]{0,20}(\d+(?:\.\d+)?)\s*(?:Å|A\b)(?!\s*\/\s*px)/i.exec(sen) || null;
     if (nyq) probs.push(`"${sen.trim().slice(0, 100)}": a Nyquist${nyqv ? ` of ${nyqv[1]} A` : ''} is finer than ${nyq[1]} A, not coarser (the resolution is the coarser one)`);
   }
   // Written sums: "120 / 0.287 = 418", "2 x 0.67 = 1.34", "836 × 0.287 / 160 = 1.5".
@@ -656,7 +656,7 @@ function startAnswer(coreApi, { user, root, chatId, think, limits }) {
       const searchRead = []; // pages cryoem_search read in this answer: { title, url }
       const toolTexts = []; // results of this answer's tools: the micrograph pixel sizes the number check uses
       let lastRoundStart = 0;
-      let numNudged = false;
+      let numNudged = 0;
       let srcNudged = false;
       let gateNudged = false;
       const needsSearch = () => !srcNudged && !clickHandled && !g.tools.some(t => t.ok && t.fn === 'cryoem_search')
@@ -755,12 +755,13 @@ function startAnswer(coreApi, { user, root, chatId, think, limits }) {
             continue;
           }
           // Box, crop, pixel and Nyquist numbers that do not add up: once, back to the box table.
-          const numProbs = numNudged || clickHandled ? [] : numberProblems(said, knownPixels([...toolTexts, ...provRun.map(x => x.res.text)]));
-          if (numProbs.length && (body.tools || []).some(d => d.function && d.function.name === 'cryoem_box_plan')) {
-            numNudged = true;
-            replaceFrom = roundFrom;
+          const numProbs = numNudged >= 2 || clickHandled ? [] : numberProblems(g.content, knownPixels([...toolTexts, ...provRun.map(x => x.res.text)]));
+          if (numProbs.length && (numNudged || (body.tools || []).some(d => d.function && d.function.name === 'cryoem_box_plan'))) {
+            // The whole answer so far is checked; the model writes it again in full (up to twice).
+            replaceFrom = 0;
+            numNudged += 1;
             gens.notice(g, 'Checking the numbers.');
-            body.messages.push({ role: 'assistant', content: said }, { role: 'user', content: `(System note: these statements are wrong: ${numProbs.join('; ')}. `
+            body.messages.push({ role: 'assistant', content: g.content }, { role: 'user', content: `(System note: these statements are wrong: ${numProbs.join('; ')}. `
               + 'Correct them. For box, crop, pixel or Nyquist values call cryoem_box_plan (with the job, or the pixel size given) and copy its numbers exactly; never compute them yourself. '
               + 'Write the whole answer again as if for the first time: no narration, do not mention this note.)' });
             continue;
@@ -946,7 +947,8 @@ function startAnswer(coreApi, { user, root, chatId, think, limits }) {
       // A /diagnose, /params or /assess answer that never searched (for example its tool rounds ran out): the backend
       // searches the forum and guide itself (the job's error line, or the question) and lists what it read.
       const procUsed = g.tools.some(t => t.ok && t.fn === 'load_skill' && /cryosparc-(troubleshoot|assess|parameters)/.test(t.call || ''))
-        || /cryosparc-(troubleshoot|assess|parameters)/.test(String((started && started.name) || ''));
+        || /cryosparc-(troubleshoot|assess|parameters)/.test(String((started && started.name) || ''))
+        || Boolean(skillSet.group && /cryoem/i.test(skillSet.group.label || '') && !provRun.length);
       if (g.content && procUsed && !clickHandled && !g.tools.some(t => t.ok && t.fn === 'cryoem_search') && available.some(t => t.definition && t.definition.name === 'cryoem_search')) {
         const err = toolTexts.map(t => /^ERROR: [\s\S]*?([A-Za-z]+(?:Error|Exception|Failed)\b[^\n]*)\s*$/m.exec(t)).find(Boolean);
         const query = (err ? err[1] : String(question || '').replace(/^\/\S+\s*/, ''))
