@@ -108,9 +108,11 @@ one job per GPU, a GPU with more memory. Fixes for later jobs: a Fourier crop at
 particles nor a particle subset is a cause.
 
 ## cryoSPARC names (use only these, or names shown by cryosparc_job_details or a page read)
-- Extract From Micrographs (extract_micrographs_multi): box_size_pix (the extraction box, in pixels, not A),
-  bin_size_pix (the Fourier-crop box, in pixels), compute_num_gpus (the number of GPUs). Name them by the titles
-  cryosparc_job_details shows for them, or in plain words ("the extraction box size"); never make up a title.
+- Extract From Micrographs (extract_micrographs_multi, cryoSPARC 5.1.2): "Extraction box size (pix)" (box_size_pix,
+  pixels, not A; default 256), "Fourier-crop to box size (pix)" (bin_size_pix; default no crop), "Save results in
+  16-bit floating point" (output_f16; default on), "Number of GPUs to parallelize" (compute_num_gpus; default 1),
+  "Recenter using aligned shifts", "Force re-extract CTFs from micrographs", "Number of mics to extract" (default
+  all). There is no second crop, no SSD and no batch setting on this job.
 - Never name a parameter, a tab, a menu or a button that is not in this file, in cryosparc_job_details' parameters or
   on a page you read in this answer. Say "the box size" in plain words instead.
 

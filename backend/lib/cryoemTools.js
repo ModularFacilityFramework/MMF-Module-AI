@@ -692,12 +692,12 @@ const JOB_TOOLS = [
     run: async (args, ctx) => {
       const want = { failed: ['failed', 'killed'], queued: ['queued', 'launched', 'waiting'], running: ['started', 'running'] }[args.status]
         || ['failed', 'killed', 'queued', 'launched', 'waiting', 'started', 'running'];
-      const fmt = j => line(`${j.project || '?'} ${j.workspace || ''} ${j.uid}`.replace(/\s+/g, ' '), j.type, j.title, j.status, j.queueMessage, j.error && String(j.error).slice(0, 300), j.createdAt && `made ${formatDateTime(j.createdAt)}`, j.endedAt && `ended ${formatDateTime(j.endedAt)}`);
+      const fmt = j => line(`${j.project || '?'} ${j.workspace || ''} ${j.uid}`.replace(/\s+/g, ' '), j.type, j.title, j.status, j.lane && `lane ${j.lane}`, j.queueMessage, j.error && String(j.error).slice(0, 300), j.madeBy === 'ai_chat' ? 'made by the AI chat for you' : '', j.queuedAt && `queued ${formatDateTime(j.queuedAt)}`, j.createdAt && `made ${formatDateTime(j.createdAt)}`, j.endedAt && `ended ${formatDateTime(j.endedAt)}`);
       const newest = (a, b) => String(b.endedAt || b.createdAt || '').localeCompare(String(a.endedAt || a.createdAt || ''));
       try {
         const d = await call(ctx, 'GET', '/external/cryosparc/my-jobs', { params: { status: want.join(','), limit: 20 } });
         const rows = (d.jobs || []).filter(j => want.includes(String(j.status || '').toLowerCase())).sort(newest);
-        return `Your recent cryoSPARC jobs (${want.join(', ')}): ${rows.length}\n${list(rows, fmt, 20)}${(d.problems || []).length ? `\nNot available: ${d.problems.join('; ')}` : ''}\nRead the likely one with cryosparc_job_details.`;
+        return `Your recent cryoSPARC jobs (${want.join(', ')}): ${d.total ?? rows.length}${(d.total ?? 0) > rows.length ? ` (the newest ${rows.length} shown)` : ''}\n${list(rows, fmt, 20)}${(d.problems || []).length ? `\nNot available: ${d.problems.join('; ')}` : ''}\nRead the likely one with cryosparc_job_details.`;
       } catch (err) {
         if (err.status !== 404 && !/does not have this yet|no route/.test(err.message)) throw err;
       }
