@@ -258,7 +258,7 @@ function Editor({ coreApi, api, data, draft, setDraft, resetDraft, tooBig, readO
         <span>
           /<input id="ai-skill-command" style={{ ...S.field, ...mono, width: '160px' }} disabled={readOnly} placeholder="for example cryosparc"
             value={frontField(draft.content, 'command')} onChange={e => setDraft(d => ({ ...d, content: setFrontField(d.content, 'command', e.target.value.replace(/^\//, '').toLowerCase()) }))} />
-          <span style={S.small}> typed in the chat, e.g. "/cryosparc Demo_ABC_010126", starts this skill with its Defaults.</span>
+          <span style={S.small}> typed in the chat, e.g. "/cryosparc Demo_Session_1", starts this skill with its Defaults.</span>
         </span>
         <label htmlFor="ai-skill-when">When to use</label>
         <textarea id="ai-skill-when" style={{ ...S.field, width: '100%', boxSizing: 'border-box' }} rows={2} disabled={readOnly} placeholder="In plain words: what the person wants when this skill is the right one"

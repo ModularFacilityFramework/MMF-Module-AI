@@ -49,8 +49,8 @@ const DATA_RE = /\b(dataset|data ?set|session|workspace|project|movies|collected
 // A site named as where data was collected, or a site's microscope: the tools never give a site.
 const SITE_RE = /\b(?:(?:collected|recorded|acquired|imaged|taken|microscope|scope|talos|arctica|krios|glacios|titan|tundra|data)\b[^.\n|]{0,60}?\b(?:at|in|from)\s+(?:the\s+)?(eBIC|Diamond|ESRF|EMBL)|(eBIC|Diamond)(?:'s)?\s+(?:Talos|Arctica|Krios|Glacios|Titan|Tundra|microscope|scope))\b/gi;
 const words = s => String(s).toLowerCase().split(/[^a-z0-9]+/).filter(Boolean);
-// What cryoem_microscope said (in this answer or earlier in the chat), per target: the target's tokens (P67, W4,
-// dataset 519, NCL_ApoFerritin_291026) from the result's first line, and the words of the microscope it identified
+// What cryoem_microscope said (in this answer or earlier in the chat), per target: the target's tokens (P12, W3,
+// dataset 42, Demo_Session_1) from the result's first line, and the words of the microscope it identified
 // (none for "cannot tell").
 const TARGET_RE = /\b(?:[PWJ]\d{1,7}|dataset \d+|[A-Za-z0-9]+(?:_[A-Za-z0-9]+){2,})\b/g;
 // Camera and detector names (cryoem_camera must decide them).
@@ -59,7 +59,7 @@ const CAMERA_RE = /\b(bm-falcon|ef-falcon|falcon(?:\s?(?:4i|4|3ec|3|c|ii|iii|iv)
 const PROV_RE = /\b(microscopes?|scopes?|instruments?|cameras?|detectors?|falcon|k[23]|tundra|glacios|krios|titan|talos|arctica|kv|voltage|collected on|recorded on|recorded with)\b/i;
 const CAM_WORDS = /\b(cameras?|detectors?|falcon|k[23]|energy filter|slit|gif|selectris)\b/i;
 const AGAIN_RE = /\b(again|retry|redo|try|once more|recheck|check|wrong|incorrect|not right|mistake|sure)\b/i;
-// The workspaces or datasets a question names: P67 W2, "P67" alone (all its workspaces, at most 8), or a dataset
+// The workspaces or datasets a question names: P12 W3, "P12" alone (all its workspaces, at most 8), or a dataset
 // name (Name_With_Parts) found with rawdata_datasets. With none in the question, the latest earlier question's.
 async function provTargets(text, earlier, available, toolCtx) {
   const has = n => available.some(t => t.definition && t.definition.name === n);
@@ -171,7 +171,7 @@ function numberProblems(text, pixels) {
     if (others.length) probs.push(`"${same[0]}": the paragraph also gives ${others.join(', ')} A/px, so it is not the same`);
   }
   // Comparisons: a resolution said to be within / at the end of a range it lies outside; Nyquist said to be coarser.
-  // Units: each sentence with the one before it (a table row as a whole), so "2.58 A. This is within ..." is read together.
+  // Units: each sentence with the one before it (a table row as a whole), so "3.15 A. This is within ..." is read together.
   const units = [];
   for (const line of String(text).split('\n')) {
     if (/^\s*\|/.test(line)) { units.push(line); continue; }
@@ -205,7 +205,7 @@ function numberProblems(text, pixels) {
       if ((smaller && subject > other) || (!smaller && subject < other)) probs.push(`"${para.trim().slice(0, 100)}": box ${subject} px is ${subject > other ? 'larger' : 'smaller'} than ${other} px, not ${cmp[1]}`);
     }
   }
-  // Written sums: "120 / 0.287 = 418", "2 x 0.67 = 1.34", "836 × 0.287 / 160 = 1.5".
+  // Written sums: "120 / 0.4 = 300", "2 x 0.67 = 1.34", "600 × 0.4 / 160 = 1.5".
   for (const m of String(text).matchAll(/(?<![\d.])(\d+(?:\.\d+)?)\s*([×x*\/])\s*(\d+(?:\.\d+)?)(?:\s*([×x*\/])\s*(\d+(?:\.\d+)?))?\s*(?:=|≈|~)\s*(\d+(?:\.\d+)?)/g)) {
     const op = (a, o, b) => (o === '/' ? a / b : a * b);
     let v = op(Number(m[1]), m[2], Number(m[3]));
@@ -496,7 +496,7 @@ function oneClosingQuestion(keep) {
   }
 }
 // Better / worse between two resolutions (a smaller number in A is better): a word that says the opposite of the numbers
-// is corrected in place ("2.58 A ... slightly worse than J121's 2.61 A" -> "slightly better than").
+// is corrected in place ("3.15 A ... slightly worse than J51's 3.20 A" -> "slightly better than").
 const RES = '(\\d+(?:\\.\\d+)?)\\s*(?:Å|A\\b)(?!\\s*\\/\\s*px|\\s*²|2)';
 const BETTER = { better: 'worse', worse: 'better', finer: 'coarser', coarser: 'finer' };
 function fixResolutionWords(text) {
@@ -589,7 +589,7 @@ function unsourcedClaims(text, sources, records) {
   }).filter(l => l !== null).join('\n');
   return { text: out, removed };
 }
-// "No Fourier crop was used" when the job records show one (J108: box 800 cropped to 400): the claim goes.
+// "No Fourier crop was used" when the job records show one (J40: box 600 cropped to 300): the claim goes.
 const NO_CROP = /\b(?:no (?:Fourier[- ])?crop(?:ping)? (?:was |is |has been )?(?:used|applied|done)|without (?:a |any )?(?:Fourier[- ])?crop|(?:were|was|are|is) not (?:Fourier[- ])?cropped|not (?:Fourier[- ])?cropped|micrograph pixel ?= ?particle pixel)\b/i;
 function noCropClaims(text, sources) {
   const m = sources.map(String).join('\n').match(/extracted in (J\d+) with box (\d+) px[^\n]*?Fourier crop to (\d+) px|Extraction: box (\d+) px, Fourier crop (\d+)/);
@@ -636,12 +636,12 @@ function leakedLists(text, sources) {
   });
   return out.filter(p => p.trim()).join('\n\n');
 }
-// "from J122 or J121" when the person named J122: the named job.
+// "from J52 or J51" when the person named J52: the named job.
 function namedJob(text, question) {
   const named = new Set(String(question || '').toUpperCase().match(/\bJ\d+\b/g) || []);
   if (!named.size) return text;
   let t = String(text).replace(/\b(J\d+)\s+or\s+(J\d+)\b/g, (m, a, b) => (named.has(a) && !named.has(b) ? a : named.has(b) && !named.has(a) ? b : m));
-  // One job named: the next job's inputs ("particles from J121 and the volume from J121") are that job's.
+  // One job named: the next job's inputs ("particles from J51 and the volume from J51") are that job's.
   if (named.size === 1) {
     const [only] = [...named];
     t = t.replace(/\b((?:particles|volume|map|mask)s?(?: and (?:the )?(?:particles|volume|map))? from )(J\d+)((?: and (?:the )?(?:particles|volume|map) from )(J\d+))?/gi,
@@ -694,8 +694,8 @@ const CHECKS = [
   { fn: 'cryoem_microscope', head: 'Microscope', re: new RegExp(SCOPE_RE.source, 'gi'), sites: true },
   { fn: 'cryoem_camera', head: 'Camera', re: new RegExp(CAMERA_RE.source, 'gi'), sites: false }
 ];
-// What a deciding tool said (in this answer or earlier in the chat), per target: the target's tokens (W4, dataset 519,
-// NCL_ApoFerritin_291026) from the result's first line, and what it identified (null for "cannot tell").
+// What a deciding tool said (in this answer or earlier in the chat), per target: the target's tokens (W3, dataset 42,
+// Demo_Session_1) from the result's first line, and what it identified (null for "cannot tell").
 function verdictsOf(entries, c) {
   const out = [];
   for (const t of entries) {
@@ -901,7 +901,7 @@ function startAnswer(coreApi, { user, root, chatId, think, limits }) {
       const pol = safety.policy(sset, level);
       if (pol.scan) g.scan = safety.redactor(o.cfg, sset);
       const question = history[history.length - 1].text || '';
-      // "/cryosparc Demo_ABC_010126": the skill with that command (Setup -> Skills), given to the model in full.
+      // "/cryosparc Demo_Session_1": the skill with that command (Setup -> Skills), given to the model in full.
       const slash = /^\/([a-z][a-z0-9-]{1,23})(?:\s+([\s\S]*))?$/.exec(question.trim());
       const started = slash
         ? await skills.byCommand(coreApi.pool, level, slash[1], { pool: coreApi.pool, answerId: assistantId, userId: user.id, keyword: null }).catch(() => null)

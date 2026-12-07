@@ -51,7 +51,7 @@ function rankingText(rows, question) {
 
 // Keyword search through the whole text of skills (name, description, when, examples, steps), for find_skill.
 const WORD_RE = /[a-z0-9]+/g;
-// cryoSPARC-style numbers (P67, W3, J12) match any number of the same kind in a skill's text.
+// cryoSPARC-style numbers (P12, W3, J12) match any number of the same kind in a skill's text.
 const stem = w => (/^[pwj]\d{1,5}$/.test(w) ? `${w[0]}#` : w.length > 5 ? w.slice(0, 5) : w);
 const STOP = new Set(('the and for with from into this that what how can you your my our please want would like make run use get its are was '
   + 'is in of to on me it do be an at by or as about tell show give there which who when').split(' '));

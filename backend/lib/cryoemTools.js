@@ -126,20 +126,20 @@ const TOOLS = [
     key: 'cryosparc_jobs',
     name: 'cryoSPARC: workspaces and jobs',
     what: 'Lists the workspaces of a cryoSPARC project, or the jobs of a workspace, with their type and state (through the CryoEM module, with the person\'s own rights).',
-    example: 'What is running in P43 W33?',
+    example: 'What is running in P12 W3?',
     sees: 'Only projects the CryoEM module shows this person.',
     definition: {
       name: 'cryosparc_jobs',
       description: 'With project only: lists its workspaces. With project and workspace: lists that workspace\'s jobs (uid, type, title, status, times).',
-      parameters: { type: 'object', properties: { project: { type: 'string', description: 'Project uid, e.g. P43' }, workspace: { type: 'string', description: 'Workspace uid, e.g. W33 (optional)' } }, required: ['project'] }
+      parameters: { type: 'object', properties: { project: { type: 'string', description: 'Project uid, e.g. P12' }, workspace: { type: 'string', description: 'Workspace uid, e.g. W3 (optional)' } }, required: ['project'] }
     },
     labelFor: a => `cryoSPARC ${[a.project, a.workspace].filter(Boolean).join(' ')}`,
     run: async (args, ctx) => {
       const p = String(args.project || '').trim().toUpperCase();
-      if (!UID_RE.test(p)) throw new Error('give the project as P<number>, e.g. P43');
+      if (!UID_RE.test(p)) throw new Error('give the project as P<number>, e.g. P12');
       if (args.workspace) {
         const w = String(args.workspace).trim().toUpperCase();
-        if (!WUID_RE.test(w)) throw new Error('give the workspace as W<number>, e.g. W33');
+        if (!WUID_RE.test(w)) throw new Error('give the workspace as W<number>, e.g. W3');
         const d = await call(ctx, 'GET', `/external/cryosparc/projects/${p}/workspaces/${w}/jobs`);
         const at = page(ctx, `/browse/${p}-${w}-J*`);
         return `Jobs in ${p} ${w}${at ? ` (cryoSPARC page ${at})` : ''}:\n${list(d.jobs || [], j => line(j.uid, j.type, j.title, j.status, j.queueMessage, j.error, j.createdAt && `made ${j.createdAt}`, j.endedAt && `ended ${j.endedAt}`), 120)}`;
@@ -154,12 +154,12 @@ const TOOLS = [
     key: 'rawdata_datasets',
     name: 'Raw data: my datasets',
     what: 'Finds the person\'s raw data datasets (the CryoEM module\'s Raw data tab) by name, with their latest export to cryoSPARC.',
-    example: 'Find the dataset Demo_ABC_010126.',
+    example: 'Find the dataset Demo_Session_1.',
     sees: 'Only datasets the CryoEM module shows this person.',
     definition: {
       name: 'rawdata_datasets',
       description: 'Finds raw data datasets (cryo-EM sessions) this person may see, by part of their name: id, name, folder, scan state and latest cryoSPARC export.',
-      parameters: { type: 'object', properties: { search: { type: 'string', description: 'Words of the dataset name or folder, e.g. Demo_ABC_010126 or "Demo ABC"; empty: the most recent' } } }
+      parameters: { type: 'object', properties: { search: { type: 'string', description: 'Words of the dataset name or folder, e.g. Demo_Session_1 or "Demo Session"; empty: the most recent' } } }
     },
     labelFor: a => `Raw data: ${String(a.search || '').slice(0, 40)}`,
     run: async (args, ctx) => {
@@ -174,7 +174,7 @@ const TOOLS = [
     key: 'cryosparc_export_options',
     name: 'cryoSPARC export: options of a dataset',
     what: 'Reads what the Export to cryoSPARC form would fill in for a dataset: the movie sets, gain, pixel size, voltage, dose and Cs read from the acquisition file, projects to add to, the proposed folder, GPUs, and why an export is not possible.',
-    example: 'What would an export of Demo_ABC_010126 use?',
+    example: 'What would an export of Demo_Session_1 use?',
     sees: 'Only datasets the CryoEM module shows this person.',
     definition: {
       name: 'cryosparc_export_options',
@@ -209,7 +209,7 @@ const TOOLS = [
     status: 'tested',
     name: 'cryoSPARC export: prepare (plan)',
     what: 'Has the CryoEM module check an export of a dataset to cryoSPARC and keep it as a plan, without making anything. The AI then shows the plan and asks the person to confirm with a click.',
-    example: 'Prepare the standard pipeline for Demo_ABC_010126 into P43, new workspace, cut-off 7 Å.',
+    example: 'Prepare the standard pipeline for Demo_Session_1 into P12, new workspace, cut-off 7 Å.',
     sees: 'Only datasets and projects the CryoEM module shows this person.',
     definition: {
       name: 'cryosparc_export_plan',
@@ -254,7 +254,7 @@ const TOOLS = [
         imp[k] = Number(v);
       }
       const existing = args.project ? String(args.project).trim().toUpperCase() : null;
-      if (existing && !UID_RE.test(existing)) throw new Error('give the project as P<number>, e.g. P43');
+      if (existing && !UID_RE.test(existing)) throw new Error('give the project as P<number>, e.g. P12');
       let projectId = null;
       if (existing) {
         const pr = (lists.projects || []).find(x => String(x.uid).toUpperCase() === existing);
@@ -347,7 +347,7 @@ const TOOLS = [
     key: 'cryosparc_export_progress',
     name: 'cryoSPARC export: progress',
     what: 'Shows the exports of a dataset to cryoSPARC and the state of each job (through the CryoEM module).',
-    example: 'How is the export of Demo_ABC_010126 going?',
+    example: 'How is the export of Demo_Session_1 going?',
     sees: 'Only datasets the CryoEM module shows this person.',
     definition: {
       name: 'cryosparc_export_progress',
@@ -589,7 +589,7 @@ const JOB_TOOLS = [
         type: 'object',
         properties: {
           project: { type: 'string', description: 'Project uid, e.g. P12' },
-          workspace: { type: 'string', description: 'Workspace uid, e.g. W2 (an existing workspace)' },
+          workspace: { type: 'string', description: 'Workspace uid, e.g. W3 (an existing workspace)' },
           type: { type: 'string', enum: Object.keys(JOB_TYPES), description: 'The job type (approved list only)' },
           inputs: {
             type: 'object',
@@ -620,7 +620,7 @@ const JOB_TOOLS = [
       const p = String(args.project || '').trim().toUpperCase();
       const w = String(args.workspace || '').trim().toUpperCase();
       if (!UID_RE.test(p)) throw new Error('give the project as P<number>, e.g. P12');
-      if (!WUID_RE.test(w)) throw new Error('give the workspace as W<number>, e.g. W2');
+      if (!WUID_RE.test(w)) throw new Error('give the workspace as W<number>, e.g. W3');
       const type = String(args.type || '');
       const t = JOB_TYPES[type];
       if (!t) throw new Error(`this job type is not on the approved list: ${Object.keys(JOB_TYPES).join(', ')}`);
@@ -754,12 +754,12 @@ const JOB_TOOLS = [
     key: 'cryosparc_job_details',
     name: 'cryoSPARC: job details and event log',
     what: 'Reads one cryoSPARC job\'s parameters (those changed from the default first), its inputs, its error message and the last lines of its event log, through the CryoEM module, with the person\'s own rights.',
-    example: 'Why did J84 fail?',
+    example: 'Why did J45 fail?',
     sees: 'Only projects the CryoEM module shows this person; no server paths.',
     definition: {
       name: 'cryosparc_job_details',
       description: 'One cryoSPARC job: status, error message, parameters (changed ones marked), inputs, times, lane, GPUs and the last event-log lines. Use it to diagnose a failed or poor job, then search the exact error with cryoem_search.',
-      parameters: { type: 'object', properties: { project: { type: 'string', description: 'Project uid, e.g. P12' }, job: { type: 'string', description: 'Job uid, e.g. J84' }, events: { type: 'integer', description: 'How many of the last event-log lines (default 60, at most 120)' } }, required: ['project', 'job'] }
+      parameters: { type: 'object', properties: { project: { type: 'string', description: 'Project uid, e.g. P12' }, job: { type: 'string', description: 'Job uid, e.g. J45' }, events: { type: 'integer', description: 'How many of the last event-log lines (default 60, at most 120)' } }, required: ['project', 'job'] }
     },
     labelFor: a => `cryoSPARC job details ${[a.project, a.job].filter(Boolean).join(' ')}`,
     target: a => [a.project, a.job].filter(Boolean).join(' ').slice(0, 100),
@@ -767,7 +767,7 @@ const JOB_TOOLS = [
     run: async (args, ctx) => {
       const p = String(args.project || '').trim().toUpperCase();
       const j = String(args.job || '').trim().toUpperCase();
-      if (!UID_RE.test(p) || !JUID_RE.test(j)) throw new Error('give the project and job, e.g. P12 and J84');
+      if (!UID_RE.test(p) || !JUID_RE.test(j)) throw new Error('give the project and job, e.g. P12 and J45');
       const d = await call(ctx, 'GET', `/external/cryosparc/projects/${p}/jobs/${j}/details`);
       const n = Math.min(120, Math.max(5, Number(args.events) || 60));
       const params = Array.isArray(d.params) ? d.params : [];
@@ -856,7 +856,7 @@ const MICROSCOPE_TOOL = {
     parameters: { type: 'object', properties: {
       dataset: { type: 'integer', description: 'Dataset id (rawdata_datasets)' },
       project: { type: 'string', description: 'cryoSPARC project uid, e.g. P12' },
-      workspace: { type: 'string', description: 'Workspace uid, e.g. W2' },
+      workspace: { type: 'string', description: 'Workspace uid, e.g. W3' },
       job: { type: 'string', description: 'Job uid, e.g. J1 (optional: an Import Movies job, or a job that leads back to one)' }
     } }
   },
