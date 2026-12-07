@@ -170,6 +170,19 @@ function numberProblems(text, pixels) {
     const others = [...para.matchAll(/(\d+\.\d+)\s*(?:Å|A)\s*\/?\s*px/g)].map(m => Number(m[1])).filter(v => !near(v, Number(same[1])));
     if (others.length) probs.push(`"${same[0]}": the paragraph also gives ${others.join(', ')} A/px, so it is not the same`);
   }
+  // Comparisons: a resolution said to be within / at the end of a range it lies outside; Nyquist said to be coarser.
+  for (const sen of String(text).split(/\n|(?<=[.!?])\s+(?=[A-Z*|])/)) {
+    const range = /(\d+(?:\.\d+)?)\s*(?:–|-|to)\s*(\d+(?:\.\d+)?)\s*(?:Å|A\b)/.exec(sen);
+    const claim = /\b(?:within|inside|in line with|at the (?:upper|lower|high|low|top|bottom) end of|at the edge of|at the expected|in) (?:the |that )?(?:expected |typical |usual )?range/i.test(sen) || /at the (?:upper|lower|high|low) end/i.test(sen);
+    if (range && claim) {
+      const [lo, hi] = [Number(range[1]), Number(range[2])].sort((a, b) => a - b);
+      const vals = [...sen.matchAll(/(\d+\.\d+)\s*(?:Å|A\b)/g)].map(m => Number(m[1])).filter(v => v !== lo && v !== hi);
+      for (const v of vals) if (v > hi * 1.005 || v < lo * 0.995) probs.push(`"${sen.trim().slice(0, 100)}": ${v} A is outside ${lo} to ${hi} A (${v > hi ? 'on the worse side' : 'better than the range'}), not within it`);
+    }
+    const nyq = /Nyquist[^.\n]{0,40}?(?:is |are )?(?:well |much |far )?coarser than[^.\n]{0,40}?(\d+(?:\.\d+)?)\s*(?:Å|A\b)/i.exec(sen);
+    const nyqv = /Nyquist[^\d\n]{0,20}(\d+(?:\.\d+)?)\s*(?:Å|A\b)/i.exec(sen) || null;
+    if (nyq) probs.push(`"${sen.trim().slice(0, 100)}": a Nyquist${nyqv ? ` of ${nyqv[1]} A` : ''} is finer than ${nyq[1]} A, not coarser (the resolution is the coarser one)`);
+  }
   // Written sums: "120 / 0.287 = 418", "2 x 0.67 = 1.34", "836 × 0.287 / 160 = 1.5".
   for (const m of String(text).matchAll(/(?<![\d.])(\d+(?:\.\d+)?)\s*([×x*\/])\s*(\d+(?:\.\d+)?)(?:\s*([×x*\/])\s*(\d+(?:\.\d+)?))?\s*(?:=|≈|~)\s*(\d+(?:\.\d+)?)/g)) {
     const op = (a, o, b) => (o === '/' ? a / b : a * b);
@@ -219,6 +232,15 @@ function dropChatter(text) {
     if (rest !== t && CHATTER.test(rest) && rest.length < 200 && !/[.!?]\s+\S/.test(rest)) continue;
     keep.push(p);
   }
+  // "Let me ..." / "Now I need ..." sentences anywhere (not "let me know") are narration.
+  const NARR = /^(?:let me(?! know)|now let me|now i need|i now have|i need to (?:check|get|find|read|look|search|load)|good\s*[—-]|great\s*[—-])/i;
+  for (let i = 0; i < keep.length; i++) {
+    if (/^\s*(?:[|#]|```)/.test(keep[i])) continue;
+    const parts = keep[i].split(/(?<=[.!?])\s+(?=[A-Z])/);
+    const left = parts.filter(s => !NARR.test(s.trim()));
+    if (left.length !== parts.length) keep[i] = left.join(' ');
+  }
+  for (let i = keep.length - 1; i >= 0; i--) if (!keep[i].trim()) keep.splice(i, 1);
   // Instructions meant for the AI, copied from a tool's text, are not part of the answer.
   for (let i = 0; i < keep.length; i++) keep[i] = keep[i].replace(/[^.\n]*(?:copy these numbers exactly|do not compute (?:other )?box|computed by MFF: copy)[^.\n]*\.?/gi, '').replace(/[ \t]+\n/g, '\n').trimEnd();
   // "(Skill: ...)" lines first.
@@ -738,8 +760,8 @@ function startAnswer(coreApi, { user, root, chatId, think, limits }) {
             numNudged = true;
             replaceFrom = roundFrom;
             gens.notice(g, 'Checking the numbers.');
-            body.messages.push({ role: 'assistant', content: said }, { role: 'user', content: `(System note: these numbers do not add up: ${numProbs.join('; ')}. `
-              + 'Call cryoem_box_plan (with the job, or the pixel size given) and copy its numbers exactly; do not compute box, crop, pixel or Nyquist values yourself. '
+            body.messages.push({ role: 'assistant', content: said }, { role: 'user', content: `(System note: these statements are wrong: ${numProbs.join('; ')}. `
+              + 'Correct them. For box, crop, pixel or Nyquist values call cryoem_box_plan (with the job, or the pixel size given) and copy its numbers exactly; never compute them yourself. '
               + 'Write the whole answer again as if for the first time: no narration, do not mention this note.)' });
             continue;
           }
