@@ -408,11 +408,11 @@ function oneClosingQuestion(keep) {
   // the project and job, I can ...", "so I asked you for ...") are said already.
   const lastQ = keep.length && (/\?[*_)]*\s*(?:\([^)]*\))?$/.test(keep[keep.length - 1].trim()) || isAsk(keep[keep.length - 1].trim())) && forJob(keep[keep.length - 1]);
   if (lastQ) {
-    const REQ = /^(?:then I can\b|(?:just )?tell me (?:the|which|your)\b|that will let me\b|if you(?:'d| would) like me to (?:look|check|read|diagnose)\b|or,? if you have\b|what would you like (?:me )?to do\b|send me the\b|(?:for example|e\.g\.)[^.]{0,40}\b[PJ]\d+\b|[^.?!]{0,40}\bonce you (?:give|share|tell|send)\b|or,? if you(?:'re| are) not sure\b|please (?:provide|tell|share|give|send)|to diagnose your specific job,? please|if (?:you (?:can |could )?(?:share|provide|give|tell|send)|the failing job is elsewhere)|once (?:you share|you tell|you give|I have (?:that|it|the))|I can then\b|[^.?!]{0,80}\bso I (?:asked|have asked) you\b)/i;
+    const REQ = /^(?:without (?:it|that|this|them)\b|then I can\b|(?:just )?tell me (?:the|which|your)\b|that will let me\b|if you(?:'d| would) like me to (?:look|check|read|diagnose)\b|or,? if you have\b|what would you like (?:me )?to do\b|send me the\b|(?:for example|e\.g\.)[^.]{0,40}\b[PJ]\d+\b|[^.?!]{0,40}\bonce you (?:give|share|tell|send)\b|or,? if you(?:'re| are) not sure\b|please (?:provide|tell|share|give|send)|to diagnose your specific job,? please|if (?:you (?:can |could )?(?:share|provide|give|tell|send)|the failing job is elsewhere)|once (?:you share|you tell|you give|I have (?:that|it|the))|I can then\b|[^.?!]{0,80}\bso I (?:asked|have asked) you\b)/i;
     for (let i = 0; i < keep.length - 1; i++) {
       if (/^\s*(?:[|#>]|```)/.test(keep[i])) continue;
       const parts = keep[i].split(/(?<=[.!?](?:["”')]|[*_]{1,2})?)(?<!\b(?:e\.g|i\.e|etc|vs|cf|approx)\.)\s+(?=[A-Z*(])/);
-      const left = parts.filter(x => !(REQ.test(x.replace(/^[*_]+/, '').trim()) && (forJob(x) || /^(?:once|I can then|then I can|or,? if|for example|e\.g\.|what would you like|that will let me)|\bonce you\b/i.test(x.trim())))
+      const left = parts.filter(x => !(REQ.test(x.replace(/^[*_]+/, '').trim()) && (forJob(x) || /^(?:once|without (?:it|that|this|them)|I can then|then I can|or,? if|for example|e\.g\.|what would you like|that will let me)|\bonce you\b/i.test(x.trim())))
         && !/^\((?:for example|e\.g\.)[^)]*\)\.?$/i.test(x.trim()));
       if (left.length !== parts.length) keep[i] = left.join(' ');
     }
@@ -431,6 +431,13 @@ function oneClosingQuestion(keep) {
   const isSrcHead = t => /^\s*(?:#+\s*)?\**\s*Sources(?: read for this answer)?\s*:?\s*\**:?\s*$/i.test(t.split('\n')[0]);
   for (let k = 0; k < keep.length; k++) keep[k] = keep[k].split('\n').filter(l => !/^\s*[-*]\s*(?:\**Link\**:?\s*)?<?https?:\/\/\S+>?\s*$/.test(l)).join('\n');
   const srcItems = [];
+  // A stray list of source links in the middle (every item starts with a link) joins the Sources.
+  if (keep.some(isSrcHead)) {
+    for (let k = keep.length - 1; k >= 0; k--) {
+      const ls = keep[k].split('\n').filter(l => l.trim());
+      if (ls.length && ls.every(l => /^\s*[-*]\s+\[[^\]]+\]\(https?:\/\//.test(l)) && !(k > 0 && isSrcHead(keep[k - 1]))) { srcItems.unshift(...ls); keep.splice(k, 1); }
+    }
+  }
   for (let k = keep.length - 1; k >= 0; k--) {
     if (!isSrcHead(keep[k])) continue;
     const rest = keep[k].split('\n').slice(1).filter(l => l.trim());
