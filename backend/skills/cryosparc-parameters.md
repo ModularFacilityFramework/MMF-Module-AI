@@ -5,7 +5,7 @@ groups: cryoEM
 command: params
 when: The person asks which parameters, settings or values to use for a cryoSPARC job - box size, extraction binning or Fourier crop, particle diameter, picking thresholds, number of classes, symmetry, masks, number of particles - or how to set up the next processing step.
 examples:
-  - /params P67 W2
+  - /params P12 W3
   - What box size should I use for a 12 nm particle?
   - How many 2D classes for 400k particles?
   - Which symmetry and mask for the refinement?

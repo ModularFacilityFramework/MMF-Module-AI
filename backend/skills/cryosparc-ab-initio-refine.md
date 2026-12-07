@@ -3,7 +3,7 @@ name: cryosparc-ab-initio-refine
 description: cryoSPARC 3D after 2D - Ab-Initio Reconstruction (1 class, C1), Non-Uniform Refinement with octahedral symmetry, and CTF refinement, one job at a time, each after the person confirms with a click.
 groups: cryoEM
 command: refine
-when: The person wants a 3D reconstruction from selected particles (ab initio, then refinement), or to run or improve a refinement with CTF refinement, in a cryoSPARC workspace; for example after /pick, or on the apoferritin training data.
+when: The person wants a 3D reconstruction from selected particles (ab initio, then refinement), or to run or improve a refinement with CTF refinement, in a cryoSPARC workspace; for example after /pick, or on a test sample such as apoferritin.
 examples:
   - /refine
   - Make an ab initio model from the selected particles and refine it
@@ -28,15 +28,15 @@ the only one on the approved list and do not run it: tell the person to refine i
 
 ## Defaults (change them here)
 1. Ab initio: 1 class, C1.
-2. Non-uniform refinement, O, ctf_refine on (P67's best maps used per-particle defocus and global CTF refinement).
-3. If the resolution is worse than the reference by more than 0.2 Å: Global CTF Refinement on the refinement, then
+2. Non-uniform refinement, O, ctf_refine on (per-particle defocus and global CTF refinement).
+3. If the resolution is worse than a reference run of the same dataset (the person's, from the records) by more than 0.2 Å: Global CTF Refinement on the refinement, then
    Non-uniform refinement again from its particles and the refinement's volume. Local CTF refinement only if the person asks.
 
 ## Steps
 1. `cryosparc_jobs`: find the completed Select 2D job (or the job the person names). 2. Ab initio; click; start.
 3. When completed: Non-uniform refinement; click; start. 4. When completed: `cryosparc_job_results`: GSFSC resolution, FSC,
    B-factor, particles. 5. CTF refinement and refinement again only when the Defaults say so, each with its own click.
-On P67 compare with `p67-reference.md`: resolution within 0.2 Å, particle count within 20 %.
+With a reference run of the same dataset in the records, compare: resolution within 0.2 Å, particle count within 20 %.
 
 ## Do not
 - refine a non-octahedral protein with O; start without the click; reuse a plan; claim a resolution no tool returned.

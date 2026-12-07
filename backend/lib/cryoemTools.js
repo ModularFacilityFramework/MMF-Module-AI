@@ -577,7 +577,7 @@ const JOB_TOOLS = [
     status: 'done',
     name: 'cryoSPARC job: prepare (plan)',
     what: 'Has the CryoEM module check one job of the approved list (blob picker, extract, 2D classes, select 2D, ab initio, non-uniform refinement, CTF refinement, local resolution) in an existing workspace, and keep it as a plan. Nothing is made; the person confirms with a click.',
-    example: 'Pick particles of 100 to 140 Å on J12 in P67 W2.',
+    example: 'Pick particles of 100 to 140 Å on J12 in P12 W3.',
     sees: 'Only workspaces the person can write to, and completed jobs in them.',
     definition: {
       name: 'cryosparc_job_plan',
@@ -588,7 +588,7 @@ const JOB_TOOLS = [
       parameters: {
         type: 'object',
         properties: {
-          project: { type: 'string', description: 'Project uid, e.g. P67' },
+          project: { type: 'string', description: 'Project uid, e.g. P12' },
           workspace: { type: 'string', description: 'Workspace uid, e.g. W2 (an existing workspace)' },
           type: { type: 'string', enum: Object.keys(JOB_TYPES), description: 'The job type (approved list only)' },
           inputs: {
@@ -619,7 +619,7 @@ const JOB_TOOLS = [
       if (ctx.history && !asksForJob(latestQuestion(ctx))) throw new Error('NOT PLANNED: the person has not asked for a job. Name the job and offer it in words (one question at the end); plan it only after they say yes.');
       const p = String(args.project || '').trim().toUpperCase();
       const w = String(args.workspace || '').trim().toUpperCase();
-      if (!UID_RE.test(p)) throw new Error('give the project as P<number>, e.g. P67');
+      if (!UID_RE.test(p)) throw new Error('give the project as P<number>, e.g. P12');
       if (!WUID_RE.test(w)) throw new Error('give the workspace as W<number>, e.g. W2');
       const type = String(args.type || '');
       const t = JOB_TYPES[type];
@@ -759,7 +759,7 @@ const JOB_TOOLS = [
     definition: {
       name: 'cryosparc_job_details',
       description: 'One cryoSPARC job: status, error message, parameters (changed ones marked), inputs, times, lane, GPUs and the last event-log lines. Use it to diagnose a failed or poor job, then search the exact error with cryoem_search.',
-      parameters: { type: 'object', properties: { project: { type: 'string', description: 'Project uid, e.g. P67' }, job: { type: 'string', description: 'Job uid, e.g. J84' }, events: { type: 'integer', description: 'How many of the last event-log lines (default 60, at most 120)' } }, required: ['project', 'job'] }
+      parameters: { type: 'object', properties: { project: { type: 'string', description: 'Project uid, e.g. P12' }, job: { type: 'string', description: 'Job uid, e.g. J84' }, events: { type: 'integer', description: 'How many of the last event-log lines (default 60, at most 120)' } }, required: ['project', 'job'] }
     },
     labelFor: a => `cryoSPARC job details ${[a.project, a.job].filter(Boolean).join(' ')}`,
     target: a => [a.project, a.job].filter(Boolean).join(' ').slice(0, 100),
@@ -767,7 +767,7 @@ const JOB_TOOLS = [
     run: async (args, ctx) => {
       const p = String(args.project || '').trim().toUpperCase();
       const j = String(args.job || '').trim().toUpperCase();
-      if (!UID_RE.test(p) || !JUID_RE.test(j)) throw new Error('give the project and job, e.g. P67 and J84');
+      if (!UID_RE.test(p) || !JUID_RE.test(j)) throw new Error('give the project and job, e.g. P12 and J84');
       const d = await call(ctx, 'GET', `/external/cryosparc/projects/${p}/jobs/${j}/details`);
       const n = Math.min(120, Math.max(5, Number(args.events) || 60));
       const params = Array.isArray(d.params) ? d.params : [];
@@ -792,19 +792,19 @@ const JOB_TOOLS = [
     key: 'cryosparc_job_results',
     name: 'cryoSPARC job: results',
     what: 'Reads one cryoSPARC job\'s results through the CryoEM module: status, counts (exposures, particles), resolution (GSFSC 0.143), FSC, B-factor, 2D classes, local resolution.',
-    example: 'What resolution did J95 in P67 reach?',
+    example: 'What resolution did J95 in P12 reach?',
     sees: 'Only projects the CryoEM module shows this person.',
     definition: {
       name: 'cryosparc_job_results',
       description: 'One job\'s results: status, inputs, counts (exposures in/accepted, particles picked/extracted/selected), GSFSC 0.143 resolution and FSC summary, Guinier B-factor, 2D classes (number, particles, resolution), local resolution (min, median, max).',
-      parameters: { type: 'object', properties: { project: { type: 'string', description: 'Project uid, e.g. P67' }, job: { type: 'string', description: 'Job uid, e.g. J95' } }, required: ['project', 'job'] }
+      parameters: { type: 'object', properties: { project: { type: 'string', description: 'Project uid, e.g. P12' }, job: { type: 'string', description: 'Job uid, e.g. J95' } }, required: ['project', 'job'] }
     },
     labelFor: a => `cryoSPARC results of ${a.project} ${a.job}`,
     maxResultChars: 12000,
     run: async (args, ctx) => {
       const p = String(args.project || '').trim().toUpperCase();
       const j = String(args.job || '').trim().toUpperCase();
-      if (!UID_RE.test(p)) throw new Error('give the project as P<number>, e.g. P67');
+      if (!UID_RE.test(p)) throw new Error('give the project as P<number>, e.g. P12');
       if (!JUID_RE.test(j)) throw new Error('give the job as J<number>, e.g. J95');
       const d = await call(ctx, 'GET', `/external/cryosparc/projects/${p}/jobs/${j}/results`);
       const r = d.results || d;
@@ -827,7 +827,7 @@ async function evidenceFor(args, ctx) {
   } else {
     const p = String(args.project || '').trim().toUpperCase();
     const w = String(args.workspace || '').trim().toUpperCase();
-    if (!UID_RE.test(p) || !WUID_RE.test(w)) throw new Error('give a dataset id, or a project and workspace (e.g. P67 and W2)');
+    if (!UID_RE.test(p) || !WUID_RE.test(w)) throw new Error('give a dataset id, or a project and workspace (e.g. P12 and W3)');
     params.project = p;
     params.workspace = w;
     if (args.job) {
@@ -847,7 +847,7 @@ const MICROSCOPE_TOOL = {
   key: 'cryoem_microscope',
   name: 'Cryo-EM: which microscope',
   what: 'Finds which of the facility\'s microscopes recorded a dataset or a cryoSPARC workspace\'s movies, from the data\'s own records (EPU XML, movie header, cryoSPARC import settings, dataset record), and says which field it used - or that it cannot tell, and why.',
-  example: 'Which microscope recorded P67 W2?',
+  example: 'Which microscope recorded P12 W3?',
   sees: 'Only datasets and projects the CryoEM module shows this person.',
   definition: {
     name: 'cryoem_microscope',
@@ -855,7 +855,7 @@ const MICROSCOPE_TOOL = {
       + 'Returns a VERDICT: confirmed (the XML names it), inferred with a confidence and the clues used (voltage, camera, EPU version, pixel size, the collection document), or cannot tell with the candidates left; contradictions; every record read; the facility\'s microscopes. The only source for naming a microscope.',
     parameters: { type: 'object', properties: {
       dataset: { type: 'integer', description: 'Dataset id (rawdata_datasets)' },
-      project: { type: 'string', description: 'cryoSPARC project uid, e.g. P67' },
+      project: { type: 'string', description: 'cryoSPARC project uid, e.g. P12' },
       workspace: { type: 'string', description: 'Workspace uid, e.g. W2' },
       job: { type: 'string', description: 'Job uid, e.g. J1 (optional: an Import Movies job, or a job that leads back to one)' }
     } }
@@ -886,7 +886,7 @@ const CAMERA_TOOL = {
   key: 'cryoem_camera',
   name: 'Cryo-EM: which camera',
   what: 'Finds which camera (detector) recorded a dataset or a cryoSPARC workspace\'s movies, from the per-movie EPU XML (camera name, model, location, counting, energy filter) and the movie files (format, frames, size), and says which field it used - or that it cannot tell, and why.',
-  example: 'Which camera recorded P67 W4?',
+  example: 'Which camera recorded P12 W3?',
   sees: 'Only datasets and projects the CryoEM module shows this person.',
   definition: {
     name: 'cryoem_camera',
@@ -942,7 +942,7 @@ const BOX_TOOL = {
   key: 'cryoem_box_plan',
   name: 'Cryo-EM: box and Fourier crop table',
   what: 'Computes the extraction box, Fourier crop, pixel size, field of view and Nyquist for a particle, from the real micrograph pixel size of the person\'s cryoSPARC job (or a pixel size the person gives), and checks an existing extraction.',
-  example: 'What box and Fourier crop for a 12 nm particle in P67 W2?',
+  example: 'What box and Fourier crop for a 12 nm particle in P12 W3?',
   sees: 'Only projects the CryoEM module shows this person.',
   definition: {
     name: 'cryoem_box_plan',
@@ -950,7 +950,7 @@ const BOX_TOOL = {
       + 'its real micrograph pixel is used), or micrograph_pixel_A when the person gives it; the particle diameter in A; optionally the resolution hoped for. '
       + 'Copy its numbers exactly; never compute box, crop, pixel or Nyquist values yourself.',
     parameters: { type: 'object', properties: {
-      project: { type: 'string', description: 'Project uid, e.g. P67' },
+      project: { type: 'string', description: 'Project uid, e.g. P12' },
       job: { type: 'string', description: 'An Extract, Patch Motion Correction or refinement job of that project, e.g. J6' },
       micrograph_pixel_A: { type: 'number', description: 'Only when no job: the micrograph pixel size the person gave (A)' },
       particle_diameter_A: { type: 'number', description: 'Longest particle dimension in A (e.g. 120 for 12 nm)' },
@@ -970,7 +970,7 @@ const BOX_TOOL = {
     if (args.job) {
       const p = String(args.project || '').trim().toUpperCase();
       const j = String(args.job).trim().toUpperCase();
-      if (!UID_RE.test(p) || !JUID_RE.test(j)) throw new Error('give the project and job, e.g. P67 and J6');
+      if (!UID_RE.test(p) || !JUID_RE.test(j)) throw new Error('give the project and job, e.g. P12 and J6');
       const r = await call(ctx, 'GET', `/external/cryosparc/projects/${p}/jobs/${j}/results`);
       const st = r.stats || {};
       // The resolution aimed for: about 0.8 x the best refinement of the job's workspace (the model's guess is not used).

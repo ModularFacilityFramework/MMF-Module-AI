@@ -5,9 +5,9 @@ groups: cryoEM
 command: diagnose
 when: A cryoSPARC job failed, stopped, is stuck in queued or waiting, ran out of memory, gave an error or traceback, or gave a poor or strange result, and the person wants to know why and what to do; or the person pastes a cryoSPARC error message.
 examples:
-  - /diagnose P67 J84
+  - /diagnose P12 J45
   - Why did my extraction job fail?
-  - J120 says cufftAllocFailed, what should I do?
+  - J46 says cufftAllocFailed, what should I do?
   - My 2D classes are all junk, what went wrong?
   - The job has been queued for hours
 ---
@@ -22,7 +22,7 @@ only after the answer.
 
 ## Terms
 - cFAR = conical FSC area ratio (cryoSPARC's orientation diagnostics): about 1 isotropic, below about 0.5 suggests a
-  preferred orientation; for high symmetry (apoferritin, O) it is computed on the symmetrised map (see `processing-rules.md`
+  preferred orientation; for high symmetry (for example apoferritin, O) it is computed on the symmetrised map (see `processing-rules.md`
   of the cryosparc-parameters skill, Orientation).
 - A Fourier crop bins (downsamples) particles; Local CTF Refinement refines per-particle defocus, Global CTF Refinement
   beam tilt, trefoil, 4th-order aberrations and anisotropic magnification.

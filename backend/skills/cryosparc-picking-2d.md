@@ -3,7 +3,7 @@ name: cryosparc-picking-2d
 description: cryoSPARC particle picking and 2D classes after the standard pre-processing - Blob Picker, Extract From Micrographs, 2D Classification and Select 2D Classes, one job at a time, each after the person confirms with a click.
 groups: cryoEM
 command: pick
-when: The person wants particles picked, extracted or classified in 2D in a cryoSPARC workspace that has curated (or denoised) micrographs, or wants to choose which 2D classes to keep; for example after /cryosparc finished, or on the apoferritin training data.
+when: The person wants particles picked, extracted or classified in 2D in a cryoSPARC workspace that has curated (or denoised) micrographs, or wants to choose which 2D classes to keep; for example after /cryosparc finished, or on a test sample such as apoferritin.
 examples:
   - /pick
   - Pick particles on the curated micrographs
@@ -29,14 +29,14 @@ You never create other job types, never change other settings, and never kill, c
    picker, extract or 2D job already there. Never guess job numbers.
 2. The microscope, if it matters (expected numbers, the methods): `cryoem_microscope`, never the title or the voltage.
 3. The pixel size: from the Import Movies job's settings or the dataset (rawdata_datasets / the person). With EER upsampling 2 the
-   micrographs' pixels are half the movie pixel size (e.g. 0.574 Å -> 0.287 Å).
+   micrographs' pixels are half the movie pixel size (e.g. 0.8 Å -> 0.4 Å).
 
 ## Defaults (change them here)
 - **Particle diameter:** the person's protein; apoferritin: min 120 Å, max 150 Å (nothing to calculate: use these).
 - **Box and Fourier crop:** from `cryoem_box_plan` (project and a job of the workspace, the particle diameter): one box of
   about 2 x the diameter; a Fourier crop bins it to about 1.5 Å/px for picking checks, 2D and ab initio, and for refinement
   to a pixel whose Nyquist is 0.5 to 0.7 of the resolution aimed for. Never refine at an upsampled (EER x2) or
-  super-resolution pixel. P67 W2's best map came from box 800 cropped to 400 (0.574 Å/px). Say the final pixel size and
+  super-resolution pixel (for example box 600 at 0.4 Å cropped to 300 gives 0.8 Å/px). Say the final pixel size and
   its Nyquist in the plan.
 - **2D classes:** 50 classes; mask diameter about 1.1 × the largest diameter (apoferritin 160 Å), or none.
 - **Select 2D:** never choose classes yourself. A 2D Classification's results give only the number of classes: cryoSPARC
@@ -49,7 +49,7 @@ You never create other job types, never change other settings, and never kill, c
 1. Inputs (above). 2. Plan the Blob Picker with the Defaults; click; start. 3. When it is completed: Extract (box and crop); click; start.
 4. When it is completed: 2D classes; click; start. 5. When it is completed: results, the person chooses, Select 2D; click; start.
 6. Report each step's numbers with `cryosparc_job_results`: micrographs, particles picked, extracted, kept.
-On P67 compare with the reference file `p67-reference.md` and say where the numbers differ by more than 20 %.
+With an earlier run of the same dataset in the records, compare and say where the numbers differ by more than 20 %.
 
 ## Do not
 - run the next job on an input that is not completed; start anything without the click; reuse a plan.

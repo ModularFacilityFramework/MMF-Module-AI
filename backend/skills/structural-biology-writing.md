@@ -4,7 +4,7 @@ description: Writing about structural biology work - materials and methods, pape
 groups: General
 when: The person asks for a draft or an edit of materials and methods, a paper or a section of one, a grant or proposal, a report, a figure legend or a validation table, about cryo-EM, MX or other structural biology work.
 examples:
-  - Draft materials and methods for the cryo-EM work in P67
+  - Draft materials and methods for the cryo-EM work in P12
   - Write the data collection and processing table for my structure
   - Help me write the approach section of a grant on this protein
   - Rewrite this methods paragraph for a journal

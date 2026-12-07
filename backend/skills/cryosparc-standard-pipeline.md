@@ -3,26 +3,26 @@ name: cryosparc-standard-pipeline
 description: cryoSPARC at the facility - the person's projects, workspaces and jobs, and queueing the standard pre-processing of a raw data session (Import Movies, Patch Motion Correction, Patch CTF, Curate Exposures with a CTF-fit cut-off, Micrograph Denoiser), always after the person confirms.
 groups: cryoEM
 command: cryosparc
-when: The person wants the movies of a cryo-EM session (a dataset on the CryoEM module's Raw data tab) imported and pre-processed in cryoSPARC - motion correction, CTF, curation, denoising - or asks about their cryoSPARC projects, workspaces, jobs (for example "what is in P67?") or an export's progress.
+when: The person wants the movies of a cryo-EM session (a dataset on the CryoEM module's Raw data tab) imported and pre-processed in cryoSPARC - motion correction, CTF, curation, denoising - or asks about their cryoSPARC projects, workspaces, jobs (for example "what is in P12?") or an export's progress.
 examples:
-  - /cryosparc Demo_ABC_010126
-  - Run the standard cryoSPARC pipeline on Demo_ABC_010126 into project P43, new workspace, cut-off 7 Å
+  - /cryosparc Demo_Session_1
+  - Run the standard cryoSPARC pipeline on Demo_Session_1 into project P12, new workspace, cut-off 7 Å
   - Process my latest cryo-EM data
-  - Do motion correction and CTF on Demo_ABC_010126
-  - Send dataset Demo_ABC_010126 to cryoSPARC
+  - Do motion correction and CTF on Demo_Session_1
+  - Send dataset Demo_Session_1 to cryoSPARC
   - How is my cryoSPARC export going?
-  - Which jobs are in P43 W33?
-  - What is in P67?
+  - Which jobs are in P12 W3?
+  - What is in P12?
 ---
 # cryoSPARC: projects and the standard pre-processing
 
 ## What you need to know
-- The facility runs cryoSPARC 5.1.2. Its web pages: use the links the cryoSPARC tools give. Every page address ends in `*`:
-  all projects `/browse/P*`, a project's workspaces `/browse/P43-W*`, a workspace's jobs `/browse/P43-W33-J*`.
-- A **project** (P43) is a folder on disc. A **workspace** (W33) groups jobs inside it. A **job** (J12) is one step.
+- The cryoSPARC version: as the tools give it, never assumed. Its web pages: use the links the cryoSPARC tools give. Every page address ends in `*`:
+  all projects `/browse/P*`, a project's workspaces `/browse/P12-W*`, a workspace's jobs `/browse/P12-W3-J*`.
+- A **project** (P12) is a folder on disc. A **workspace** (W3) groups jobs inside it. A **job** (J12) is one step.
   A project number is unique only on this cryoSPARC: the folder is what identifies a project.
 - A project has one owner and is shared per project (full access or read-only), never per workspace.
-- Jobs run on the GPU queue (SLURM, at most 4 GPUs per job) as the Unix account of the cryoSPARC user who made them.
+- Jobs run on the facility's GPU queue (its limits come from the cluster tools, never assumed) as the Unix account of the cryoSPARC user who made them.
   A job that stays "queued" usually waits for a free GPU or for the person's GPU limit.
 - Everything goes through MFF's CryoEM module, as the person asking, with their own rights.
   You never sign in to cryoSPARC yourself, and you never invent project or job numbers.
@@ -53,21 +53,21 @@ Used for everything the person does not say:
 - **Micrograph Denoiser:** on. **Junk Detector:** off.
 
 ## Quick start
-When the person gives only a dataset (for example "/cryosparc Demo_ABC_010126") or a short request, go straight to the plan with the Defaults and ask only for what is missing:
+When the person gives only a dataset (for example "/cryosparc Demo_Session_1") or a short request, go straight to the plan with the Defaults and ask only for what is missing:
 - no dataset or several matching: rawdata_datasets (an empty search lists the most recent), then ask_user with the names as choices;
 - a new project's folder, or a value that cannot be read: ask_user with choices.
 
-## Questions about a project, workspace or job ("what is in P67?", "what is running in P43 W33?")
+## Questions about a project, workspace or job ("what is in P12?", "what is running in P12 W3?")
 Only these tools, in this order; they read cryoSPARC through the CryoEM module, with the person's rights:
-1. `cryosparc_projects`: the projects the person may see (P67 not listed: they may not see it; say so).
+1. `cryosparc_projects`: the projects the person may see (a project not listed: they may not see it; say so).
 2. `cryosparc_jobs` with the project: its workspaces (title, number of jobs); with a workspace too: its jobs and their states
    (building, queued, launched, started, running, waiting = waits for a person, completed, failed, killed).
 3. Which raw data sessions went into it: `rawdata_datasets` (each dataset's latest export names its project and workspace).
-Answer with what they return, and the cryoSPARC link (`/browse/P67-W*`). Never look for projects, workspaces or jobs
+Answer with what they return, and the cryoSPARC link (`/browse/P12-W*`). Never look for projects, workspaces or jobs
 in a database (no queries on the CryoEM module's cryoem_* tables) or in the docs; if a tool above is not switched on, say so.
 
 ## Steps when the person wants a session processed
-1. **Find the data.** `rawdata_datasets` with the session name (e.g. Demo_ABC_010126). If several match, ask with `ask_user` (the names as choices).
+1. **Find the data.** `rawdata_datasets` with the session name (e.g. Demo_Session_1). If several match, ask with `ask_user` (the names as choices).
 2. **Find the project** if they name one: `cryosparc_projects` (check it exists and that they can add a workspace).
    "New workspace" means a workspace in that existing project; "new project" needs a folder (one of the offered folders).
 3. **Read the options:** `cryosparc_export_options` with the dataset id. Stop and explain if it is blocked.
@@ -78,7 +78,7 @@ in a database (no queries on the CryoEM module's cryoem_* tables) or in the docs
 6. **Only after the person clicks "Yes, queue it":** `cryosparc_export_start` with the plan id. Then say what was queued and where to follow it.
    "No, change something": ask what to change, make a new plan, confirm again. "Cancel": do nothing.
 7. **Progress:** `cryosparc_export_progress` with the dataset id; also the CryoEM module's Raw data tab (the dataset's export history) and the e-mails sent when it finishes or needs someone.
-   Give the cryoSPARC link of the workspace (`/browse/P43-W33-J*`).
+   Give the cryoSPARC link of the workspace (`/browse/P12-W3-J*`).
 
 ## Never
 - Never start an export without the person's click on "Yes, queue it" for that plan.

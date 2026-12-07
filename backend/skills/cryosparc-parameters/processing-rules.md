@@ -14,18 +14,18 @@
   page you read in this answer, exactly, adding nothing inside the marks (a note goes outside, in brackets).
   Cite only pages about the same problem (a Topaz or MotionCor2 thread is no source for an extraction error).
 - Facts about the data come only from its records: name the sample, species or instrument only when a record says it,
-  and say which (for example "the workspace title says E. coli ferritin"). Never attach a claim to a named
-  microscope (for example "especially on a Tundra") unless a record or a page read says it.
+  and say which (for example "the workspace title says <sample>"). Never attach a claim to a named
+  microscope (for example "especially on <a microscope model>") unless a record or a page read says it.
 
 ## Resolution words
-- A smaller number in A is a better resolution: 2.58 A is better than 2.61 A (an improvement of 0.03 A).
+- A smaller number in A is a better resolution: 3.15 A is better than 3.20 A (an improvement of 0.05 A).
 - Box against the particle: "the box is 1.9 x the diameter" (box in A / diameter), never "oversampling".
 - A resolution is always a larger number than Nyquist: say "within the Nyquist limit (1.15 A)" or "coarser than Nyquist",
   never "below Nyquist". A smaller number in A is a better (higher) resolution.
-- Comparing with a range: a larger number is worse. 2.58 A against "1.7 to 2.5 A" is just outside the range, on the worse
+- Comparing with a range: a larger number is worse. 2.6 A against "1.7 to 2.5 A" is just outside the range, on the worse
   side (not "at the lower end"); 2.0 A is inside it; 1.6 A is better than usual.
-- Do not blame the voltage when the result is close to what that voltage gives: 2.58 A at 200 kV (usual 1.7 to 2.5 A)
-  is just outside the usual range; the steps that close the gap are motion and CTF refinement, not a new microscope.
+- Do not blame the voltage when the result is close to what that voltage gives: for apoferritin, 2.6 A at 200 kV (usual
+  1.7 to 2.5 A) is just outside the usual range; the steps that close the gap are motion and CTF refinement, not a new microscope.
 - What apoferritin usually reaches (a very good test sample; most proteins do worse): 300 kV about 1.2 to 2 A,
   200 kV about 1.7 to 2.5 A, 100 kV about 2.5 to 3.5 A.
 
@@ -51,14 +51,15 @@
 - 2D classification and ab initio: crop to about 1.5 A/px (fast, low memory).
 - Refinement: crop to a pixel whose Nyquist is about 0.5 to 0.7 of the resolution aimed for. Aim at about 0.8 x the best
   resolution already reached in the workspace (from its refinements), not at a made-up target.
-- Never recommend refining at an upsampled (EER x2) or super-resolution pixel (P67 W2's 0.287 A): the extra Nyquist is
+- Never recommend refining at an upsampled (EER x2) or super-resolution pixel (for example 0.4 A from EER x2 of 0.8 A): the extra Nyquist is
   useless and the memory and time cost is huge. Bin back to the physical pixel or coarser. A refinement does not
   "downsample internally": the particles are refined at the pixel they were extracted at.
 - Start from the person's existing extraction: say whether it is already sensible, then suggest changes only if there is a
   reason. Never say a suggestion "matches" the existing one unless the box and crop are the same.
-- P67 W2 (apoferritin 120 A, micrographs 0.287 A from EER x2 of 0.574 A): Extract J108 used box 800 (229.6 A, 1.9x)
-  cropped to 400, particles 0.574 A, Nyquist 1.148 A, and gave the 2.58 A map: sensible as it is. So the refinements
-  (J121, J122) DO use a Fourier crop: their 400 px at 0.574 A comes from J108's 800 px at 0.287 A.
+- Example (made-up numbers): a 120 A particle, micrographs 0.4 A from EER x2 of 0.8 A; an Extract job with box 600
+  (240 A, 2.0x) cropped to 300 gives particles at 0.8 A, Nyquist 1.6 A. The refinements fed by that job DO use a
+  Fourier crop: their 300 px at 0.8 A comes from the extraction's 600 px at 0.4 A. Read the crop from the Extract job's
+  own record; never say "no crop" when the particle pixel is larger than the micrograph pixel.
 - A box over about 1024 px needs a lot of GPU memory: crop.
 
 ## 2D classification
@@ -84,8 +85,8 @@
 ## B-factor (Guinier, from the refinement)
 - cryoSPARC gives it as a negative number (-92 A^2). Compare its size: a larger size means the signal falls faster with
   resolution (more motion, worse ice, flexibility, or a worse microscope/camera), not over-sharpening. It is used to
-  sharpen the map. Typical sizes: about 50 to 100 A^2 for a good rigid sample at 300 kV; larger at 100 to 200 kV. P67 J122's -92 A^2 at 200 kV is
-  in the usual range: do not call it large.
+  sharpen the map. Typical sizes: about 50 to 100 A^2 for a good rigid sample at 300 kV; larger at 100 to 200 kV (about
+  -90 A^2 at 200 kV is in the usual range: do not call it large).
 
 ## Orientation (refinement)
 - cFAR (cryoSPARC 5, orientation diagnostics): about 1 is isotropic; below about 0.5 suggests a preferred orientation.
@@ -101,7 +102,7 @@
   the mask.
 
 ## Apoferritin (and other rigid high-symmetry test samples) after a first good map
-The usual next steps (for P67 W2's 2.58 A map on a Glacios): Reference Based Motion Correction, then Global CTF
+The usual next steps (for example a 2.6 A map at 200 kV): Reference Based Motion Correction, then Global CTF
 Refinement (beam tilt, trefoil, 4th order (spherical aberration, tetrafoil), anisotropic magnification), then Local CTF
 Refinement (per-particle defocus), then Non-Uniform Refinement with O symmetry. Reference Based Motion Correction is not
 on the list of jobs the AI may plan: recommend it for the person to run. Reference Based Motion Correction writes the
