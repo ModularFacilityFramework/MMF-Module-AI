@@ -105,7 +105,9 @@ Causes: the box is too large for the GPU, or other processes use the same GPU. I
 is transformed before any Fourier crop, so a crop does not lower the extraction's own memory; it lowers the memory of
 the jobs after it (2D, ab initio, refinement). Fixes for extraction: a smaller box (but keep about 2 x the diameter),
 one job per GPU, a GPU with more memory. Fixes for later jobs: a Fourier crop at extraction. Neither the number of
-particles nor a particle subset is a cause.
+particles nor a particle subset is a cause. "Number of GPUs to parallelize" does not change the memory each GPU needs (each GPU works
+on its own micrographs); "one job per GPU" means no other job or program on the same GPU. Never say what software
+version, patches or GPUs the facility has unless a tool or a page read says it.
 
 ## cryoSPARC names (use only these, or names shown by cryosparc_job_details or a page read)
 - Extract From Micrographs (extract_micrographs_multi, cryoSPARC 5.1.2): "Extraction box size (pix)" (box_size_pix,

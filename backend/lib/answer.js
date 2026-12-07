@@ -288,6 +288,19 @@ function sameSentence(a, b) {
   return both / (a.length + b.length - both) >= 0.8;
 }
 function dropRepeats(keep) {
+  // Before the first heading, list or table: an opening paragraph that says mostly the same as an earlier one goes
+  // (drafts of several rounds: "I found a failed job (J300) but it is not an Extract job" three times).
+  const firstBlock = keep.findIndex(t => /^\s*(?:[|#]|```|[-*]\s|\d+[.)]\s)/.test(t) || /\n\s*(?:[-*|]|\d+[.)])\s/.test(t));
+  const pre = [];
+  for (let i = 0; i < (firstBlock < 0 ? keep.length : firstBlock); i++) {
+    const t = keep[i].trim();
+    if (!t || t.length > 500 || /^\(Skill: /.test(t)) continue;
+    const k = sentenceKey(t.split(/(?<=[.!?])\s+(?=[A-Z])/)[0]);
+    const all = sentenceKey(t);
+    const same = pre.some(x => { const X = new Set(x); const both = k.filter(w => X.has(w)).length; return k.length >= 4 && both / k.length >= 0.5; });
+    if (same) keep[i] = '';
+    else pre.push(all);
+  }
   const seen = [];
   for (let i = 0; i < keep.length; i++) {
     if (/^\s*(?:[|#]|```|\(Skill: )/.test(keep[i])) continue;
@@ -338,7 +351,27 @@ function oneClosingQuestion(keep) {
     const pick = found.find(forJob) || found[found.length - 1];
     keep.push(pick);
   }
+  // With a closing question, other requests for the project or job ("Please provide the project ...", "Once you share
+  // the project and job, I can ...", "so I asked you for ...") are said already.
+  const lastQ = keep.length && /\?[*_)]*\s*(?:\([^)]*\))?$/.test(keep[keep.length - 1].trim()) && forJob(keep[keep.length - 1]);
+  if (lastQ) {
+    const REQ = /^(?:please (?:provide|tell|share|give|send)|to diagnose your specific job,? please|if (?:you (?:can )?share|the failing job is elsewhere|you tell me)|once (?:you share|you tell|you give|I have (?:that|it|the))|I can then\b|[^.?!]{0,80}\bso I (?:asked|have asked) you\b)/i;
+    for (let i = 0; i < keep.length - 1; i++) {
+      if (/^\s*(?:[|#>]|```)/.test(keep[i])) continue;
+      const parts = keep[i].split(/(?<=[.!?]["”')]?)\s+(?=[A-Z*(])/);
+      const left = parts.filter(x => !(REQ.test(x.replace(/^[*_]+/, '').trim()) && (forJob(x) || /^(?:once|I can then)/i.test(x.trim()))));
+      if (left.length !== parts.length) keep[i] = left.join(' ');
+    }
+  }
   for (let k = keep.length - 1; k >= 0; k--) if (!keep[k].trim()) keep.splice(k, 1);
+  // In a Sources part, an entry that names the forum, the guide or a website but gives no link was not read: it goes.
+  let inSources = false;
+  for (let i = 0; i < keep.length; i++) {
+    if (/^\s*(?:#+\s*)?\**\s*Sources\b/i.test(keep[i])) inSources = true;
+    else if (/^\s*#/.test(keep[i])) inSources = false;
+    if (!inSources) continue;
+    keep[i] = keep[i].split('\n').filter(l => !(/^\s*(?:[-*]|\d+[.)])\s/.test(l) && !/https?:\/\/|\]\(/.test(l) && /\b(?:forum|guide|cryoem ?101|documentation|community|website)\b/i.test(l) && !/\b(?:skill|rules|tool|record)\b/i.test(l))).join('\n');
+  }
   // A heading with nothing under it ("**What to add**" and then the next heading) goes.
   // Levels: # 1 to #### 4, a bold line 5; a heading followed by one of the same or a higher level is empty.
   const level = (t) => { const x = String(t || '').trim(); const m = /^(#{1,4})\s+[^\n]+$/.exec(x); return m ? m[1].length : /^\*\*[^*\n]{1,60}\*\*:?$/.test(x) ? 5 : /^\**\s*Sources\b/i.test(x) ? 2 : 0; };
