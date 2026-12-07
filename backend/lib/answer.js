@@ -994,7 +994,9 @@ function startAnswer(coreApi, { user, root, chatId, think, limits }) {
       }
       // Quotations not found in anything read in this answer: the line or sentence goes, and the person is told.
       if (g.content && toolTexts.length) {
-        const bad = unreadQuotes(g.content, [...toolTexts, ...provRun.map(x => x.res.text)]);
+        // The sources: what the tools returned in this answer, and the person's own words in this chat.
+        const bad = unreadQuotes(g.content, [...toolTexts, ...provRun.map(x => x.res.text), String(question || ''), ...history.filter(h => h.role === 'user').map(h => String(h.text || ''))]);
+        if (bad.length && process.env.MFF_AI_DEBUG_QUOTES) console.error(`[ai] debug: quotations removed: ${JSON.stringify(bad).slice(0, 2000)}`); // tests only
         if (bad.length) {
           let t = g.content;
           for (const q of bad) {
