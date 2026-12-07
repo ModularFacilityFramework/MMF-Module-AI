@@ -261,7 +261,7 @@ function dropChatter(text) {
     else if (/^[*_.\-–—]+$/.test(t)) keep.splice(i, 1);
   }
   // "Let me ..." / "Now I need ..." sentences anywhere (not "let me know") are narration.
-  const NARR = /^(?:since you (?:provided|gave|mentioned|named|asked)[^.!?]{0,120}\bI(?:'ll| will| can)\b|no (?:specific )?(?:job|project|workspace)[^.!?]{0,80}\b(?:so I|I(?:'ll| will))\b|I see (?:that )?you (?:mention|mentioned|asked|said|wrote)\b|let me(?! know)|now let me|now i need|i now have|i need to (?:check|get|find|read|look|search|load)|good\s*[—-]|great\s*[—-]|i('ll| will) (?:run|use|now|first|then|check|call|get|look|search|load|read|compute|calculate|determine|start|begin|gather|fetch|query|work out)\b)/i;
+  const NARR = /^(?:since you (?:did not|didn't|have not|haven't) (?:name|give|mention|provide)\b|since you (?:provided|gave|mentioned|named|asked)[^.!?]{0,120}\bI(?:'ll| will| can)\b|no (?:specific )?(?:job|project|workspace)[^.!?]{0,80}\b(?:so I|I(?:'ll| will))\b|I see (?:that )?you (?:mention|mentioned|asked|said|wrote)\b|let me(?! know)|now let me|now i need|i now have|i need to (?:check|get|find|read|look|search|load)|good\s*[—-]|great\s*[—-]|i('ll| will) (?:run|use|now|first|then|check|call|get|look|search|load|read|compute|calculate|determine|start|begin|gather|fetch|query|work out)\b)/i;
   for (let i = 0; i < keep.length; i++) {
     if (/^\s*(?:[|#]|```)/.test(keep[i])) continue;
     const parts = keep[i].split(/(?<=[.!?]["”')]?)\s+(?=[A-Z])/);
@@ -290,11 +290,24 @@ function sameSentence(a, b) {
 function dropRepeats(keep) {
   // Before the first heading, list or table: an opening paragraph that says mostly the same as an earlier one goes
   // (drafts of several rounds: "I found a failed job (J300) but it is not an Extract job" three times).
-  const firstBlock = keep.findIndex(t => /^\s*(?:[|#]|```|[-*]\s|\d+[.)]\s)/.test(t) || /\n\s*(?:[-*|]|\d+[.)])\s/.test(t));
+  const firstBlock = keep.findIndex(t => /^\s*(?:[|#]|```|\*\*[^*\n]{1,60}\*\*:?\s*$)/.test(t));
   const pre = [];
+  const items = [];
+  const overlap = (k, x) => { const X = new Set(x); return k.filter(w => X.has(w)).length / Math.max(1, Math.min(k.length, x.length)); };
   for (let i = 0; i < (firstBlock < 0 ? keep.length : firstBlock); i++) {
     const t = keep[i].trim();
-    if (!t || t.length > 500 || /^\(Skill: /.test(t)) continue;
+    // A list of the same items as an earlier one (the same jobs listed twice) goes.
+    if (/^\s*(?:[-*]|\d+[.)])\s/.test(t)) {
+      const ks = t.split('\n').filter(l => /^\s*(?:[-*]|\d+[.)])\s/.test(l)).map(l => sentenceKey(l));
+      if (ks.length && items.length && ks.every(k => k.length >= 3 && items.some(x => overlap(k, x) >= 0.6))) {
+        keep[i] = '';
+        const j = [...keep.keys()].slice(0, i).reverse().find(x => keep[x].trim());
+        if (j !== undefined && /:\s*$/.test(keep[j]) && !/\n/.test(keep[j].trim())) keep[j] = keep[j].replace(/:\s*$/, '.');
+      }
+      else items.push(...ks);
+      continue;
+    }
+    if (!t || t.length > 500 || /^\(Skill: /.test(t) || /\n/.test(t)) continue;
     const k = sentenceKey(t.split(/(?<=[.!?])\s+(?=[A-Z])/)[0]);
     const all = sentenceKey(t);
     const same = pre.some(x => { const X = new Set(x); const both = k.filter(w => X.has(w)).length; return k.length >= 4 && both / k.length >= 0.5; });
@@ -355,11 +368,12 @@ function oneClosingQuestion(keep) {
   // the project and job, I can ...", "so I asked you for ...") are said already.
   const lastQ = keep.length && /\?[*_)]*\s*(?:\([^)]*\))?$/.test(keep[keep.length - 1].trim()) && forJob(keep[keep.length - 1]);
   if (lastQ) {
-    const REQ = /^(?:please (?:provide|tell|share|give|send)|to diagnose your specific job,? please|if (?:you (?:can )?share|the failing job is elsewhere|you tell me)|once (?:you share|you tell|you give|I have (?:that|it|the))|I can then\b|[^.?!]{0,80}\bso I (?:asked|have asked) you\b)/i;
+    const REQ = /^(?:or,? if you(?:'re| are) not sure\b|please (?:provide|tell|share|give|send)|to diagnose your specific job,? please|if (?:you (?:can |could )?(?:share|provide|give|tell|send)|the failing job is elsewhere)|once (?:you share|you tell|you give|I have (?:that|it|the))|I can then\b|[^.?!]{0,80}\bso I (?:asked|have asked) you\b)/i;
     for (let i = 0; i < keep.length - 1; i++) {
       if (/^\s*(?:[|#>]|```)/.test(keep[i])) continue;
       const parts = keep[i].split(/(?<=[.!?]["”')]?)\s+(?=[A-Z*(])/);
-      const left = parts.filter(x => !(REQ.test(x.replace(/^[*_]+/, '').trim()) && (forJob(x) || /^(?:once|I can then)/i.test(x.trim()))));
+      const left = parts.filter(x => !(REQ.test(x.replace(/^[*_]+/, '').trim()) && (forJob(x) || /^(?:once|I can then|or,? if)/i.test(x.trim())))
+        && !/^\((?:for example|e\.g\.)[^)]*\)\.?$/i.test(x.trim()));
       if (left.length !== parts.length) keep[i] = left.join(' ');
     }
   }
@@ -371,6 +385,10 @@ function oneClosingQuestion(keep) {
     else if (/^\s*#/.test(keep[i])) inSources = false;
     if (!inSources) continue;
     keep[i] = keep[i].split('\n').filter(l => !(/^\s*(?:[-*]|\d+[.)])\s/.test(l) && !/https?:\/\/|\]\(/.test(l) && /\b(?:forum|guide|cryoem ?101|documentation|community|website)\b/i.test(l) && !/\b(?:skill|rules|tool|record)\b/i.test(l))).join('\n');
+  }
+  // A "Sources" heading followed by no link: it goes.
+  for (let k = keep.length - 1; k >= 0; k--) {
+    if (/^\s*(?:#+\s*)?\**\s*Sources\b[^\n]*$/i.test(keep[k]) && !/https?:\/\/|\]\(/.test(keep[k + 1] || '')) keep.splice(k, 1);
   }
   // A heading with nothing under it ("**What to add**" and then the next heading) goes.
   // Levels: # 1 to #### 4, a bold line 5; a heading followed by one of the same or a higher level is empty.
@@ -510,7 +528,7 @@ function unreadQuotes(text, sources) {
     if (presented && q.length >= 25 && !found(q)) bad.push(l);
   });
   // Inline quotations: an opening mark right before a word, a closing mark right after one.
-  for (const m of body.matchAll(/(?:^|[\s(:—–-])["“](?=\S)([^"”\n]{25,400}?)(?<=\S)["”](?=[\s.,;:)!?*\]]|$)/g)) if (!found(m[1])) bad.push(`"${m[1]}"`);
+  for (const m of body.matchAll(/(?:^|[\s(:—–*_-])["“](?=\S)([^"”\n]{25,400}?)(?<=\S)["”](?=[\s.,;:)!?*\]]|$)/g)) if (!found(m[1])) bad.push(`"${m[1]}"`);
   return [...new Set(bad)];
 }
 const NEGATED = /(?:\b(?:not|no|never|neither|nor|cannot|rather than|instead of)\b|n't\b)[^.;:|]*$/i;
@@ -1302,7 +1320,10 @@ function startAnswer(coreApi, { user, root, chatId, think, limits }) {
         // The query: the job's error line, or a topic for the skill used, or the question's own words.
         const usedSkill = [...g.tools.filter(t => t.ok && t.fn === 'load_skill').map(t => t.call || ''), String((started && started.name) || '')].join(' ');
         const topic = /parameters/.test(usedSkill) ? 'extraction box size Fourier crop pixel size' : /assess/.test(usedSkill) ? 'refinement FSC resolution B-factor orientation diagnostics' : '';
-        const query = (err ? err[1] : topic || String(question || '').replace(/^\/\S+\s*/, ''))
+        // A job's error line only when the question is about that job or that error (not another job found on the way).
+        const qText = String(question || '');
+        const errFits = err && (/\bJ\d+\b/.test(qText) || qText.toLowerCase().includes(err[1].split(/[:\s]/)[0].toLowerCase()));
+        const query = (errFits ? err[1] : topic || qText.replace(/^\/\S+\s*/, ''))
           .replace(/'[^']*'|"[^"]*"|\S*[\/\\]\S*|\b[A-Za-z0-9]+(?:_[A-Za-z0-9]+){2,}\b|\b[PWJ]\d+\b/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 120);
         if (query.length > 3) {
           const args = JSON.stringify({ query });
@@ -1321,8 +1342,12 @@ function startAnswer(coreApi, { user, root, chatId, think, limits }) {
       // cryoem_search read pages, but the answer links none of them: the backend lists them, so every answer is sourced.
       if (searchRead.length && g.content && !searchRead.some(s => g.content.includes(s.url.replace(/^https?:\/\//, '').split('/').slice(0, 3).join('/')))) {
         const seen = new Set();
-        const list = searchRead.filter(s => (seen.has(s.url) ? false : seen.add(s.url))).slice(0, 6);
-        gens.add(g, 'content', `\n\n**Sources read for this answer:**\n${list.map(s => `- [${s.title.replace(/[[\]]/g, '')}](${s.url})`).join('\n')}`);
+        // Only pages that share a word with the question (or the skill's topic): a Topaz thread is no source for a queue.
+        const WEAK = new Set(['been', 'hours', 'never', 'should', 'what', 'about', 'good', 'next', 'help', 'data', 'mean', 'means', 'there', 'some', 'most', 'with']);
+        const qTerms = require('./cryoemSearch').terms(String(question || '').replace(/^\/\S+\s*/, '')).filter(w => !/^\d/.test(w) && !/^[pwj]\d+$/.test(w) && !WEAK.has(w));
+        const fits = x => !qTerms.length || qTerms.some(w => x.title.toLowerCase().includes(w.replace(/(?:es|s)$/, '')));
+        const list = searchRead.filter(s => (seen.has(s.url) ? false : seen.add(s.url))).filter(fits).slice(0, 6);
+        if (list.length) gens.add(g, 'content', `\n\n**Sources read for this answer:**\n${list.map(s => `- [${s.title.replace(/[[\]]/g, '')}](${s.url})`).join('\n')}`);
         gens.flush(g);
       }
       // The verdicts the system ran for this question, as they are, under the answer.
