@@ -287,7 +287,7 @@ function dropChatter(text) {
   const NARR = /^(?:since you (?:did not|didn't|have not|haven't) (?:name|give|mention|provide)\b|since you (?:provided|gave|mentioned|named|asked)[^.!?]{0,120}\bI(?:'ll| will| can)\b|no (?:specific )?(?:job|project|workspace)[^.!?]{0,80}\b(?:so I|I(?:'ll| will))\b|I see (?:that )?you (?:mention|mentioned|asked|said|wrote)\b|let me(?! know)|now let me|now i need|i now have|i need to (?:check|get|find|read|look|search|load)|good\s*[—-]|great\s*[—-]|i('ll| will) (?:run|use|now|first|then|check|call|get|look|search|load|read|compute|calculate|determine|start|begin|gather|fetch|query|work out)\b)/i;
   for (let i = 0; i < keep.length; i++) {
     if (/^\s*(?:[|#]|```)/.test(keep[i])) continue;
-    const parts = keep[i].split(/(?<=[.!?]["”')]?)(?<!\b(?:e\.g|i\.e|etc|vs|cf|approx)\.)\s+(?=[A-Z])/);
+    const parts = keep[i].split(/(?<=[.!?](?:["”')]|[*_]{1,2})?)(?<!\b(?:e\.g|i\.e|etc|vs|cf|approx)\.)\s+(?=[A-Z])/);
     const left = parts.filter(s => !NARR.test(s.trim()) && !/^[^.!?]{0,60}\s[—–-]\s*let me(?! know)\b/i.test(s.trim()) && !/^(?:the rules continue|the skill continues)\b/i.test(s.trim()));
     if (left.length !== parts.length) keep[i] = left.join(' ');
   }
@@ -391,7 +391,7 @@ function oneClosingQuestion(keep) {
     if (isAsk(t)) { found.push(t); keep[i] = ''; continue; }
     // A request for the project or job inside a prose paragraph that is not the last one: the sentence moves to the end.
     if (i < keep.length - 1 && !/\n/.test(t) && !/^\s*(?:[|#>]|```|\(Skill: |[-*]\s|\d+[.)]\s)/.test(t)) {
-      const parts = t.split(/(?<=[.!?]["”')]?)(?<!\b(?:e\.g|i\.e|etc|vs|cf|approx)\.)\s+(?=[A-Z*(])/);
+      const parts = t.split(/(?<=[.!?](?:["”')]|[*_]{1,2})?)(?<!\b(?:e\.g|i\.e|etc|vs|cf|approx)\.)\s+(?=[A-Z*(])/);
       const ask = parts.filter(x => /\?[*_)]*$/.test(x.trim()) && forJob(t) && /\b(?:could|can|would) you|\bwhich\b|\bplease\b|\bdo you (?:have|know)\b/i.test(x));
       if (ask.length) {
         found.push(...ask);
@@ -411,7 +411,7 @@ function oneClosingQuestion(keep) {
     const REQ = /^(?:then I can\b|(?:just )?tell me (?:the|which|your)\b|that will let me\b|if you(?:'d| would) like me to (?:look|check|read|diagnose)\b|or,? if you have\b|what would you like (?:me )?to do\b|send me the\b|(?:for example|e\.g\.)[^.]{0,40}\b[PJ]\d+\b|[^.?!]{0,40}\bonce you (?:give|share|tell|send)\b|or,? if you(?:'re| are) not sure\b|please (?:provide|tell|share|give|send)|to diagnose your specific job,? please|if (?:you (?:can |could )?(?:share|provide|give|tell|send)|the failing job is elsewhere)|once (?:you share|you tell|you give|I have (?:that|it|the))|I can then\b|[^.?!]{0,80}\bso I (?:asked|have asked) you\b)/i;
     for (let i = 0; i < keep.length - 1; i++) {
       if (/^\s*(?:[|#>]|```)/.test(keep[i])) continue;
-      const parts = keep[i].split(/(?<=[.!?]["”')]?)(?<!\b(?:e\.g|i\.e|etc|vs|cf|approx)\.)\s+(?=[A-Z*(])/);
+      const parts = keep[i].split(/(?<=[.!?](?:["”')]|[*_]{1,2})?)(?<!\b(?:e\.g|i\.e|etc|vs|cf|approx)\.)\s+(?=[A-Z*(])/);
       const left = parts.filter(x => !(REQ.test(x.replace(/^[*_]+/, '').trim()) && (forJob(x) || /^(?:once|I can then|then I can|or,? if|for example|e\.g\.|what would you like|that will let me)|\bonce you\b/i.test(x.trim())))
         && !/^\((?:for example|e\.g\.)[^)]*\)\.?$/i.test(x.trim()));
       if (left.length !== parts.length) keep[i] = left.join(' ');
@@ -621,7 +621,25 @@ function leakedLists(text, sources) {
 function namedJob(text, question) {
   const named = new Set(String(question || '').toUpperCase().match(/\bJ\d+\b/g) || []);
   if (!named.size) return text;
-  return String(text).replace(/\b(J\d+)\s+or\s+(J\d+)\b/g, (m, a, b) => (named.has(a) && !named.has(b) ? a : named.has(b) && !named.has(a) ? b : m));
+  let t = String(text).replace(/\b(J\d+)\s+or\s+(J\d+)\b/g, (m, a, b) => (named.has(a) && !named.has(b) ? a : named.has(b) && !named.has(a) ? b : m));
+  // One job named: the next job's inputs ("particles from J121 and the volume from J121") are that job's.
+  if (named.size === 1) {
+    const [only] = [...named];
+    t = t.replace(/\b((?:particles|volume|map|mask)s?(?: and (?:the )?(?:particles|volume|map))? from )(J\d+)((?: and (?:the )?(?:particles|volume|map) from )(J\d+))?/gi,
+      (m, a, j1, rest, j2) => `${a}${only}${rest ? rest.replace(j2, only) : ''}`);
+  }
+  return t;
+}
+// Numbered lists that lost an item keep counting from 1.
+function renumber(text) {
+  return String(text).split(/\n{2,}/).map((p) => {
+    const lines = p.split('\n');
+    if (!lines.every(l => !l.trim() || /^\s*\d+[.)]\s/.test(l) || /^\s{2,}/.test(l) || /^\s*[^\d\s]/.test(l))) return p;
+    let k = 0;
+    const nums = lines.filter(l => /^\d+[.)]\s/.test(l));
+    if (nums.length < 2) return p;
+    return lines.map(l => (/^\d+[.)]\s/.test(l) ? l.replace(/^\d+/, () => String(++k)) : l)).join('\n');
+  }).join('\n\n');
 }
 // Quotations in an answer that are not in what was read (pages, tool results, the person's words) in this answer.
 // A quotation counts as found when about three quarters of its word triples are in what was read (small differences
@@ -1412,6 +1430,7 @@ function startAnswer(coreApi, { user, root, chatId, think, limits }) {
           const nc = noCropClaims(t, srcs);
           if (nc.fact) { t = `${nc.text}\n\n(Checked by the system: the job records show a Fourier crop (${nc.fact}); a statement that none was used was removed.)`; }
         }
+        t = renumber(t);
         if (t !== g.content) gens.set(g, 'content', t);
       }
       // Quotations not found in anything read in this answer: the line or sentence goes, and the person is told.
@@ -1561,4 +1580,4 @@ function startAnswer(coreApi, { user, root, chatId, think, limits }) {
   });
 }
 
-module.exports = { startAnswer, requireReady, DEFAULT_SYSTEM, dateLine, askOf, endsWithQuestion, scopesVerified, scopesUnverified, numberProblems, knownPixels, dropChatter, unknownLinks, stripLinks, unreadQuotes, fixResolutionWords, hideToolNames, unsourcedClaims, noCropClaims, dropToolEcho, adminFixesOut, leakedLists, namedJob };
+module.exports = { startAnswer, requireReady, DEFAULT_SYSTEM, dateLine, askOf, endsWithQuestion, scopesVerified, scopesUnverified, numberProblems, knownPixels, dropChatter, unknownLinks, stripLinks, unreadQuotes, fixResolutionWords, hideToolNames, unsourcedClaims, noCropClaims, dropToolEcho, adminFixesOut, leakedLists, namedJob, renumber };
