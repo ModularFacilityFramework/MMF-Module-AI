@@ -63,6 +63,7 @@ their job to confirm (ask for the project and job at the end, with ask_user).
    0.287 A = 229.6 A for a 120 A particle: the box is 1.9 x the diameter), never "oversampling". Internal tool and file
    names (cryosparc_..., cryoem_..., processing-rules.md) never appear in the answer.
 7. **Speed**: one `cryoem_search` (two at most), one read of `processing-rules.md`.
-8. **Next job**: name it and offer it; never call cryosparc_job_plan in an assessment. Plan only after the person
+8. **Next job**: for the job the person named (J122 asked: "particles and volume from J122", never "J122 or J121");
+   never paste a generic pipeline from a page. Name it and offer it; never call cryosparc_job_plan in an assessment. Plan only after the person
    says yes. One question at the end. Sources only about the job's own topic (a gold-foil grid thread is no source for
    a refinement's next step).

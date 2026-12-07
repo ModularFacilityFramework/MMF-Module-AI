@@ -276,7 +276,12 @@ function dropChatter(text) {
     if (t.length < 600 && /\b(?:my previous answer|the previous answer|my earlier answer|the system note|this note|as noted by the system|I (?:also )?mentioned [^.]{0,80}\b(?:hypothetical|general statement|incorrectly|by mistake)|the skill (?:says|tells me|asks me)|so let me\b|(?:i|we) (?:do not|don't) need to search|no need to search)/i.test(t)) keep.splice(i, 1);
     else if (t.length < 400 && /\bI (?:do not|don't) need to (?:see|read|look at) (?:it|that|this)\b/i.test(t)) keep[i] = t.split(/(?<=[.!?])\s+(?=[A-Z*(])/).filter(x => !/\bI (?:do not|don't) need to (?:see|read|look at)\b/i.test(x)).join(' ');
     else if (/^[*_.\-–—]+$/.test(t)) keep.splice(i, 1);
-    else if (/^(?:#+\s*|\*\*)[^\n]{0,40}\b(?:corrections?|additions?|update)s?\b[^\n]{0,40}(?:answer|above)[^\n]*$/i.test(t.split('\n')[0])) keep[i] = t.split('\n').slice(1).join('\n');
+    else if (/^(?:#+\s*|\*\*)[^\n]{0,40}\b(?:corrections?|additions?|update)s?\b[^\n]{0,40}(?:answer|above)[^\n]*$/i.test(t.split('\n')[0])) {
+      // A section the model added after its own answer ("Corrections / additions to the answer above") repeats it: the
+      // section goes, up to the next heading or Sources; paragraphs with links stay (they are the sources).
+      keep[i] = '';
+      for (let k = i + 1; k < keep.length && !/^\s*(?:#|\**\s*Sources\b)/i.test(keep[k]); k++) if (!/https?:\/\/|\]\(/.test(keep[k])) keep[k] = '';
+    }
   }
   // "Let me ..." / "Now I need ..." sentences anywhere (not "let me know") are narration.
   const NARR = /^(?:since you (?:did not|didn't|have not|haven't) (?:name|give|mention|provide)\b|since you (?:provided|gave|mentioned|named|asked)[^.!?]{0,120}\bI(?:'ll| will| can)\b|no (?:specific )?(?:job|project|workspace)[^.!?]{0,80}\b(?:so I|I(?:'ll| will))\b|I see (?:that )?you (?:mention|mentioned|asked|said|wrote)\b|let me(?! know)|now let me|now i need|i now have|i need to (?:check|get|find|read|look|search|load)|good\s*[—-]|great\s*[—-]|i('ll| will) (?:run|use|now|first|then|check|call|get|look|search|load|read|compute|calculate|determine|start|begin|gather|fetch|query|work out)\b)/i;
@@ -301,6 +306,7 @@ function dropChatter(text) {
 // Prose and list items only; tables, headings and code stay as they are.
 const FILLER = new Set("i i'm i've can't cannot couldn't could can not wasn't was were able to find found finding locate any a an the in of for on this that these your you it its is are be been there here which with and or so also however but".split(' '));
 const sentenceKey = s => [...new Set(String(s).toLowerCase().replace(/[*_`]/g, '').replace(/[^a-z0-9'.]+/g, ' ').split(' ').map(w => w.replace(/^'+|'+$|\.+$/g, '')).filter(w => w && !FILLER.has(w)))];
+const overlapOf = (k, x) => { const X = new Set(x); return k.filter(w => X.has(w)).length / Math.max(1, Math.min(k.length, x.length)); };
 function sameSentence(a, b) {
   if (a.length < 3 || b.length < 3) return false;
   const B = new Set(b);
@@ -338,6 +344,15 @@ function dropRepeats(keep) {
     preIds.push({ ids, neg });
     if (same) keep[i] = '';
     else pre.push(all);
+  }
+  // A list later in the answer with the same items as an earlier one (the causes listed twice) goes.
+  const listKeys = [];
+  for (let i = 0; i < keep.length; i++) {
+    const t = keep[i].trim();
+    if (!/^\s*(?:[-*]|\d+[.)])\s/.test(t) || /https?:\/\/|\]\(/.test(t)) continue;
+    const ks = t.split('\n').filter(l => /^\s*(?:[-*]|\d+[.)])\s/.test(l)).map(l => sentenceKey(l.replace(/\s[—–-]\s.*$/, '')));
+    if (ks.length >= 2 && listKeys.length && ks.filter(k => k.length >= 2 && listKeys.some(x => overlapOf(k, x) >= 0.6)).length >= Math.ceil(ks.length * 0.75)) { keep[i] = ''; continue; }
+    listKeys.push(...ks);
   }
   const seen = [];
   for (let i = 0; i < keep.length; i++) {
@@ -586,6 +601,27 @@ function adminFixesOut(text) {
     return kept.length ? lead + kept.join(' ') : null;
   }).filter(l => l !== null).join('\n').replace(/```[^`]*```/g, m => (ADMIN_FIX.test(m) ? '' : m));
   return hit ? `${out.trimEnd()}\n\nA job that stays stuck can be checked and cleared by the facility: ask them.` : text;
+}
+// A list pasted from a page read (a guide's generic pipeline "1. Import Movies ... 13. Local resolution estimation",
+// often with the excerpt's "…" between parts): it goes. A lone "…" line goes too.
+function leakedLists(text, sources) {
+  const hay = ` ${String(sources.join(' \n ')).toLowerCase().replace(/[^a-z0-9]+/g, ' ')} `;
+  const paras = String(text).split(/\n{2,}/);
+  const out = paras.map((p) => {
+    const lines = p.split('\n').filter(l => l.trim() && !/^\s*…\s*$/.test(l));
+    const items = lines.filter(l => /^\s*(?:[-*]|\d+[.)])\s/.test(l));
+    if (items.length < 4 || items.length < lines.length - 1) return p.split('\n').filter(l => !/^\s*…\s*$/.test(l)).join('\n');
+    const plain = items.map(l => l.replace(/^\s*(?:[-*]|\d+[.)])\s+/, '').replace(/[*_`]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim());
+    const found = plain.filter(x => x.length >= 4 && hay.includes(` ${x} `)).length;
+    return found >= Math.ceil(items.length * 0.8) && !/\*\*|\]\(/.test(p) ? '' : p;
+  });
+  return out.filter(p => p.trim()).join('\n\n');
+}
+// "from J122 or J121" when the person named J122: the named job.
+function namedJob(text, question) {
+  const named = new Set(String(question || '').toUpperCase().match(/\bJ\d+\b/g) || []);
+  if (!named.size) return text;
+  return String(text).replace(/\b(J\d+)\s+or\s+(J\d+)\b/g, (m, a, b) => (named.has(a) && !named.has(b) ? a : named.has(b) && !named.has(a) ? b : m));
 }
 // Quotations in an answer that are not in what was read (pages, tool results, the person's words) in this answer.
 // A quotation counts as found when about three quarters of its word triples are in what was read (small differences
@@ -1361,6 +1397,8 @@ function startAnswer(coreApi, { user, root, chatId, think, limits }) {
         const srcs = [...toolTexts, ...provRun.map(x => x.res.text), String(question || ''), ...history.filter(h => h.role === 'user').map(h => String(h.text || ''))];
         let t = hideToolNames(fixResolutionWords(g.content), [...available.map(x => x.definition.name), ...skills.SKILL_TOOLS]);
         if (level !== 'advanced') t = adminFixesOut(t);
+        t = namedJob(t, question);
+        if (toolTexts.length) t = leakedLists(t, toolTexts);
         if (toolTexts.length) {
           const hay = srcs.join('\n').toLowerCase();
           // A species before "apoferritin" with no record named in the sentence: the word goes ("E. coli apoferritin").
@@ -1523,4 +1561,4 @@ function startAnswer(coreApi, { user, root, chatId, think, limits }) {
   });
 }
 
-module.exports = { startAnswer, requireReady, DEFAULT_SYSTEM, dateLine, askOf, endsWithQuestion, scopesVerified, scopesUnverified, numberProblems, knownPixels, dropChatter, unknownLinks, stripLinks, unreadQuotes, fixResolutionWords, hideToolNames, unsourcedClaims, noCropClaims, dropToolEcho, adminFixesOut };
+module.exports = { startAnswer, requireReady, DEFAULT_SYSTEM, dateLine, askOf, endsWithQuestion, scopesVerified, scopesUnverified, numberProblems, knownPixels, dropChatter, unknownLinks, stripLinks, unreadQuotes, fixResolutionWords, hideToolNames, unsourcedClaims, noCropClaims, dropToolEcho, adminFixesOut, leakedLists, namedJob };
