@@ -234,9 +234,25 @@ function stripLinks(text, bad) {
 }
 // Narration before the answer ("Let me ...", "I'll ...") is not part of it.
 const CHATTER = /^(?:let me(?! know)|now let me|i already (?:see|have|know|checked|read)\b|now i need\b|i need (?:the|to)\b|this question (?:matches|fits|is about|asks)\b|i (?:don't|do not) have [^.]{0,60}\byet\b|i should (?:first|now)\b|i can see\b|i see that\b|i have (?:the|now|already|used|read|checked|found)\b|now i have\b|i found (?:that|the)\b|i('m| am) going to\b|next,? i\b|then i\b|i('ll| will) (?:compute|calculate|determine)\b|thank you for the (?:search )?results\b|here(?: is|'s) what to add\b|in the meantime,? here\b|now i('ll| will)|i('ll| will) (?:now |first |then |start|check|look|get|read|load|search|find|work|help|gather|begin|use|call|assess|review|analy[sz]e|examine|evaluate|go through|summari[sz]e)|i need to|first,? (?:i|let)|ok(?:ay)?[,.]|good[,.—]|great[,.]|alright)/i;
+// Raw search output copied into the answer ("[3] cryoSPARC forum - title (date)", its link line, "cryoSPARC team #2
+// (date): Hi @user ...", "Also found, not read:") is not part of it.
+function dropToolEcho(text) {
+  const lines = String(text).split('\n');
+  const out = [];
+  let echo = false;
+  for (const l of lines) {
+    if (/^\s*\[\d+\]\s+(?:cryoSPARC forum|cryoSPARC guide|cryoEM 101|RELION documentation)\s+-\s/.test(l) || /^\s*Also found, not read\b/.test(l)) { echo = true; continue; }
+    if (/^\s*(?:Question|cryoSPARC team|accepted answer|reply)(?: #\d+)? \(\d{2}\/\d{2}\/\d{4}\)\s*:/.test(l)) { echo = true; continue; }
+    if (echo && (/^\s*https?:\/\/\S+\s*$/.test(l) || /^\s*…\s*$/.test(l) || /^\s*-\s+(?:cryoSPARC forum|cryoSPARC guide|cryoEM 101|RELION documentation):/.test(l))) continue;
+    if (echo && l.trim() && !/^\s*(?:[-*#|>]|\d+[.)])/.test(l) && !/^[A-Z*]/.test(l.trim())) continue; // the excerpt's run-on lines
+    echo = false;
+    out.push(l);
+  }
+  return out.join('\n');
+}
 function dropChatter(text) {
   const keep = [];
-  for (const p of String(text).split(/\n{2,}/)) {
+  for (const p of dropToolEcho(text).split(/\n{2,}/)) {
     const t = p.trim();
     if (!t) continue;
     const sk = /^\**\s*(\(Skill: [^)]+\))\s*\**$/.exec(t);
@@ -501,6 +517,23 @@ function unsourcedClaims(text, sources) {
     return lead + kept.join(' ');
   }).filter(l => l !== null).join('\n');
   return { text: out, removed };
+}
+// "No Fourier crop was used" when the job records show one (J108: box 800 cropped to 400): the claim goes.
+const NO_CROP = /\b(?:no (?:Fourier[- ])?crop(?:ping)? (?:was |is |has been )?(?:used|applied|done)|without (?:a |any )?(?:Fourier[- ])?crop|(?:were|was|are|is) not (?:Fourier[- ])?cropped|not (?:Fourier[- ])?cropped|micrograph pixel ?= ?particle pixel)\b/i;
+function noCropClaims(text, sources) {
+  const m = sources.map(String).join('\n').match(/extracted in (J\d+) with box (\d+) px[^\n]*?Fourier crop to (\d+) px|Extraction: box (\d+) px, Fourier crop (\d+)/);
+  if (!m) return { text, fact: null };
+  const fact = m[1] ? `${m[1]}: box ${m[2]} px cropped to ${m[3]} px` : `box ${m[4]} px cropped to ${m[5]} px`;
+  let hit = false;
+  const out = String(text).split('\n').map((line) => {
+    if (!NO_CROP.test(line)) return line;
+    hit = true;
+    if (/^\s*\|/.test(line)) return line.split('|').map(c => (NO_CROP.test(c) ? c.split(/(?<=[.;])\s+/).filter(x => !NO_CROP.test(x)).join(' ').replace(/\s*\([^)]*=\s*[^)]*\)/, '') || ' ' : c)).join('|');
+    const lead = /^(\s*(?:[-*]|\d+[.)])\s+)?/.exec(line)[0];
+    const kept = line.slice(lead.length).split(/(?<=[.!?])\s+(?=[A-Z*(])/).filter(x => !NO_CROP.test(x));
+    return kept.length ? lead + kept.join(' ') : null;
+  }).filter(l => l !== null).join('\n');
+  return { text: hit ? out : text, fact: hit ? fact : null };
 }
 // Quotations in an answer that are not in what was read (pages, tool results, the person's words) in this answer.
 // A quotation counts as found when about three quarters of its word triples are in what was read (small differences
@@ -948,6 +981,14 @@ function startAnswer(coreApi, { user, root, chatId, think, limits }) {
       let srcNudged = false;
       let gateNudged = false;
       let askNudged2 = false;
+      let askOnlyNudged = false;
+      const procSkill = () => g.tools.some(t => t.ok && t.fn === 'load_skill' && /cryosparc-(troubleshoot|assess|parameters)/.test(t.call || ''))
+        || /cryosparc-(troubleshoot|assess|parameters)/.test(String((started && started.name) || ''));
+      // An answer that is only a question back ("Could you share your project?") with a line of hedging: no answer yet.
+      const askOnly = t => String(t).trim().length < 900 && !/\n\s*(?:[-*]\s|\d+[.)]\s|#|\|)/.test(`\n${String(t).trim()}`);
+      const ASK_ONLY_NOTE = '(System note: do not ask yet. Write the answer now from the skill, the processing rules and the pages you read: '
+        + 'for a number or symptom the verdict first (from the rules), then the usual causes, what to check and what to do, with the links of the pages read; '
+        + 'only then one question for the project and job, at the end. No narration; do not mention this note.)';
       const needsSearch = () => !srcNudged && !clickHandled && !g.tools.some(t => t.ok && t.fn === 'cryoem_search')
         && (body.tools || []).some(d => d.function && d.function.name === 'cryoem_search')
         && (g.tools.some(t => t.ok && t.fn === 'load_skill' && /cryosparc-(troubleshoot|assess|parameters)/.test(t.call || ''))
@@ -1074,6 +1115,13 @@ function startAnswer(coreApi, { user, root, chatId, think, limits }) {
             continue;
           }
         }
+        if (!r.toolCalls.length && status !== 'length' && !askOnlyNudged && !clickHandled && procSkill() && /\?/.test(g.content.slice(roundFrom)) && askOnly(g.content.slice(roundFrom))) {
+          askOnlyNudged = true;
+          gens.flush(g);
+          replaceFrom = roundFrom;
+          body.messages.push({ role: 'assistant', content: g.content.slice(roundFrom) || '(asked the person)' }, { role: 'user', content: ASK_ONLY_NOTE });
+          continue;
+        }
         if (!r.toolCalls.length || status === 'length') break;
         if (!body.tools) break; // a tool call although none were offered: ignore it
         // The AI asks the person something: the answer ends here, and the reply is the next message.
@@ -1094,6 +1142,14 @@ function startAnswer(coreApi, { user, root, chatId, think, limits }) {
             replaceFrom = roundFrom;
             body.messages.push({ role: 'assistant', content: `${g.content.slice(roundFrom)}\n\n${ask.question || ''}`.trim() || '(asked the person)' },
               { role: 'user', content: `(System note: the person turned on the ${grp.label} skills: load the closest one yourself with load_skill (never ask the person which skill), follow it with its tools, then give the whole answer. No narration; do not mention this note.)` });
+            continue;
+          }
+          // A question back and nothing else, after the search: write the answer first.
+          if (ask && !askOnlyNudged && !clickHandled && !needsSearch() && procSkill() && askOnly(g.content.slice(roundFrom))) {
+            askOnlyNudged = true;
+            gens.flush(g);
+            replaceFrom = roundFrom;
+            body.messages.push({ role: 'assistant', content: `${g.content.slice(roundFrom)}\n\n${ask.question || ''}`.trim() || '(asked the person)' }, { role: 'user', content: ASK_ONLY_NOTE });
             continue;
           }
           // Asked again, still with no causes and fixes: once more, plainly.
@@ -1255,6 +1311,8 @@ function startAnswer(coreApi, { user, root, chatId, think, limits }) {
           const u = unsourcedClaims(t, srcs);
           if (u.removed.length && process.env.MFF_AI_DEBUG_QUOTES) console.error(`[ai] debug: unsourced removed: ${JSON.stringify(u.removed).slice(0, 500)}`); // tests only
           t = u.text;
+          const nc = noCropClaims(t, srcs);
+          if (nc.fact) { t = `${nc.text}\n\n(Checked by the system: the job records show a Fourier crop (${nc.fact}); a statement that none was used was removed.)`; }
         }
         if (t !== g.content) gens.set(g, 'content', t);
       }
@@ -1405,4 +1463,4 @@ function startAnswer(coreApi, { user, root, chatId, think, limits }) {
   });
 }
 
-module.exports = { startAnswer, requireReady, DEFAULT_SYSTEM, dateLine, askOf, endsWithQuestion, scopesVerified, scopesUnverified, numberProblems, knownPixels, dropChatter, unknownLinks, stripLinks, unreadQuotes, fixResolutionWords, hideToolNames, unsourcedClaims };
+module.exports = { startAnswer, requireReady, DEFAULT_SYSTEM, dateLine, askOf, endsWithQuestion, scopesVerified, scopesUnverified, numberProblems, knownPixels, dropChatter, unknownLinks, stripLinks, unreadQuotes, fixResolutionWords, hideToolNames, unsourcedClaims, noCropClaims, dropToolEcho };

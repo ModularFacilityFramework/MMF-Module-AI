@@ -14,6 +14,10 @@ examples:
 # Assess results and data quality
 
 ## No job named? Answer first
+If the person gives a number (a CTF fit, a resolution, a motion) without a job: first the verdict from
+`processing-rules.md` (Data quality; for example 8 to 10 A CTF fits on most micrographs are worse than usual: good data
+fits at about 3 to 5 A), then the usual causes and what to check, with the pages read. No general claims that the rules
+or a page do not make.
 If the person asks about a result or numbers but names no project or job, do NOT stop to ask. Search with `cryoem_search`
 (the error words or the symptom), give the usual causes and fixes from what you read, with links, then offer to read
 their job to confirm (ask for the project and job at the end, with ask_user).
@@ -59,3 +63,6 @@ their job to confirm (ask for the project and job at the end, with ask_user).
    0.287 A = 229.6 A for a 120 A particle: the box is 1.9 x the diameter), never "oversampling". Internal tool and file
    names (cryosparc_..., cryoem_..., processing-rules.md) never appear in the answer.
 7. **Speed**: one `cryoem_search` (two at most), one read of `processing-rules.md`.
+8. **Next job**: name it and offer it; never call cryosparc_job_plan in an assessment. Plan only after the person
+   says yes. One question at the end. Sources only about the job's own topic (a gold-foil grid thread is no source for
+   a refinement's next step).

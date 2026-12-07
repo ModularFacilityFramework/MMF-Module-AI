@@ -75,6 +75,13 @@ function summaryText(s) {
 
 // The person's latest message in this chat (the question of this answer).
 const latestQuestion = ctx => [...(ctx.history || [])].reverse().find(m => m.role === 'user');
+// The message asks for a job to be made, or says yes to one offered.
+function asksForJob(m) {
+  const t = String((m && m.text) || '').trim();
+  return /\b(?:plan|prepare|queue|launch|submit|go ahead|do it|yes|set (?:it |this |that |one )?up)\b/i.test(t)
+    || /^(?:please\s+)?(?:run|start|pick|extract|classify|make|create|do|refine|select)\b/i.test(t)
+    || /\b(?:can|could|would|will) you (?:please )?(?:run|start|pick|extract|classify|make|create|refine|select)\b/i.test(t);
+}
 
 // The newest plan of this person in this chat that is not used and not older than 15 minutes:
 // { id, kind: 'export'|'job' } or null. Used by the answer loop when the person clicks "Yes, queue it".
@@ -488,6 +495,26 @@ function statsText(s) {
   return '';
 }
 
+// For a refinement: the Extract job its particles come from (same particle pixel and box), with its box and Fourier
+// crop, so whether the particles were cropped is a fact from the records, not a guess from the map pixel.
+async function extractionOf(ctx, p, j, r) {
+  const s = r && r.stats;
+  if (!s || s.kind !== 'refinement' || !s.boxPixels) return '';
+  const det = await call(ctx, 'GET', `/external/cryosparc/projects/${p}/jobs/${j}/details`);
+  if (!det.workspace) return '';
+  const list = await call(ctx, 'GET', `/external/cryosparc/projects/${p}/workspaces/${det.workspace}/jobs`);
+  const ex = (list.jobs || []).filter(x => /extract/i.test(`${x.type} ${x.title}`) && String(x.status || '').toLowerCase() === 'completed').slice(-4);
+  const got = await Promise.all(ex.map(x => call(ctx, 'GET', `/external/cryosparc/projects/${p}/jobs/${x.uid}/results`).then(d => ({ uid: x.uid, s: (d.results || d).stats })).catch(() => null)));
+  const pix = s.particlePixelA || s.pixelSizeA;
+  const m = got.filter(g => g && g.s && g.s.kind === 'extract'
+    && (g.s.cropPixels || g.s.boxPixels) === s.boxPixels && (!pix || !g.s.particlePixelA || Math.abs(g.s.particlePixelA - pix) < 0.002)).pop();
+  if (!m) return '';
+  const e = m.s;
+  return e.cropPixels && e.cropPixels < e.boxPixels
+    ? `\nParticles: extracted in ${m.uid} with box ${e.boxPixels} px${e.micrographPixelA ? ` at ${e.micrographPixelA} Å` : ''} and a Fourier crop to ${e.cropPixels} px${e.particlePixelA ? ` (${e.particlePixelA} Å)` : ''}: this refinement's particles ARE Fourier-cropped.`
+    : `\nParticles: extracted in ${m.uid} with box ${e.boxPixels} px and no Fourier crop.`;
+}
+
 function resultsText(r) {
   const c = r.counts || {};
   const f = r.fsc || {};
@@ -588,6 +615,8 @@ const JOB_TOOLS = [
     maxResultChars: 6000,
     run: async (args, ctx) => {
       forget();
+      // A plan only when the person asked for a job or said yes to one, never inside an assessment or a diagnosis.
+      if (ctx.history && !asksForJob(latestQuestion(ctx))) throw new Error('NOT PLANNED: the person has not asked for a job. Name the job and offer it in words (one question at the end); plan it only after they say yes.');
       const p = String(args.project || '').trim().toUpperCase();
       const w = String(args.workspace || '').trim().toUpperCase();
       if (!UID_RE.test(p)) throw new Error('give the project as P<number>, e.g. P67');
@@ -778,7 +807,8 @@ const JOB_TOOLS = [
       if (!UID_RE.test(p)) throw new Error('give the project as P<number>, e.g. P67');
       if (!JUID_RE.test(j)) throw new Error('give the job as J<number>, e.g. J95');
       const d = await call(ctx, 'GET', `/external/cryosparc/projects/${p}/jobs/${j}/results`);
-      return resultsText(d.results || d);
+      const r = d.results || d;
+      return `${resultsText(r)}${await extractionOf(ctx, p, j, r).catch(() => '')}`;
     }
   }
 ];

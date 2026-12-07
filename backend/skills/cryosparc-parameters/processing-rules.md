@@ -24,6 +24,8 @@
   never "below Nyquist". A smaller number in A is a better (higher) resolution.
 - Comparing with a range: a larger number is worse. 2.58 A against "1.7 to 2.5 A" is just outside the range, on the worse
   side (not "at the lower end"); 2.0 A is inside it; 1.6 A is better than usual.
+- Do not blame the voltage when the result is close to what that voltage gives: 2.58 A at 200 kV (usual 1.7 to 2.5 A)
+  is just outside the usual range; the steps that close the gap are motion and CTF refinement, not a new microscope.
 - What apoferritin usually reaches (a very good test sample; most proteins do worse): 300 kV about 1.2 to 2 A,
   200 kV about 1.7 to 2.5 A, 100 kV about 2.5 to 3.5 A.
 
@@ -55,7 +57,8 @@
 - Start from the person's existing extraction: say whether it is already sensible, then suggest changes only if there is a
   reason. Never say a suggestion "matches" the existing one unless the box and crop are the same.
 - P67 W2 (apoferritin 120 A, micrographs 0.287 A from EER x2 of 0.574 A): Extract J108 used box 800 (229.6 A, 1.9x)
-  cropped to 400, particles 0.574 A, Nyquist 1.148 A, and gave the 2.58 A map: sensible as it is.
+  cropped to 400, particles 0.574 A, Nyquist 1.148 A, and gave the 2.58 A map: sensible as it is. So the refinements
+  (J121, J122) DO use a Fourier crop: their 400 px at 0.574 A comes from J108's 800 px at 0.287 A.
 - A box over about 1024 px needs a lot of GPU memory: crop.
 
 ## 2D classification
@@ -131,6 +134,8 @@ version, patches or GPUs the facility has unless a tool or a page read says it.
 ## Data quality (what is usual, not a rule)
 - Total dose about 40 to 60 e/A^2 for single particles.
 - Defocus range about 0.5 to 2.5 um underfocus; a wider spread is fine, a single value is not.
-- CTF fit resolution: most micrographs better than 4 to 6 A; a curate cut-off near 5 to 7 A is common.
+- CTF fit resolution: good data usually fits at about 3 to 5 A; most micrographs should be better than 4 to 6 A; a
+  curate cut-off near 5 to 7 A is common. 8 to 10 A on most micrographs is worse than usual (not "typical" or
+  "acceptable"): say so first, then the causes and the checks.
 - Ice: thick ice gives poor CTF fits and low contrast; relative ice thickness well above the dataset median is suspect.
 - Total motion: early frames move most; very large motion over a whole session points to stage drift or charging.
