@@ -859,6 +859,15 @@ function startAnswer(coreApi, { user, root, chatId, think, limits }) {
             continue;
           }
           // A question to the person before the cryo-EM processing answer searched the forum and guide: search first.
+          // A question to the person (often "which skill?") before any skill was chosen with the group on: back to choose.
+          if (ask && gated && !gateNudged && !g.tools.some(t => t.fn === 'load_skill' || t.fn === 'no_skill' || t.fn === 'find_skill')) {
+            gateNudged = true;
+            gens.flush(g);
+            replaceFrom = roundFrom;
+            body.messages.push({ role: 'assistant', content: `${g.content.slice(roundFrom)}\n\n${ask.question || ''}`.trim() || '(asked the person)' },
+              { role: 'user', content: `(System note: the person turned on the ${grp.label} skills: load the closest one yourself with load_skill (never ask the person which skill), follow it with its tools, then give the whole answer. No narration; do not mention this note.)` });
+            continue;
+          }
           // Asked again, still with no causes and fixes: once more, plainly.
           if (ask && srcNudged && !askNudged2 && !clickHandled && g.content.trim().length < 400
             && (body.tools || []).some(d => d.function && d.function.name === 'cryoem_search')) {
