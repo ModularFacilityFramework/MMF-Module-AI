@@ -1,6 +1,6 @@
-// Setup -> Model: change the loaded model, who may do that, and what happened.
-// Unsaved choices persist (ai.setup.switchTarget, ai.setup.switchers.draft).
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+// Setup -> Model: change the loaded model, and what happened. Who may switch is core's page
+// access only (the page "switch" on core's Access page). The chosen target persists (ai.setup.switchTarget).
+import React, { useEffect, useRef, useState } from 'react';
 import SortedTable from './SortedTable';
 import * as S from './styles';
 import { formatDateTime } from './dates';
@@ -13,66 +13,7 @@ const PHASE = {
   finished: 'Finished'
 };
 const STATUS = { done: S.GREEN, failed: S.RED, cancelled: S.GREY, interrupted: 'warning', running: 'warning' };
-const validDraft = v => v === null || (Boolean(v) && Array.isArray(v.roles) && Array.isArray(v.users));
-const validOpen = v => Boolean(v) && typeof v.who === 'boolean' && typeof v.log === 'boolean';
-
-function Switchers({ coreApi }) {
-  const { api, usePageState, ui } = coreApi;
-  const [data, setData] = useState(null);
-  const [draft, setDraft, resetDraft] = usePageState('ai.setup.switchers.draft', null, validDraft);
-  const [error, setError] = useState('');
-  const [saved, setSaved] = useState(false);
-
-  const load = useCallback(() => api.get('/ai/setup/switchers').then(r => setData(r.data)).catch(e => setError(text(e))), [api]);
-  useEffect(() => { load(); }, [load]);
-
-  if (error && !data) return <div style={S.errorBanner}>{error}</div>;
-  if (!data) return <div style={S.loading}>Loading...</div>;
-  const value = draft || { roles: data.roles, users: data.users };
-  const change = (next) => { setSaved(false); setDraft({ ...value, ...next }); };
-  const save = async () => {
-    try {
-      await api.put('/ai/setup/switchers', value);
-      resetDraft();
-      await load();
-      setError('');
-      setSaved(true);
-    } catch (err) { setError(text(err)); }
-  };
-  const Picker = ui && ui.UserPicker;
-
-  return (
-    <div>
-      <p style={S.paragraph}>
-        Administrators and developers can always switch the model. Add other roles or people here. They also need
-        access to this Setup page (Setup → Preferences → Access).
-      </p>
-      <div style={{ fontSize: '13px', marginBottom: '10px' }}>
-        {data.availableRoles.map(r => (
-          <label key={r} style={{ marginRight: '14px', whiteSpace: 'nowrap' }}>
-            <input
-              type="checkbox"
-              disabled={!data.canEdit}
-              checked={value.roles.includes(r)}
-              onChange={e => change({ roles: e.target.checked ? [...value.roles, r] : value.roles.filter(x => x !== r) })}
-            /> {r.replace(/_/g, ' ')}
-          </label>
-        ))}
-      </div>
-      {data.canEdit && Picker
-        ? <Picker mode="multi" value={value.users} onChange={ids => change({ users: ids || [] })} placeholder="Add a person" label="People" />
-        : <div style={S.small}>{data.people.length ? data.people.map(p => p.label).join(', ') : 'No extra people.'}</div>}
-      {error && <div style={S.errorBanner}>{error}</div>}
-      {data.canEdit && (
-        <div style={{ marginTop: '10px' }}>
-          <button type="button" style={S.button(S.BLUE, !draft)} disabled={!draft} onClick={save}>Save</button>
-          {draft && <button type="button" style={S.button(S.GREY)} onClick={() => resetDraft()}>Discard changes</button>}
-          {saved && <span style={S.small}>Saved.</span>}
-        </div>
-      )}
-    </div>
-  );
-}
+const validOpen = v => Boolean(v) && typeof v.log === 'boolean';
 
 function Log({ coreApi, version }) {
   const { api } = coreApi;
@@ -122,7 +63,7 @@ function SwitchPanel({ coreApi, loaded, onFinished }) {
   const [busy, setBusy] = useState(false);
   const [version, setVersion] = useState(0);
   const [saved, setTarget] = usePageState('ai.setup.switchTarget', '', v => typeof v === 'string');
-  const [open, setOpen] = usePageState('ai.setup.switch.open', { who: false, log: false }, validOpen);
+  const [open, setOpen] = usePageState('ai.setup.switch.open', { log: false }, validOpen);
   const wasActive = useRef(false);
   const finishedRef = useRef(onFinished);
   finishedRef.current = onFinished;
@@ -195,7 +136,7 @@ function SwitchPanel({ coreApi, loaded, onFinished }) {
           {last && last.status && (
             <div style={last.status === 'done' ? S.successBanner : S.warningBanner}>Last switch, to {last.toLabel}: {last.message}</div>
           )}
-          {!data.canSwitch && <div style={S.small}>You can see this page but not switch the model.</div>}
+          {!data.canSwitch && <div style={S.small}>You can see this page but not switch the model. That is given with the page Switch the AI model on core's Access page.</div>}
           {data.canSwitch && !confirm && (
             <div>
               <select style={{ ...S.field, marginRight: '8px' }} aria-label="Model to load" value={target} onChange={e => setTarget(e.target.value)}>
@@ -222,14 +163,12 @@ function SwitchPanel({ coreApi, loaded, onFinished }) {
           )}
         </div>
       )}
-      {[['who', 'Who may switch the model'], ['log', 'History of switches']].map(([key, title]) => (
-        <div key={key} style={{ marginTop: '12px' }}>
-          <div style={{ cursor: 'pointer', fontSize: '13px', fontWeight: 600 }} onClick={() => setOpen(o => ({ ...o, [key]: !o[key] }))}>
-            {open[key] ? '▾' : '▸'} {title}
-          </div>
-          {open[key] && (key === 'who' ? <Switchers coreApi={coreApi} /> : <Log coreApi={coreApi} version={version} />)}
+      <div style={{ marginTop: '12px' }}>
+        <div style={{ cursor: 'pointer', fontSize: '13px', fontWeight: 600 }} onClick={() => setOpen(o => ({ ...o, log: !o.log }))}>
+          {open.log ? '▾' : '▸'} History of switches
         </div>
-      ))}
+        {open.log && <Log coreApi={coreApi} version={version} />}
+      </div>
     </div>
   );
 }

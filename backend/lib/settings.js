@@ -1,5 +1,5 @@
 // Small key/value store for settings that administrators and developers
-// change on the Setup page (limits, who may switch models, ...). Values are
+// change on the Setup page (limits, tools, ...). Values are
 // JSON. Defaults live in code; a row only exists once someone saves a change.
 
 async function getSetting(pool, key, fallback) {

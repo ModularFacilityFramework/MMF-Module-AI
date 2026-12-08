@@ -3,7 +3,7 @@
 // whether each MODULE_AI_* key is set - except the model list, which is
 // display data. Later steps add the Model, Benchmark, Tools, Limits and
 // Usage sub-tabs.
-import React, { useCallback, useState } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import SortedTable from './SortedTable';
 import * as S from './styles';
 
@@ -14,9 +14,9 @@ const CAPABILITY_TEXT = {
   tools: 'can use tools'
 };
 
-function ConfigPanel({ coreApi, initialStatus }) {
+function ConfigPanel({ coreApi }) {
   const { api } = coreApi;
-  const [status, setStatus] = useState(initialStatus);
+  const [status, setStatus] = useState(null);
   const [error, setError] = useState('');
   const [refreshing, setRefreshing] = useState(false);
 
@@ -28,6 +28,7 @@ function ConfigPanel({ coreApi, initialStatus }) {
       .catch(err => setError(err.response?.data?.error || err.message))
       .finally(() => setRefreshing(false));
   }, [api]);
+  useEffect(() => { refresh(); }, [refresh]);
 
   if (!status) return <div style={S.loading}>Loading...</div>;
   const { config } = status;

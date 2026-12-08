@@ -1,7 +1,7 @@
 {
   "id": "ai",
   "label": "AI",
-  "version": "0.1.138",
+  "version": "0.1.139",
   "tablePrefix": "ai_",
   "mountPath": "/ai",
   "backendEntry": "backend/index.js",
@@ -30,6 +30,10 @@
     {
       "key": "training",
       "label": "Training data"
+    },
+    {
+      "key": "switch",
+      "label": "Switch the AI model and run benchmarks (on Setup)"
     }
   ],
   "config": [

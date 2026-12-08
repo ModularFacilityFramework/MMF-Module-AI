@@ -27,7 +27,7 @@ const SUBTABS = [
   { key: 'config', label: 'Configuration' }
 ];
 
-function SetupTab({ coreApi, initialStatus }) {
+function SetupTab({ coreApi }) {
   const [subtab, setSubtab] = coreApi.usePageState('ai.setup.subtab', 'model', SUBTABS.map(t => t.key));
   const { HelpIcon } = useHelp(coreApi);
 
@@ -50,7 +50,7 @@ function SetupTab({ coreApi, initialStatus }) {
       {subtab === 'safety' && <SafetyPanel coreApi={coreApi} />}
       {subtab === 'limits' && <LimitsPanel coreApi={coreApi} />}
       {subtab === 'usage' && <UsagePanel coreApi={coreApi} />}
-      {subtab === 'config' && <ConfigPanel coreApi={coreApi} initialStatus={initialStatus} />}
+      {subtab === 'config' && <ConfigPanel coreApi={coreApi} />}
     </div>
   );
 }

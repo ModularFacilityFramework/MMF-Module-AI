@@ -1,7 +1,7 @@
 // Setup page routes. The Setup page is the manifest page "setup": core's
-// normal page access decides who may open it (Setup -> Preferences -> Access;
-// a declared page with no grants is developer/administrator only). Actions on
-// the shared GPU or on limits get their own, stricter checks in later steps.
+// page access decides who may open it (core's Access page; a declared page with no grants
+// is developer/administrator only). Switching the model and running benchmarks need the
+// page "switch" too; changing limits, tools and other policy is for administrators and developers.
 const express = require('express');
 const { configStatus } = require('../lib/config');
 const { overview } = require('../lib/status');
@@ -30,7 +30,7 @@ module.exports = function buildSetupRouter(coreApi) {
   const router = express.Router();
   const setupGate = [coreApi.authenticateToken, coreApi.requirePage('setup')];
   const policyGate = [...setupGate, perms.requirePolicy(coreApi)];
-  const switchGate = [...setupGate, perms.requireSwitch(coreApi)];
+  const switchGate = [...setupGate, coreApi.requirePage('switch')];
   const wrap = fn => (req, res) => Promise.resolve(fn(req, res)).catch((err) => {
     if (err.status) return res.status(err.status).json({ error: err.message, code: err.code || null });
     console.error(`[ai] setup request failed: ${err.code || err.name}`);
@@ -173,21 +173,6 @@ module.exports = function buildSetupRouter(coreApi) {
         message: r.message, seconds: r.seconds, startedAt: r.started_at
       }))
     });
-  }));
-
-  router.get('/setup/switchers', ...setupGate, wrap(async (req, res) => {
-    const saved = await perms.getSwitchers(coreApi.pool);
-    const roles = (await coreApi.listRoles()).filter(r => !perms.POLICY_ROLES.includes(r));
-    const users = (await coreApi.listUsers()).filter(u => saved.users.includes(Number(u.id)));
-    res.json({
-      always: perms.POLICY_ROLES, roles: saved.roles, users: saved.users, availableRoles: roles,
-      people: users.map(u => ({ id: Number(u.id), label: personLabel(u) })),
-      canEdit: await perms.isPolicyUser(coreApi, req.user)
-    });
-  }));
-
-  router.put('/setup/switchers', ...policyGate, wrap(async (req, res) => {
-    res.json(await perms.saveSwitchers(coreApi, req.body || {}, req.user.id));
   }));
 
   // --- per-model answer settings --------------------------------------------------
