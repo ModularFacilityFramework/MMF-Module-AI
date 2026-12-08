@@ -31,9 +31,13 @@ const MAX = {
   listedDescription: 300 // characters of each description in the system prompt
 };
 const PART_CHARS = 12000; // the processing rules (about 11k) in one read
+// Skills are used only when the person starts one (/command) or the question clearly matches one;
+// never by default. A simple question gets a direct answer, and what is not known is said, not invented.
+const NO_SKILL_RULE = 'If no skill clearly fits the question, ignore the skills and answer directly: a simple question gets a short, direct answer, '
+  + 'with no skill line. If you do not know something and no tool gives it, say that you do not know; never invent facts, names, numbers or sources.';
 const CHOOSE_RULE = 'Choosing a skill: compare the request with each skill\'s description, "when to use" and example requests, not only its name. '
-  + 'If one clearly fits, load it with load_skill BEFORE using any other tool for that task, and follow it. If none clearly fits but one might, call find_skill with the person\'s own words first. '
-  + 'If two or more could fit, ask with ask_user "Which do you mean?" with those skills as choices. Start an answer that uses a skill with one line "(Skill: <name>)".';
+  + 'Only if one clearly fits the task, load it with load_skill BEFORE using any other tool for that task, and follow it. '
+  + 'Start an answer that uses a skill with one line "(Skill: <name>)". ' + NO_SKILL_RULE;
 
 // The group's skills ranked by the words of the question (the same scoring as find_skill),
 // as a hint: a clear best match is loaded first; two about equal mean asking the person.
@@ -46,7 +50,7 @@ function rankingText(rows, question) {
   if (b && b.s >= 0.3 && a.s - b.s < 0.06) {
     return `\nMatch of this request's words with the group's skills: ${list}. ${a.r.name} and ${b.r.name} fit about equally: unless the request makes it plain, ask the person which they mean with ask_user, these two as choices, before using any tool.`;
   }
-  return `\nMatch of this request's words with the group's skills: ${list}.${a.s >= 0.3 ? ` Best match: ${a.r.name}. If it fits, load it before any other tool.` : ''}`;
+  return `\nMatch of this request's words with the group's skills: ${list}.${a.s >= 0.3 ? ` Best match: ${a.r.name}. Load it only if it clearly fits the task.` : ' None matches well.'}`;
 }
 
 // Keyword search through the whole text of skills (name, description, when, examples, steps), for find_skill.
@@ -66,19 +70,19 @@ function score(query, r) {
   return s / (3 * words.length);
 } // read_skill_file returns this much at a time
 
-// The skill the backend loads by itself for a group: the only one, or a clear best match by
-// the words of the question. null: the model chooses (or asks) in a first round with only skill tools.
+// The skill the backend loads by itself for a group: only a strong, clear best match by the words
+// of the question (never just because the group has one skill). null: the model answers normally,
+// with every tool, and the group's skills are only listed first.
 function groupPick(chosen, question, groupNames) {
   const ranked = chosen.map(r => ({ name: r.name, s: score(question, r) })).sort((a, b) => b.s - a.s);
   const [a, b] = ranked;
-  const clear = a.s >= 0.2 && (!b || b.s < 0.12 || a.s - b.s >= 0.12);
-  return { names: groupNames, label: groupNames.join(' and '), ranked, pick: chosen.length === 1 || clear ? a.name : null };
+  const clear = a.s >= 0.3 && (!b || b.s < 0.12 || a.s - b.s >= 0.12);
+  return { names: groupNames, label: groupNames.join(' and '), ranked, pick: clear ? a.name : null };
 }
-const groupRule = label => `The ${label} skills come FIRST for this question: before any other tool (docs, databases, files, the web), `
-  + 'read the one that fits with load_skill, then follow its steps and use the tools it names. Use docs or database tools only after that, '
-  + 'and only for what the skill does not cover. Never guess at another module\'s database tables to find what a skill\'s tools give. '
-  + `If none of the ${label} skills fits, call no_skill first. If two or more could fit, load the closest one yourself (never ask the person which skill to use). `
-  + 'Start an answer that uses a skill with one line "(Skill: <name>)".';
+const groupRule = label => `The person turned on the ${label} skills. If one of them clearly fits the task, read it with load_skill before any other tool `
+  + '(docs, databases, files, the web), then follow its steps and use the tools it names; use docs or database tools only for what it does not cover. '
+  + 'Never guess at another module\'s database tables to find what a skill\'s tools give. '
+  + 'Start an answer that uses a skill with one line "(Skill: <name>)". ' + NO_SKILL_RULE;
 
 // Tools that a skill's steps name (`tool_name`) but that are not switched on for this person:
 // the model is told, so it says so instead of getting the same data another way.
@@ -113,8 +117,8 @@ const SKILL_TOOLS = ['load_skill', 'find_skill', 'read_skill_file', 'no_skill'];
 const READ_FIRST = { db_query_mariadb: 'mff-database' };
 
 const PROMPT_HEAD = 'Skills: written instructions from the facility for particular tasks. '
-  + 'When the question matches the description of a skill below, first call load_skill with its name, then follow the steps it gives. '
-  + 'Do not load a skill that does not match the question. A skill loaded in an earlier answer may appear shortened in this conversation: '
+  + 'Only when the question clearly matches the description of a skill below, first call load_skill with its name, then follow the steps it gives. '
+  + 'Do not load a skill that does not match the question; most questions need none. A skill loaded in an earlier answer may appear shortened in this conversation: '
   + 'load it again when you need its steps.\nAvailable skills:';
 
 const TEMPLATE = `---
@@ -512,22 +516,10 @@ async function forAnswer(pool, level = 'standard', groups = [], question = '') {
           : top >= 0.25 ? `Best: ${ranked[0].r.name}. Load it with load_skill if it fits the request.` : 'None fits well: answer without a skill, or ask the person.');
     }
   };
-  const noSkill = {
-    key: 'no_skill',
-    name: 'No skill fits',
-    labelFor: () => `No ${group.label} skill fits`,
-    definition: {
-      name: 'no_skill',
-      description: `Says that none of the ${group ? group.label : ''} skills the person turned on fits this question. Call it only after comparing the question with every one of them; after it you may use the other tools.`,
-      parameters: { type: 'object', properties: { reason: { type: 'string', description: 'In a few words, why none fits' } }, required: [] }
-    },
-    run: async () => `None of the ${group.label} skills fits this question. You may now use the other tools. `
-      + 'The person is shown that no skill matched: do not write it yourself.'
-  };
   const withFiles = new Set((await pool.query('SELECT DISTINCT skill_id FROM ai_skill_files')).map(f => Number(f.skill_id)));
   const skillTools = rows.some(r => withFiles.has(Number(r.id))) ? [loadSkill, findSkill, readSkillFile] : [loadSkill, findSkill];
   const readFirst = Object.fromEntries(Object.entries(READ_FIRST).filter(([, skill]) => names.includes(skill)));
-  return { prompt, tools: group ? [...skillTools, noSkill] : skillTools, group, readFirst };
+  return { prompt, tools: skillTools, group, readFirst };
 }
 
 // Ready-made skills that come with the module (backend/skills/*.md): an

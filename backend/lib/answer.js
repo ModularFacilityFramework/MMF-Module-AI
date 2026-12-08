@@ -1082,9 +1082,9 @@ function startAnswer(coreApi, { user, root, chatId, think, limits, draft = false
         }
       }
 
-      // "Use cryoEM skills" on: the group's skill comes before any other tool. When the backend can tell
-      // which one fits (the only one, or a clear best match), it loads it now; otherwise the first round
-      // offers only the skill tools (load_skill, find_skill, no_skill) and ask_user, so the model must choose first.
+      // "Use cryoEM skills" on: when the question clearly and strongly matches one of the group's skills,
+      // the backend loads it now. Otherwise nothing is forced: the model answers with every tool, the
+      // group's skills only listed first (a simple question gets a direct answer).
       const grp = body.tools && !started && !clickHandled && !provRun.length ? skillSet.group : null;
       let gated = false;
       if (grp) {
@@ -1098,9 +1098,6 @@ function startAnswer(coreApi, { user, root, chatId, think, limits, draft = false
           body.messages = [...body.messages,
             { role: 'assistant', content: '', tool_calls: [{ id: 'call_skill', type: 'function', function: { name: 'load_skill', arguments: JSON.stringify({ name: grp.pick }) } }] },
             { role: 'tool', tool_call_id: 'call_skill', content: text }];
-        } else {
-          gated = true;
-          body.tools = [...toolDefs.filter(d => skills.SKILL_TOOLS.includes(d.function.name)), ...askTool];
         }
       }
 
