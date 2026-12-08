@@ -54,6 +54,9 @@ const editable = r => ({ marks: r.marks || [], score: r.score ?? null, class: r.
 function TrainingRecord({ coreApi, id, cases, onClose, onChanged, onGone }) {
   const { api, usePageState } = coreApi;
   const { HelpIcon } = useHelp(coreApi);
+  // Read access on the Training data page (core's Access page): the record can be looked at, not reviewed.
+  const access = coreApi.useModuleAccess ? coreApi.useModuleAccess('ai') : null;
+  const canWrite = !access || typeof access.canWrite !== 'function' || access.canWrite('training');
   const [savedDraft, setSavedDraft, resetSavedDraft] = usePageState('ai.training.draft', null, validDraft);
   const [toolState, setToolState] = usePageState('ai.training.tool', { tool: 'select', label: '' }, validTool);
   const [sectionsSaved, setSections] = usePageState('ai.training.recordSections', SECTIONS, validSections);
@@ -187,6 +190,7 @@ function TrainingRecord({ coreApi, id, cases, onClose, onChanged, onGone }) {
   const num = v => (v === '' ? 0 : Number(v));
 
   const after = async (fn, done, clearVerdicts) => {
+    if (!canWrite) { setError('You can look at this record but not review it: your access to the Training data page is read only.'); return; }
     setBusy(true); setNotice('');
     try {
       await fn(); drop(); setNote(''); setError(''); setNotice(done);
@@ -356,7 +360,8 @@ function TrainingRecord({ coreApi, id, cases, onClose, onChanged, onGone }) {
               {Object.keys(pending).length > 0 ? ` ${Object.keys(pending).length} verdict${Object.keys(pending).length === 1 ? '' : 's'} not sent yet: they are sent with the episode's approval or rejection, or with Save view verdicts.` : ''}
             </div>
           )}
-          <div style={{ display: 'flex', flexWrap: 'wrap', gap: '4px' }}>
+          {!canWrite && <div style={{ ...S.small, marginBottom: '6px' }}>Read only: your access to the Training data page lets you look at records, not review them.</div>}
+          {canWrite && <div style={{ display: 'flex', flexWrap: 'wrap', gap: '4px' }}>
             {rotation ? (
               <>
                 <button type="button" style={S.button(S.GREEN, busy || dirty)} disabled={busy || dirty} title={dirty ? 'There are unsaved changes' : 'Shift+A'} onClick={approveEpisode}>Approve episode</button>
@@ -371,7 +376,7 @@ function TrainingRecord({ coreApi, id, cases, onClose, onChanged, onGone }) {
             <button type="button" style={S.button(S.GREY, !dirty)} disabled={!dirty} onClick={drop}>Undo changes</button>
             {!rotation && <button type="button" style={S.button(S.RED, busy || dirty)} disabled={busy || dirty} onClick={() => validate('rejected')}>Reject</button>}
             {status !== 'unchecked' && <button type="button" style={S.button(S.GREY, busy || dirty)} disabled={busy || dirty} onClick={uncheck}>Back to unchecked</button>}
-          </div>
+          </div>}
         </div>
       )}
 

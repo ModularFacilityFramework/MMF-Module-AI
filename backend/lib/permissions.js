@@ -9,9 +9,10 @@ async function isPolicyUser(coreApi, user) {
   return roles.some(r => POLICY_ROLES.includes(r));
 }
 
-// Core's page access for the page "switch" (administrators and developers always have it).
+// Core's page access for the page "switch", at write level (administrators and developers always
+// have it; core < 0.1.329 has no levels and ignores the option).
 async function canSwitch(coreApi, user) {
-  return Boolean(await coreApi.hasPage(user, 'switch'));
+  return Boolean(await coreApi.hasPage(user, 'switch', { level: 'write' }));
 }
 
 // Express middleware factory; mount after authenticateToken.

@@ -1,7 +1,7 @@
 {
   "id": "ai",
   "label": "AI",
-  "version": "0.1.141",
+  "version": "0.1.142",
   "tablePrefix": "ai_",
   "mountPath": "/ai",
   "backendEntry": "backend/index.js",
@@ -22,18 +22,22 @@
     "read": true,
     "review": true
   },
+  "accessLevels": true,
   "pages": [
     {
       "key": "setup",
-      "label": "Setup"
+      "label": "Setup",
+      "admin": true
     },
     {
       "key": "training",
-      "label": "Training data"
+      "label": "Training data",
+      "admin": true
     },
     {
       "key": "switch",
-      "label": "Switch the AI model and run benchmarks (on Setup)"
+      "label": "Switch the AI model and run benchmarks (on Setup)",
+      "admin": true
     }
   ],
   "config": [
