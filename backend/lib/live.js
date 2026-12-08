@@ -1,0 +1,478 @@
+// Live sessions: an instrument's camera (TemControl's Flucam now, other cameras later) and the
+// AI, one decision per turn. Nucleo owns the stream and the instrument; it opens a session for
+// a live skill, sends each turn with the newest frame (made to the skill's image spec) and the
+// instrument's own measurements, and passes the reply to the instrument agent. Nucleo never acts
+// on a reply; the agent checks it against its own hard limits and may refuse.
+// Plan: video-ai-plan-08-12-2026.md (decided 08/12/2026).
+//
+//   POST   /ai/internal/live                 {skill, instrument, requestedBy, operator?}  -> 201 {session, image, ...}
+//   POST   /ai/internal/live/:id/turns       {turn, frames|frame, measurements, state?, last_action?, text?, think?}
+//   GET    /ai/internal/live/:id             -> the session's state
+//   DELETE /ai/internal/live/:id             -> 204
+//
+// The model never measures positions: the instrument's centroid and screen centre are in the
+// turn. The model looks at the frame and the numbers and chooses an action and a gain; this
+// module turns that into dx/dy (pixels of the named frame), clamps it to the skill's limits and
+// fills stop_reason. The reply is forced to one JSON schema (vLLM structured output), so every
+// model answers in the same form.
+//
+// A live session gets no tools, documents, files or other skills: only the skill's text, the
+// turns and the frames. Sessions live in memory (10 minutes without a turn ends one). Each turn
+// is logged in ai_live_log without frames or text.
+const { randomUUID } = require('crypto');
+const vllm = require('./vllm');
+const safety = require('./safety');
+const skillsLib = require('./skills');
+const gens = require('./generations');
+const { getLimits, MB } = require('./limits');
+const { requireReady, dateLine } = require('./answer');
+const { JobError } = require('./jobs');
+
+const IDLE_MS = 10 * 60 * 1000;
+const MAX_SESSIONS = 8;
+const HISTORY = 6;                 // turns kept as text for the model
+const MAX_FRAMES = 2;              // images in one turn
+const THINK_DEADLINE_S = 120;      // a thinking turn (plan, final check, recovery)
+const READY_EVERY_MS = 15000;      // how often a session re-checks that the model is ready
+const IMAGE_RE = /^data:(image\/(?:png|jpeg|webp));base64,([A-Za-z0-9+/=\s]+)$/;
+const ACTION_RE = /^[a-z][a-z0-9_]{1,31}$/;
+const MEASURE_RE = /^[a-z][a-z0-9_]{0,39}$/;
+const REF_RE = /^[A-Za-z0-9_.:@/-]{1,200}$/;
+const USERNAME_RE = /^[A-Za-z0-9_.@-]{1,64}$/;
+const STOP_REASONS = ['done', 'low_confidence', 'limit', 'timeout', 'not_visible', 'operator', 'error'];
+const MODEL_STOPS = ['done', 'not_visible', 'operator'];
+const THINKING = ['off', 'plan_and_check', 'on'];
+
+const isAdvice = type => /_advice$/.test(type);
+const bad = (field, message) => new JobError(400, 'bad_request', message, { field });
+const num = v => (typeof v === 'number' && Number.isFinite(v) ? v : null);
+const round = (v, n = 1) => Math.round(v * 10 ** n) / 10 ** n;
+
+// ---- live skill fields ---------------------------------------------------------------------
+// Frontmatter of a live skill (all optional except live and actions):
+//   live: true
+//   actions: beam_shift, none, stop                      allowed action types ("none" and "stop" always); a name
+//                                                        ending in "_advice" moves nothing (advice to the operator)
+//                                                        and does not count toward the step limits
+//   moves: beam_shift=centroid                           which measured point an action brings to the target
+//   target: screen_centre                                the measured target point (default: frame centre)
+//   image: 1024 jpeg 90                                  max side, format, quality for Nucleo
+//   measurements: centroid, radius, peak                 expected measurement names (for the prompt)
+//   limits: max_step_px=200, max_steps=20, max_total_px=800, done_px=8
+//   deadline_s: 5
+//   thinking: plan_and_check                             off | plan_and_check | on
+//   min_confidence: 0.5
+const DEFAULT_LIMITS = { max_step_px: 200, max_steps: 20, max_total_px: 800, done_px: 8 };
+
+function listOf(v) { return String(v || '').split(',').map(x => x.trim()).filter(Boolean); }
+function pairsOf(v) {
+  const out = {};
+  for (const part of String(v || '').split(/[,;]/)) {
+    const m = /^\s*([a-z][a-z0-9_]*)\s*=\s*([A-Za-z0-9_.-]+)\s*$/.exec(part);
+    if (m) out[m[1]] = m[2];
+  }
+  return out;
+}
+
+// The live spec of a skill's frontmatter fields, or null when the skill is not live.
+// Throws an Error with a plain message when a field is wrong (Setup -> Skills shows it).
+function specOf(fields) {
+  if (!fields || String(fields.live || '').toLowerCase() !== 'true') return null;
+  const actions = [...new Set([...listOf(fields.actions), 'none', 'stop'])];
+  if (actions.some(a => !ACTION_RE.test(a))) throw new Error('actions: names of lowercase letters, digits and "_", separated by commas.');
+  const moves = pairsOf(fields.moves);
+  for (const a of Object.keys(moves)) if (!actions.includes(a)) throw new Error(`moves: "${a}" is not one of the actions.`);
+  const img = String(fields.image || '1024 jpeg 90').trim().split(/\s+/);
+  const image = { max_side: Number(img[0]), format: (img[1] || 'jpeg').toLowerCase(), quality: Number(img[2] || 90) };
+  if (!Number.isInteger(image.max_side) || image.max_side < 128 || image.max_side > 4096) throw new Error('image: the first value is the longest side in pixels, 128 to 4096.');
+  if (!['jpeg', 'png', 'webp'].includes(image.format)) throw new Error('image: the format is jpeg, png or webp.');
+  if (!Number.isInteger(image.quality) || image.quality < 50 || image.quality > 100) throw new Error('image: the quality is 50 to 100.');
+  const limits = { ...DEFAULT_LIMITS };
+  for (const [k, v] of Object.entries(pairsOf(fields.limits))) {
+    if (!(k in DEFAULT_LIMITS)) throw new Error(`limits: "${k}" is not a known limit (${Object.keys(DEFAULT_LIMITS).join(', ')}).`);
+    const n = Number(v);
+    if (!(n > 0) || n > 100000) throw new Error(`limits: ${k} must be a positive number.`);
+    limits[k] = n;
+  }
+  const deadline = fields.deadline_s ? Number(fields.deadline_s) : 5;
+  if (!(deadline >= 1 && deadline <= 60)) throw new Error('deadline_s: 1 to 60 seconds.');
+  const thinking = String(fields.thinking || 'plan_and_check').trim();
+  if (!THINKING.includes(thinking)) throw new Error(`thinking: one of ${THINKING.join(', ')}.`);
+  const minConfidence = fields.min_confidence ? Number(fields.min_confidence) : 0.5;
+  if (!(minConfidence >= 0 && minConfidence <= 1)) throw new Error('min_confidence: 0 to 1.');
+  const measurements = listOf(fields.measurements);
+  if (measurements.some(m => !MEASURE_RE.test(m))) throw new Error('measurements: names of lowercase letters, digits and "_".');
+  const target = String(fields.target || 'screen_centre').trim();
+  if (!MEASURE_RE.test(target)) throw new Error('target: a measurement name.');
+  return { actions, moves, target, image, limits, deadline_s: deadline, thinking, min_confidence: minConfidence, measurements };
+}
+
+// ---- the reply schema -----------------------------------------------------------------------
+function replySchema(spec) {
+  return {
+    type: 'object',
+    additionalProperties: false,
+    required: ['observation', 'advice', 'action', 'confidence', 'done', 'stop_reason'],
+    properties: {
+      observation: { type: 'string' },
+      advice: { type: 'string' },
+      action: {
+        type: 'object',
+        additionalProperties: false,
+        required: ['type', 'gain'],
+        properties: { type: { type: 'string', enum: spec.actions }, gain: { type: 'number' } }
+      },
+      confidence: { type: 'number' },
+      done: { type: 'boolean' },
+      stop_reason: { type: ['string', 'null'], enum: [...MODEL_STOPS, null] }
+    }
+  };
+}
+
+// ---- sessions -------------------------------------------------------------------------------
+const sessions = new Map();
+
+function sweep() {
+  const now = Date.now();
+  for (const [id, s] of sessions) if (now - s.lastAt > IDLE_MS && !s.busy) { sessions.delete(id); logEvent(s, 'close', { code: 'idle' }); }
+}
+setInterval(sweep, 60000).unref();
+
+let poolRef = null;
+async function logRow(r) {
+  if (!poolRef) return;
+  try {
+    await poolRef.query(
+      `INSERT INTO ai_live_log (session_id, event, turn, service, user_id, operator, instrument, skill, keyword, think, frame_seq, frames,
+         action_type, dx, dy, gain, confidence, done, stop_reason, status, code, prompt_tokens, completion_tokens, first_token_ms, duration_ms)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      [r.session, r.event, r.turn ?? null, r.service, r.userId, r.operator || null, r.instrument, r.skill, r.keyword || null, r.think || null,
+        r.frameSeq ?? null, r.frames ?? null, r.actionType || null, r.dx ?? null, r.dy ?? null, r.gain ?? null, r.confidence ?? null,
+        r.done === undefined || r.done === null ? null : (r.done ? 1 : 0), r.stopReason || null, r.status, r.code || null,
+        r.tokensIn ?? null, r.tokensOut ?? null, r.firstTokenMs ?? null, r.ms ?? null]
+    );
+  } catch (err) {
+    console.error('[ai] could not log a live turn');
+  }
+}
+function logEvent(s, event, extra = {}) {
+  return logRow({ session: s.id, event, service: s.service, userId: s.user.id, operator: s.operator, instrument: s.instrument, skill: s.skill.name, keyword: s.keyword, status: 'ok', ...extra });
+}
+
+function publicView(s) {
+  return {
+    session: s.id, skill: s.skill.name, instrument: s.instrument, operator: s.operator, model: s.keyword,
+    image: s.spec.image, deadline_s: s.spec.deadline_s, thinking: s.spec.thinking, actions: s.spec.actions, limits: s.spec.limits,
+    turns: s.turns.length, steps: s.steps, moved_px: round(s.moved), busy: s.busy, opened_at: new Date(s.createdAt).toISOString()
+  };
+}
+
+// The live skill `name`, switched on and allowed at `level`, with its spec.
+async function liveSkill(pool, level, name) {
+  let v;
+  try { v = await skillsLib.view(pool, level, name); } catch (err) {
+    throw new JobError(404, 'no_skill', `There is no switched-on skill "${name}" for this user's level.`);
+  }
+  const p = skillsLib.parse(v.content);
+  let spec;
+  try { spec = specOf(p.fields); } catch (err) { throw new JobError(409, 'bad_skill', `The skill ${name} has a wrong live field: ${err.message}`); }
+  if (!spec) throw new JobError(409, 'not_live', `The skill ${name} is not a live skill.`);
+  return { name: p.name, description: p.description, body: p.body, spec };
+}
+
+async function open(coreApi, req) {
+  poolRef = coreApi.pool;
+  const b = req.body && typeof req.body === 'object' ? req.body : {};
+  if (typeof b.skill !== 'string' || !/^[a-z0-9-]{1,64}$/.test(b.skill)) throw bad('skill', 'skill: the live skill\'s name.');
+  if (typeof b.instrument !== 'string' || !REF_RE.test(b.instrument)) throw bad('instrument', 'instrument: 1 to 200 letters, digits or . _ : @ / -.');
+  if (typeof b.requestedBy !== 'string' || !USERNAME_RE.test(b.requestedBy)) throw bad('requestedBy', 'requestedBy: the username the session runs as.');
+  const operator = b.operator === undefined || b.operator === null ? null : String(b.operator).replace(/[^\P{Cc}]/gu, ' ').trim().slice(0, 100) || null;
+  sweep();
+  if (sessions.size >= MAX_SESSIONS) throw new JobError(503, 'busy', 'Too many live sessions are open.', { retry_after_s: 30, reason: 'sessions_full' });
+
+  const user = await coreApi.findServiceUser(req, { username: b.requestedBy }).catch(() => null);
+  if (!user) throw new JobError(403, 'forbidden', 'This user does not exist, cannot sign in, or may not use the AI module.');
+  const level = await safety.levelFor(coreApi, user);
+  const skill = await liveSkill(coreApi.pool, level, b.skill);
+  if (gens.held()) throw new JobError(503, 'busy', 'The AI model is being changed.', { retry_after_s: 60, reason: 'switching' });
+  let o;
+  try { o = await requireReady(coreApi); } catch (err) { throw new JobError(503, 'busy', 'The AI is not ready.', { retry_after_s: 60, reason: err.code || 'not_ready' }); }
+  const caps = o.model ? o.model.capabilities : [];
+  if (!caps.includes('vision')) throw new JobError(409, 'model_unavailable', `The loaded model (${o.keyword}) cannot read images.`, { loaded: o.keyword });
+
+  const s = {
+    id: randomUUID(), service: req.service.name, user: { id: user.id, username: user.username }, level, operator, instrument: b.instrument,
+    skill, spec: skill.spec, keyword: o.keyword, ready: { o, at: Date.now() }, createdAt: Date.now(), lastAt: Date.now(),
+    turns: [], lastTurn: 0, steps: 0, moved: 0, busy: false, issued: null
+  };
+  sessions.set(s.id, s);
+  await logEvent(s, 'open');
+  return publicView(s);
+}
+
+function find(req) {
+  const s = sessions.get(String(req.params.id || ''));
+  if (!s || s.service !== req.service.name) throw new JobError(404, 'not_found', 'There is no such live session (closed, or idle for 10 minutes).');
+  return s;
+}
+function get(req) { return publicView(find(req)); }
+async function close(req) {
+  const s = find(req);
+  if (s.abort) s.abort.abort();
+  sessions.delete(s.id);
+  await logEvent(s, 'close', { code: 'closed' });
+}
+
+// ---- one turn -------------------------------------------------------------------------------
+function point(v) {
+  if (!v || typeof v !== 'object') return null;
+  const x = num(v.x); const y = num(v.y);
+  return x === null || y === null ? null : { x, y };
+}
+
+function parseTurn(b, s, limits) {
+  if (!Number.isInteger(b.turn) || b.turn < 1) throw bad('turn', 'turn: 1, 2, 3, ... in order.');
+  if (b.turn <= s.lastTurn) throw new JobError(409, 'old_turn', `Turn ${b.turn} was already answered; the next is ${s.lastTurn + 1}.`);
+  const list = Array.isArray(b.frames) ? b.frames : (b.frame ? [b.frame] : []);
+  if (!list.length || list.length > MAX_FRAMES) throw bad('frames', `frames: 1 or ${MAX_FRAMES} frames, newest last.`);
+  const frames = list.map((f, i) => {
+    const data = f && typeof f.data === 'string' ? f.data : null;
+    const m = data && IMAGE_RE.exec(data);
+    if (!m) throw bad('frames', `Frame ${i + 1}: data must be a data: URL (JPEG, PNG or WebP, base64).`);
+    const size = Buffer.from(m[2], 'base64').length;
+    if (!size) throw bad('frames', `Frame ${i + 1} is empty.`);
+    if (size > limits.maxImageMB * MB) throw new JobError(413, 'too_large', `A frame is larger than ${limits.maxImageMB} MB.`);
+    const w = num(f.width); const h = num(f.height);
+    if (!(w > 0 && h > 0)) throw bad('frames', `Frame ${i + 1}: width and height of the frame as measured (the pixels of the measurements).`);
+    return { seq: Number.isInteger(f.seq) ? f.seq : null, time: typeof f.time === 'string' ? f.time.slice(0, 40) : null, width: w, height: h, url: data };
+  });
+  const measurements = b.measurements && typeof b.measurements === 'object' && !Array.isArray(b.measurements) ? b.measurements : null;
+  if (!measurements) throw bad('measurements', 'measurements: the instrument\'s numbers for the newest frame (an object; an empty object when it measured nothing).');
+  const think = b.think === undefined || b.think === null || b.think === false ? 'off' : (b.think === 'low' ? 'low' : (b.think === true ? 'on' : null));
+  if (!think) throw bad('think', 'think: false, true or "low".');
+  if (think !== 'off' && s.spec.thinking === 'off') throw bad('think', `The skill ${s.skill.name} never thinks.`);
+  const text = typeof b.text === 'string' ? b.text.trim().slice(0, 1000) : '';
+  return {
+    turn: b.turn, frames, measurements, think, text,
+    state: b.state && typeof b.state === 'object' && !Array.isArray(b.state) ? b.state : {},
+    lastAction: b.last_action && typeof b.last_action === 'object' && !Array.isArray(b.last_action) ? b.last_action : null
+  };
+}
+
+// Where the target is, in pixels of the newest frame.
+function targetOf(t, spec) {
+  const f = t.frames[t.frames.length - 1];
+  const p = point(t.measurements[spec.target]);
+  if (!p) return { x: f.width / 2, y: f.height / 2, from: 'the frame centre' };
+  // fractions of the picture (0..1) or pixels
+  const frac = p.x >= 0 && p.x <= 1 && p.y >= 0 && p.y <= 1;
+  return { x: frac ? p.x * f.width : p.x, y: frac ? p.y * f.height : p.y, from: spec.target };
+}
+
+// The offsets (target - measured point) for each moving action, in pixels.
+function offsetsOf(t, spec) {
+  const target = targetOf(t, spec);
+  const out = {};
+  for (const [action, measure] of Object.entries(spec.moves)) {
+    const p = point(t.measurements[measure]);
+    out[action] = p ? { dx: target.x - p.x, dy: target.y - p.y, from: measure } : null;
+  }
+  return { target, offsets: out };
+}
+
+// Plain JSON for the model: rounded numbers, no huge blobs.
+function compact(v, depth = 0) {
+  if (depth > 3) return undefined;
+  if (typeof v === 'number') return Number.isFinite(v) ? round(v, 3) : undefined;
+  if (typeof v === 'string') return v.slice(0, 200);
+  if (typeof v === 'boolean' || v === null) return v;
+  if (Array.isArray(v)) return v.slice(0, 20).map(x => compact(x, depth + 1));
+  if (typeof v === 'object') {
+    const out = {};
+    for (const [k, x] of Object.entries(v).slice(0, 40)) { const c = compact(x, depth + 1); if (c !== undefined) out[k] = c; }
+    return out;
+  }
+  return undefined;
+}
+
+const RULES = `You are the facility AI, deciding one step at a time for an instrument's live camera.
+Each turn gives the newest frame (and sometimes the one before it) and the instrument's own measurements.
+Rules:
+- The positions are measured by the instrument. Use its numbers; never estimate positions from the picture yourself.
+- Look at the frame to judge what the numbers cannot: is the feature visible, whole, saturated, round, sharp, or odd?
+- Choose one action from the allowed list. For a moving action give "gain" from 0 to 1: the fraction of the measured
+  offset to move now (1 = all of it, less when unsure or close). The system computes the step from the offset.
+- "done": true only when the skill's goal is reached. Then the action is "none" and stop_reason "done".
+- If the feature is not visible or the measurements look wrong, action "none" and stop_reason "not_visible".
+- If the operator must act, action "none" and stop_reason "operator", and say what to do in "advice".
+- "confidence" from 0 to 1. "observation": at most 12 words. "advice": empty ("") unless the operator must do
+  something, then at most 20 words. Every word costs time: the instrument waits for this answer.
+- Answer only with the JSON object.`;
+
+function messagesFor(s, t, geo) {
+  const sys = `${dateLine(null)}\n\n${RULES}\n\nThe skill: ${s.skill.name}\n${s.skill.body}`;
+  const msgs = [{ role: 'system', content: sys }];
+  for (const h of s.turns.slice(-HISTORY)) {
+    msgs.push({ role: 'user', content: `Turn ${h.turn} (frame not shown again): ${JSON.stringify(h.facts)}` });
+    msgs.push({ role: 'assistant', content: JSON.stringify(h.reply) });
+  }
+  const allowed = s.spec.actions.join(', ');
+  const facts = {
+    turn: t.turn,
+    measurements: compact(t.measurements),
+    state: compact(t.state),
+    last_action: t.lastAction ? compact(t.lastAction) : null,
+    target: { x: round(geo.target.x), y: round(geo.target.y), from: geo.target.from },
+    offsets_px: Object.fromEntries(Object.entries(geo.offsets).map(([a, o]) => [a, o ? { dx: round(o.dx), dy: round(o.dy), distance: round(Math.hypot(o.dx, o.dy)), of: o.from } : null])),
+    limits: { done_px: s.spec.limits.done_px, max_step_px: s.spec.limits.max_step_px, steps_left: Math.max(0, s.spec.limits.max_steps - s.steps) },
+    allowed_actions: allowed,
+    ...(t.text ? { operator_note: t.text } : {})
+  };
+  const f = t.frames[t.frames.length - 1];
+  const content = [];
+  if (t.frames.length > 1) content.push({ type: 'text', text: 'The frame before:' }, { type: 'image_url', image_url: { url: t.frames[0].url } }, { type: 'text', text: 'The newest frame:' });
+  content.push({ type: 'image_url', image_url: { url: f.url } });
+  content.push({ type: 'text', text: `Measurements and state of the newest frame (${f.width} x ${f.height} px):\n${JSON.stringify(facts)}\nAllowed actions: ${allowed}. Answer with the JSON object.` });
+  msgs.push({ role: 'user', content });
+  return { msgs, facts };
+}
+
+// The model's reply, checked and turned into the reply for the agent.
+function finish(s, t, geo, raw) {
+  let r;
+  try { r = JSON.parse(raw); } catch (err) { r = null; }
+  const f = t.frames[t.frames.length - 1];
+  const out = {
+    frame_id: f.seq, skill: s.skill.name, turn: t.turn, observation: '', advice: '',
+    action: { type: 'none', dx: 0, dy: 0, units: 'px', gain: 0 }, confidence: 0, done: false, stop_reason: null
+  };
+  if (!r || typeof r !== 'object' || !r.action || typeof r.action !== 'object') {
+    out.stop_reason = 'error';
+    out.observation = 'The AI\'s reply could not be read.';
+    return out;
+  }
+  out.observation = String(r.observation || '').replace(/\s+/g, ' ').trim().slice(0, 400);
+  out.advice = String(r.advice || '').replace(/\s+/g, ' ').trim().slice(0, 400);
+  out.confidence = Math.max(0, Math.min(1, num(r.confidence) ?? 0));
+  const type = s.spec.actions.includes(r.action.type) ? r.action.type : null;
+  if (!type) { out.stop_reason = 'error'; return out; }
+  const gain = Math.max(0, Math.min(1, num(r.action.gain) ?? 0));
+  if (r.done === true || r.stop_reason === 'done') { out.done = true; out.stop_reason = 'done'; return out; }
+  if (MODEL_STOPS.includes(r.stop_reason)) { out.stop_reason = r.stop_reason; return out; }
+  if (type === 'stop') { out.action.type = 'stop'; out.stop_reason = 'operator'; return out; }
+  if (type === 'none') return out;
+  if (out.confidence < s.spec.min_confidence) { out.stop_reason = 'low_confidence'; return out; }
+  const L = s.spec.limits;
+  if (s.spec.moves[type] !== undefined) {
+    const o = geo.offsets[type];
+    if (!o) { out.stop_reason = 'not_visible'; out.observation = out.observation || `No ${s.spec.moves[type]} was measured.`; return out; }
+    // Advice moves nothing: the operator gets the whole offset, whatever the gain.
+    if (isAdvice(type)) { out.action = { type, dx: round(o.dx, 2), dy: round(o.dy, 2), units: 'px', gain: 1 }; return out; }
+    // Already within the done distance: no step (the model decides when the skill is done).
+    if (Math.hypot(o.dx, o.dy) <= L.done_px) return out;
+    let dx = o.dx * gain; let dy = o.dy * gain;
+    const len = Math.hypot(dx, dy);
+    if (len > L.max_step_px) { dx *= L.max_step_px / len; dy *= L.max_step_px / len; }
+    const step = Math.hypot(dx, dy);
+    if (s.steps >= L.max_steps || s.moved + step > L.max_total_px) { out.stop_reason = 'limit'; return out; }
+    out.action = { type, dx: round(dx, 2), dy: round(dy, 2), units: 'px', gain: round(gain, 2) };
+    return out;
+  }
+  // an action that moves nothing measured (advice to the operator, for example)
+  out.action = { type, dx: 0, dy: 0, units: 'px', gain: round(gain, 2) };
+  return out;
+}
+
+async function turn(coreApi, req) {
+  poolRef = coreApi.pool;
+  const s = find(req);
+  if (s.busy) throw new JobError(409, 'turn_busy', 'The last turn of this session is still being answered.');
+  s.busy = true;
+  s.lastAt = Date.now();
+  const startedAt = Date.now();
+  const log = { session: s.id, event: 'turn', service: s.service, userId: s.user.id, operator: s.operator, instrument: s.instrument, skill: s.skill.name };
+  try {
+    const limits = await getLimits(coreApi.pool);
+    const t = parseTurn(req.body && typeof req.body === 'object' ? req.body : {}, s, limits);
+    Object.assign(log, { turn: t.turn, think: t.think, frameSeq: t.frames[t.frames.length - 1].seq, frames: t.frames.length });
+    if (gens.held()) throw new JobError(503, 'busy', 'The AI model is being changed.', { retry_after_s: 60, reason: 'switching' });
+    if (Date.now() - s.ready.at > READY_EVERY_MS) {
+      try { s.ready = { o: await requireReady(coreApi), at: Date.now() }; } catch (err) {
+        throw new JobError(503, 'busy', 'The AI is not ready.', { retry_after_s: 60, reason: err.code || 'not_ready' });
+      }
+    }
+    const o = s.ready.o;
+    s.keyword = o.keyword;
+    log.keyword = o.keyword;
+    const caps = o.model ? o.model.capabilities : [];
+    if (!caps.includes('vision')) throw new JobError(409, 'model_unavailable', `The loaded model (${o.keyword}) cannot read images.`, { loaded: o.keyword });
+
+    // The operator's note is what a person typed: the guard reads it, as in the chat.
+    const sset = await safety.getSettings(coreApi.pool);
+    const pol = safety.policy(sset, s.level);
+    if (pol.guard && t.text) {
+      const g = await safety.guard(o.cfg, [{ role: 'user', content: t.text }]);
+      if (g.configured && g.ok && (safety.isUnsafe(g) || safety.isSelfHarm(g))) throw new JobError(422, 'guard_refused', 'The safety check refused the operator\'s note.');
+    }
+
+    const geo = offsetsOf(t, s.spec);
+    const { msgs, facts } = messagesFor(s, t, geo);
+    const body = {
+      model: o.vllm.modelId, messages: msgs, max_tokens: t.think === 'off' ? 400 : 6000, temperature: t.think === 'off' ? 0.2 : 0.6,
+      response_format: { type: 'json_schema', json_schema: { name: 'live_reply', schema: replySchema(s.spec), strict: true } }
+    };
+    if (caps.includes('thinking')) {
+      body.chat_template_kwargs = t.think === 'off' ? { enable_thinking: false } : (t.think === 'low' ? { enable_thinking: true, reasoning_effort: 'low' } : { enable_thinking: true });
+    }
+    const deadline = t.think === 'off' ? s.spec.deadline_s : THINK_DEADLINE_S;
+    s.abort = new AbortController();
+    let timedOut = false;
+    const timer = setTimeout(() => { timedOut = true; s.abort.abort(); }, deadline * 1000);
+    let text = '';
+    let firstAt = null;
+    try {
+      await vllm.streamChat(o.cfg, body, {
+        signal: s.abort.signal,
+        onDelta: (d) => { if ((d.content || d.reasoning) && !firstAt) firstAt = Date.now(); if (d.content) text += d.content; },
+        onUsage: (u) => { log.tokensIn = u.prompt_tokens; log.tokensOut = u.completion_tokens; }
+      });
+    } catch (err) {
+      if (timedOut) {
+        const f = t.frames[t.frames.length - 1];
+        s.lastTurn = t.turn;
+        log.status = 'timeout';
+        return { frame_id: f.seq, skill: s.skill.name, turn: t.turn, observation: 'The AI took too long for this frame.', advice: '', action: { type: 'none', dx: 0, dy: 0, units: 'px', gain: 0 }, confidence: 0, done: false, stop_reason: 'timeout', model: o.keyword, latency_ms: Date.now() - startedAt };
+      }
+      throw new JobError(502, 'model_error', err.vllmStatus === 400 ? 'The model refused this turn (a bad image, or too long).' : 'The AI could not be reached.');
+    } finally {
+      clearTimeout(timer);
+      s.abort = null;
+      log.firstTokenMs = firstAt ? firstAt - startedAt : null;
+    }
+    const at = text.indexOf('</think>');
+    if (at >= 0) text = text.slice(at + 8);
+    const reply = finish(s, t, geo, text.trim());
+    if (pol.guard && (reply.observation || reply.advice)) {
+      const g = await safety.guard(o.cfg, [{ role: 'user', content: t.text || '(live camera turn)' }, { role: 'assistant', content: `${reply.observation}\n${reply.advice}` }]);
+      if (g.configured && g.ok && safety.isUnsafe(g)) { reply.observation = ''; reply.advice = ''; reply.action = { type: 'none', dx: 0, dy: 0, units: 'px', gain: 0 }; reply.stop_reason = 'error'; }
+    }
+    // Moving actions count once issued; the agent's last_action says if it refused one.
+    if ((reply.action.dx || reply.action.dy) && !isAdvice(reply.action.type)) { s.steps += 1; s.moved += Math.hypot(reply.action.dx, reply.action.dy); }
+    s.lastTurn = t.turn;
+    s.turns.push({ turn: t.turn, facts, reply: { observation: reply.observation, action: reply.action, confidence: reply.confidence, done: reply.done, stop_reason: reply.stop_reason } });
+    if (s.turns.length > HISTORY) s.turns.splice(0, s.turns.length - HISTORY);
+    Object.assign(log, { actionType: reply.action.type, dx: reply.action.dx, dy: reply.action.dy, gain: reply.action.gain, confidence: reply.confidence, done: reply.done, stopReason: reply.stop_reason, status: 'ok' });
+    return { ...reply, model: o.keyword, latency_ms: Date.now() - startedAt };
+  } catch (err) {
+    log.status = 'failed';
+    log.code = err.code || 'internal';
+    throw err;
+  } finally {
+    s.busy = false;
+    s.lastAt = Date.now();
+    log.ms = Date.now() - startedAt;
+    if (log.turn !== undefined) logRow(log);
+  }
+}
+
+module.exports = { open, turn, get, close, specOf, replySchema, finish, offsetsOf, STOP_REASONS, _sessions: sessions };

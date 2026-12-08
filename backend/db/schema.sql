@@ -336,3 +336,37 @@ CREATE TABLE IF NOT EXISTS ai_drafts (
   KEY idx_ai_drafts_user (user_id, caller, experiment_id),
   KEY idx_ai_drafts_created (created_at)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+-- Live camera sessions (lib/live.js): one row when a session opens or closes, and one per turn.
+-- Never the frames, the operator's note or the model's text.
+CREATE TABLE IF NOT EXISTS ai_live_log (
+  id BIGINT NOT NULL AUTO_INCREMENT PRIMARY KEY,
+  session_id CHAR(36) NOT NULL,
+  event VARCHAR(8) NOT NULL,
+  turn INT NULL,
+  service VARCHAR(32) NOT NULL,
+  user_id BIGINT NOT NULL,
+  operator VARCHAR(100) NULL,
+  instrument VARCHAR(200) NOT NULL,
+  skill VARCHAR(64) NOT NULL,
+  keyword VARCHAR(64) NULL,
+  think VARCHAR(4) NULL,
+  frame_seq BIGINT NULL,
+  frames TINYINT NULL,
+  action_type VARCHAR(32) NULL,
+  dx DOUBLE NULL,
+  dy DOUBLE NULL,
+  gain DOUBLE NULL,
+  confidence DOUBLE NULL,
+  done TINYINT NULL,
+  stop_reason VARCHAR(16) NULL,
+  status VARCHAR(16) NOT NULL,
+  code VARCHAR(32) NULL,
+  prompt_tokens INT NULL,
+  completion_tokens INT NULL,
+  first_token_ms INT NULL,
+  duration_ms INT NULL,
+  created_at DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
+  KEY idx_ai_live_log_session (session_id, turn),
+  KEY idx_ai_live_log_created (created_at)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;

@@ -152,9 +152,17 @@ function parse(content) {
   return {
     name: unquote(fields.name), description: unquote(fields.description).replace(/^[>|]-?\s*/, ''), body: m[2].trim(),
     command: unquote(fields.command).replace(/^\//, '').toLowerCase(), groups: groupsOf(unquote(fields.groups)),
-    when: unquote(fields.when), examples: examples.filter(Boolean)
+    when: unquote(fields.when), examples: examples.filter(Boolean),
+    // every frontmatter field, unquoted (live skills read theirs from here: lib/live.js)
+    fields: Object.fromEntries(Object.entries(fields).map(([k, v]) => [k, unquote(v)]))
   };
 }
+
+// A live skill (frontmatter "live: true") is only for live camera sessions (lib/live.js):
+// never listed, loaded or started in the chat.
+const isLive = (content) => {
+  try { return String(parse(content).fields.live || '').toLowerCase() === 'true'; } catch (err) { return false; }
+};
 
 function check({ content, tag, files, audience }) {
   const text = String(content || '').replace(/\r\n?/g, '\n');
@@ -172,6 +180,9 @@ function check({ content, tag, files, audience }) {
   }
   if (p.description.length > MAX.description) throw new HttpError(400, 'bad_description', `The description is longer than ${MAX.description} characters.`);
   if (!p.body) throw new HttpError(400, 'no_body', 'The steps are missing: write them below the frontmatter.');
+  if (isLive(text)) {
+    try { require('./live').specOf(p.fields); } catch (err) { throw new HttpError(400, 'bad_live', `Live skill: ${err.message}`); }
+  }
   const cleanAudience = LEVELS.includes(norm(audience)) ? norm(audience) : 'standard';
   const cleanTag = tag === null || tag === undefined || tag === '' ? null : String(tag).trim().toLowerCase();
   if (cleanTag !== null && !TAG_RE.test(cleanTag)) throw new HttpError(400, 'bad_tag', 'A module tag is lowercase letters, digits, "-" or "_", at most 32 characters.');
@@ -350,7 +361,7 @@ async function setAlwaysOn(pool, value, userId) {
 
 async function quick(pool, level = 'standard') {
   const rows = await pool.query('SELECT name, description, content FROM ai_skills WHERE enabled = 1 AND audience IN (?) ORDER BY name', [levelsFor(level)]);
-  const skills = rows.map(r => ({ name: r.name, description: r.description, ...quickOf(r.content) }));
+  const skills = rows.filter(r => !isLive(r.content)).map(r => ({ name: r.name, description: r.description, ...quickOf(r.content) }));
   const always = new Set((await alwaysOn(pool)).map(g => g.toLowerCase()));
   const groups = new Map();
   for (const s of skills) for (const g of s.groups) { const k = g.toLowerCase(); if (!groups.has(k)) groups.set(k, { name: g, skills: [], alwaysOn: always.has(k) }); groups.get(k).skills.push(s.name); }
@@ -371,7 +382,7 @@ async function view(pool, level, name) {
 // The skill started with "/command": its name and steps, or null. The use is logged like load_skill.
 async function byCommand(pool, level, command, ctx) {
   const rows = await pool.query('SELECT id, name, content FROM ai_skills WHERE enabled = 1 AND audience IN (?)', [levelsFor(level)]);
-  const r = rows.find(x => quickOf(x.content).command === String(command).toLowerCase());
+  const r = rows.find(x => !isLive(x.content) && quickOf(x.content).command === String(command).toLowerCase());
   if (!r) return null;
   const files = await pool.query('SELECT name, CHAR_LENGTH(content) AS chars FROM ai_skill_files WHERE skill_id = ? ORDER BY name', [r.id]);
   if (ctx) await logUse(ctx, r.name, null).catch(() => {});
@@ -386,7 +397,8 @@ async function byCommand(pool, level, command, ctx) {
 async function forAnswer(pool, level = 'standard', groups = [], question = '') {
   // stored values of both the old and the new levels
   const levels = levelsFor(level);
-  const all = await pool.query('SELECT id, name, description, content FROM ai_skills WHERE enabled = 1 AND audience IN (?) ORDER BY name', [levels]);
+  const all = (await pool.query('SELECT id, name, description, content FROM ai_skills WHERE enabled = 1 AND audience IN (?) ORDER BY name', [levels]))
+    .filter(r => !isLive(r.content));
   const always = new Set((await alwaysOn(pool)).map(g => g.toLowerCase()));
   // A button group (cryoEM) puts its skills first, with the skill-first rule; an always-on
   // group (General) only makes sure its skills are always listed (name and description).
@@ -522,9 +534,10 @@ async function forAnswer(pool, level = 'standard', groups = [], question = '') {
 // administrator adds one on Setup -> Skills; after that it is an ordinary skill.
 const READY_DIR = require('path').join(__dirname, '..', 'skills');
 // A folder of the skill's name (backend/skills/<name>/) holds its reference files.
-const READY_TAGS = { 'pdb-structure-gif': 'mx', 'cryosparc-standard-pipeline': 'cryoem', 'cryosparc-picking-2d': 'cryoem', 'cryosparc-ab-initio-refine': 'cryoem', 'cryosparc-validation': 'cryoem', 'cryoem-microscope': 'cryoem', 'cryoem-camera': 'cryoem', 'cryosparc-troubleshoot': 'cryoem', 'cryosparc-parameters': 'cryoem', 'cryosparc-assess': 'cryoem', 'cryoem-methods': 'cryoem', 'structure-literature-check': 'literature', 'mff-database': 'database', 'structural-biology-writing': 'writing' };
+const READY_TAGS = { 'pdb-structure-gif': 'mx', 'cryosparc-standard-pipeline': 'cryoem', 'cryosparc-picking-2d': 'cryoem', 'cryosparc-ab-initio-refine': 'cryoem', 'cryosparc-validation': 'cryoem', 'cryoem-microscope': 'cryoem', 'cryoem-camera': 'cryoem', 'cryosparc-troubleshoot': 'cryoem', 'cryosparc-parameters': 'cryoem', 'cryosparc-assess': 'cryoem', 'cryoem-methods': 'cryoem', 'structure-literature-check': 'literature', 'mff-database': 'database', 'structural-biology-writing': 'writing', 'beam-centre': 'live', 'c2-centre': 'live' };
 // Database knowledge is for developers and administrators only (the user's rule).
-const READY_AUDIENCE = { 'mff-database': 'advanced' };
+// Live camera skills run as an instrument's AI user (lib/live.js), never in a person's chat.
+const READY_AUDIENCE = { 'mff-database': 'advanced', 'beam-centre': 'advanced', 'c2-centre': 'advanced' };
 function ready() {
   const fs = require('fs');
   const path = require('path');
@@ -537,4 +550,4 @@ function ready() {
   });
 }
 
-module.exports = { MAX, TEMPLATE, parse, check, list, get, save, setEnabled, remove, forAnswer, ready, versions, version, restore, quick, byCommand, view, score, groupPick, missingTools, toolsNeeded, SKILL_TOOLS, alwaysOn, setAlwaysOn, COMMAND_RE };
+module.exports = { MAX, TEMPLATE, parse, isLive, check, list, get, save, setEnabled, remove, forAnswer, ready, versions, version, restore, quick, byCommand, view, score, groupPick, missingTools, toolsNeeded, SKILL_TOOLS, alwaysOn, setAlwaysOn, COMMAND_RE };

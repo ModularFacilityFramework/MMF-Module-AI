@@ -5,6 +5,7 @@
 // the manifest key and would let a signed-in person through without it.
 const express = require('express');
 const jobs = require('../lib/jobs');
+const live = require('../lib/live');
 
 const SERVICE = 'nucleo';
 
@@ -36,6 +37,20 @@ module.exports = function buildInternalRouter(coreApi) {
   });
   router.get('/internal/status', serviceOnly, (req, res) => {
     jobs.status(coreApi).then(s => res.json(s)).catch(err => reply(res, err));
+  });
+  // Live camera sessions (lib/live.js): open, one turn per decision, state, close.
+  const json = express.json({ limit: '40mb' });
+  router.post('/internal/live', serviceOnly, json, (req, res) => {
+    live.open(coreApi, req).then(s => res.status(201).json(s)).catch(err => reply(res, err));
+  });
+  router.post('/internal/live/:id/turns', serviceOnly, json, (req, res) => {
+    live.turn(coreApi, req).then(r => res.json(r)).catch(err => reply(res, err));
+  });
+  router.get('/internal/live/:id', serviceOnly, (req, res) => {
+    try { res.json(live.get(req)); } catch (err) { reply(res, err); }
+  });
+  router.delete('/internal/live/:id', serviceOnly, (req, res) => {
+    live.close(req).then(() => res.status(204).end()).catch(err => reply(res, err));
   });
   // Anything else under /internal: not found, in the same error format.
   router.all(/^\/internal(\/|$)/, serviceOnly, (req, res) => reply(res, new jobs.JobError(404, 'not_found', 'There is no such route.')));
