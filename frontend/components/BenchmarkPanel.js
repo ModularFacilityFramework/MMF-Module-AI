@@ -3,6 +3,7 @@
 // (ai.setup.benchmark.view, ai.setup.benchmark.draft).
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import SortedTable from './SortedTable';
+import LiveBench from './LiveBench';
 import * as S from './styles';
 import { formatDateTime } from './dates';
 
@@ -285,6 +286,8 @@ function BenchmarkPanel({ coreApi }) {
 
       <div style={{ ...S.heading, cursor: 'pointer' }} onClick={() => set({ promptsOpen: !view.promptsOpen })}>{view.promptsOpen ? '▾' : '▸'} Questions ({data.prompts.filter(p => p.enabled).length} in use)</div>
       {view.promptsOpen && <Prompts api={api} data={data} reload={load} usePageState={usePageState} />}
+
+      <LiveBench coreApi={coreApi} />
     </div>
   );
 }

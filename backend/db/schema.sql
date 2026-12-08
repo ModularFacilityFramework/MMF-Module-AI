@@ -370,3 +370,20 @@ CREATE TABLE IF NOT EXISTS ai_live_log (
   KEY idx_ai_live_log_session (session_id, turn),
   KEY idx_ai_live_log_created (created_at)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+-- Live-turn benchmark runs (lib/liveBench.js): per run the skill, model, thinking mode, score and
+-- times, and per case the verdict and the action (no frames, no model text).
+CREATE TABLE IF NOT EXISTS ai_live_bench_runs (
+  id BIGINT NOT NULL AUTO_INCREMENT PRIMARY KEY,
+  skill VARCHAR(64) NOT NULL,
+  keyword VARCHAR(64) NULL,
+  think VARCHAR(4) NOT NULL,
+  cases INT NOT NULL,
+  passed INT NOT NULL,
+  median_ms INT NULL,
+  p95_ms INT NULL,
+  results_json MEDIUMTEXT NOT NULL,
+  user_id BIGINT NOT NULL,
+  created_at DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
+  KEY idx_ai_live_bench_created (created_at)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;

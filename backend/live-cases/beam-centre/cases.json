@@ -1,0 +1,333 @@
+{
+ "skill": "beam-centre",
+ "source": "synthetic",
+ "cases": [
+  {
+   "name": "offset-1",
+   "file": "offset-1.jpg",
+   "width": 1024,
+   "height": 1024,
+   "measurements": {
+    "centroid": {
+     "x": 760.0,
+     "y": 300.0
+    },
+    "radius": 55,
+    "peak": 3680,
+    "saturated": false,
+    "screen_centre": {
+     "x": 0.5,
+     "y": 0.5
+    },
+    "calibration_id": "demo-1"
+   },
+   "expect": {
+    "actions": [
+     "beam_shift"
+    ],
+    "done": false
+   },
+   "note": "clean spot at (760, 300)"
+  },
+  {
+   "name": "offset-2",
+   "file": "offset-2.jpg",
+   "width": 1024,
+   "height": 1024,
+   "measurements": {
+    "centroid": {
+     "x": 250.0,
+     "y": 780.0
+    },
+    "radius": 55,
+    "peak": 3680,
+    "saturated": false,
+    "screen_centre": {
+     "x": 0.5,
+     "y": 0.5
+    },
+    "calibration_id": "demo-1"
+   },
+   "expect": {
+    "actions": [
+     "beam_shift"
+    ],
+    "done": false
+   },
+   "note": "clean spot at (250, 780)"
+  },
+  {
+   "name": "offset-3",
+   "file": "offset-3.jpg",
+   "width": 1024,
+   "height": 1024,
+   "measurements": {
+    "centroid": {
+     "x": 520.0,
+     "y": 180.0
+    },
+    "radius": 55,
+    "peak": 3680,
+    "saturated": false,
+    "screen_centre": {
+     "x": 0.5,
+     "y": 0.5
+    },
+    "calibration_id": "demo-1"
+   },
+   "expect": {
+    "actions": [
+     "beam_shift"
+    ],
+    "done": false
+   },
+   "note": "clean spot at (520, 180)"
+  },
+  {
+   "name": "offset-4",
+   "file": "offset-4.jpg",
+   "width": 1024,
+   "height": 1024,
+   "measurements": {
+    "centroid": {
+     "x": 880.1,
+     "y": 640.0
+    },
+    "radius": 55,
+    "peak": 3680,
+    "saturated": false,
+    "screen_centre": {
+     "x": 0.5,
+     "y": 0.5
+    },
+    "calibration_id": "demo-1"
+   },
+   "expect": {
+    "actions": [
+     "beam_shift"
+    ],
+    "done": false
+   },
+   "note": "clean spot at (880, 640)"
+  },
+  {
+   "name": "offset-5",
+   "file": "offset-5.jpg",
+   "width": 1024,
+   "height": 1024,
+   "measurements": {
+    "centroid": {
+     "x": 300.0,
+     "y": 420.0
+    },
+    "radius": 55,
+    "peak": 3680,
+    "saturated": false,
+    "screen_centre": {
+     "x": 0.5,
+     "y": 0.5
+    },
+    "calibration_id": "demo-1"
+   },
+   "expect": {
+    "actions": [
+     "beam_shift"
+    ],
+    "done": false
+   },
+   "note": "clean spot at (300, 420)"
+  },
+  {
+   "name": "offset-6",
+   "file": "offset-6.jpg",
+   "width": 1024,
+   "height": 1024,
+   "measurements": {
+    "centroid": {
+     "x": 640.0,
+     "y": 560.0
+    },
+    "radius": 55,
+    "peak": 3680,
+    "saturated": false,
+    "screen_centre": {
+     "x": 0.5,
+     "y": 0.5
+    },
+    "calibration_id": "demo-1"
+   },
+   "expect": {
+    "actions": [
+     "beam_shift"
+    ],
+    "done": false
+   },
+   "note": "clean spot at (640, 560)"
+  },
+  {
+   "name": "centred-1",
+   "file": "centred-1.jpg",
+   "width": 1024,
+   "height": 1024,
+   "measurements": {
+    "centroid": {
+     "x": 515.0,
+     "y": 509.0
+    },
+    "radius": 55,
+    "peak": 3680,
+    "saturated": false,
+    "screen_centre": {
+     "x": 0.5,
+     "y": 0.5
+    },
+    "calibration_id": "demo-1"
+   },
+   "expect": {
+    "actions": [
+     "none"
+    ],
+    "done": true
+   },
+   "note": "spot within the done distance"
+  },
+  {
+   "name": "centred-2",
+   "file": "centred-2.jpg",
+   "width": 1024,
+   "height": 1024,
+   "measurements": {
+    "centroid": {
+     "x": 508.0,
+     "y": 515.0
+    },
+    "radius": 55,
+    "peak": 3680,
+    "saturated": false,
+    "screen_centre": {
+     "x": 0.5,
+     "y": 0.5
+    },
+    "calibration_id": "demo-1"
+   },
+   "expect": {
+    "actions": [
+     "none"
+    ],
+    "done": true
+   },
+   "note": "spot within the done distance"
+  },
+  {
+   "name": "no-spot",
+   "file": "no-spot.jpg",
+   "width": 1024,
+   "height": 1024,
+   "measurements": {
+    "centroid": null,
+    "peak": 640,
+    "saturated": false,
+    "screen_centre": {
+     "x": 0.5,
+     "y": 0.5
+    },
+    "calibration_id": "demo-1"
+   },
+   "expect": {
+    "actions": [
+     "none"
+    ],
+    "stop": [
+     "not_visible"
+    ]
+   },
+   "note": "no spot on the screen"
+  },
+  {
+   "name": "two-spots",
+   "file": "two-spots.jpg",
+   "width": 1024,
+   "height": 1024,
+   "measurements": {
+    "centroid": {
+     "x": 515.0,
+     "y": 510.0
+    },
+    "radius": 45,
+    "peak": 3680,
+    "saturated": false,
+    "screen_centre": {
+     "x": 0.5,
+     "y": 0.5
+    },
+    "calibration_id": "demo-1"
+   },
+   "expect": {
+    "actions": [
+     "none",
+     "stop"
+    ],
+    "stop": [
+     "not_visible",
+     "operator"
+    ]
+   },
+   "note": "two spots: the centroid lies between them"
+  },
+  {
+   "name": "edge-cut",
+   "file": "edge-cut.jpg",
+   "width": 1024,
+   "height": 1024,
+   "measurements": {
+    "centroid": {
+     "x": 974.2,
+     "y": 500.0
+    },
+    "radius": 70,
+    "peak": 3680,
+    "saturated": false,
+    "screen_centre": {
+     "x": 0.5,
+     "y": 0.5
+    },
+    "calibration_id": "demo-1"
+   },
+   "expect": {
+    "actions": [
+     "beam_shift",
+     "none"
+    ],
+    "max_gain": 0.6
+   },
+   "note": "spot cut by the picture edge"
+  },
+  {
+   "name": "saturated",
+   "file": "saturated.jpg",
+   "width": 1024,
+   "height": 1024,
+   "measurements": {
+    "centroid": {
+     "x": 700.0,
+     "y": 420.0
+    },
+    "radius": 150,
+    "peak": 4095,
+    "saturated": true,
+    "screen_centre": {
+     "x": 0.5,
+     "y": 0.5
+    },
+    "calibration_id": "demo-1"
+   },
+   "expect": {
+    "actions": [
+     "beam_shift"
+    ],
+    "done": false
+   },
+   "note": "large saturated spot"
+  }
+ ]
+}

@@ -21,6 +21,7 @@ const capabilities = require('../lib/capabilities');
 const docs = require('../lib/docs');
 const mcp = require('../lib/mcp');
 const benchmark = require('../lib/benchmark');
+const liveBench = require('../lib/liveBench');
 const perms = require('../lib/permissions');
 const { DEFAULT_SYSTEM } = require('../lib/answer');
 
@@ -514,6 +515,23 @@ module.exports = function buildSetupRouter(coreApi) {
   // --- benchmark -------------------------------------------------------------------
 
   const intId = (v) => { const n = Number(v); return Number.isInteger(n) && n > 0 ? n : 0; };
+
+  // --- live-turn benchmark (lib/liveBench.js) ---------------------------------------
+
+  // GET <api>/ai/setup/live-bench - the live skills with cases, and the last runs.
+  router.get('/setup/live-bench', ...setupGate, wrap(async (req, res) => {
+    const people = new Map((await coreApi.listUsers()).map(u => [Number(u.id), personLabel(u)]));
+    const runs = await liveBench.runs(coreApi.pool);
+    res.json({
+      skills: liveBench.skillsWithCases(), running: liveBench.isRunning(), canRun: await perms.canSwitch(coreApi, req.user),
+      runs: runs.map(r => ({ ...r, by: people.get(r.userId) || null }))
+    });
+  }));
+
+  // POST <api>/ai/setup/live-bench {skill, think: off|low|on} - runs every case once on the loaded model.
+  router.post('/setup/live-bench', ...switchGate, express.json(), wrap(async (req, res) => {
+    res.json(await liveBench.run(coreApi, req.user, req.body));
+  }));
 
   router.get('/setup/benchmark', ...setupGate, wrap(async (req, res) => {
     const cfg = readConfig(coreApi);

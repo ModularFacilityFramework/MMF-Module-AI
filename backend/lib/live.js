@@ -366,10 +366,10 @@ function finish(s, t, geo, raw) {
   if (s.spec.moves[type] !== undefined) {
     const o = geo.offsets[type];
     if (!o) { out.stop_reason = 'not_visible'; out.observation = out.observation || `No ${s.spec.moves[type]} was measured.`; return out; }
+    // Already within the done distance: no step and no advice (the model decides when the skill is done).
+    if (Math.hypot(o.dx, o.dy) <= L.done_px) return out;
     // Advice moves nothing: the operator gets the whole offset, whatever the gain.
     if (isAdvice(type)) { out.action = { type, dx: round(o.dx, 2), dy: round(o.dy, 2), units: 'px', gain: 1 }; return out; }
-    // Already within the done distance: no step (the model decides when the skill is done).
-    if (Math.hypot(o.dx, o.dy) <= L.done_px) return out;
     let dx = o.dx * gain; let dy = o.dy * gain;
     const len = Math.hypot(dx, dy);
     if (len > L.max_step_px) { dx *= L.max_step_px / len; dy *= L.max_step_px / len; }
@@ -385,7 +385,11 @@ function finish(s, t, geo, raw) {
 
 async function turn(coreApi, req) {
   poolRef = coreApi.pool;
-  const s = find(req);
+  return runTurn(coreApi, find(req), req.body && typeof req.body === 'object' ? req.body : {});
+}
+
+// One turn of session `s` (a live session, or the benchmark's one-turn session).
+async function runTurn(coreApi, s, input) {
   if (s.busy) throw new JobError(409, 'turn_busy', 'The last turn of this session is still being answered.');
   s.busy = true;
   s.lastAt = Date.now();
@@ -393,7 +397,7 @@ async function turn(coreApi, req) {
   const log = { session: s.id, event: 'turn', service: s.service, userId: s.user.id, operator: s.operator, instrument: s.instrument, skill: s.skill.name };
   try {
     const limits = await getLimits(coreApi.pool);
-    const t = parseTurn(req.body && typeof req.body === 'object' ? req.body : {}, s, limits);
+    const t = parseTurn(input, s, limits);
     Object.assign(log, { turn: t.turn, think: t.think, frameSeq: t.frames[t.frames.length - 1].seq, frames: t.frames.length });
     if (gens.held()) throw new JobError(503, 'busy', 'The AI model is being changed.', { retry_after_s: 60, reason: 'switching' });
     if (Date.now() - s.ready.at > READY_EVERY_MS) {
@@ -471,8 +475,20 @@ async function turn(coreApi, req) {
     s.busy = false;
     s.lastAt = Date.now();
     log.ms = Date.now() - startedAt;
-    if (log.turn !== undefined) logRow(log);
+    if (log.turn !== undefined && !s.bench) logRow(log);
   }
 }
 
-module.exports = { open, turn, get, close, specOf, replySchema, finish, offsetsOf, STOP_REASONS, _sessions: sessions };
+// A one-turn session for the benchmark (lib/liveBench.js): never stored, never logged per turn.
+async function benchSession(coreApi, user, level, skillName) {
+  poolRef = coreApi.pool;
+  const skill = await liveSkill(coreApi.pool, level, skillName);
+  const o = await requireReady(coreApi);
+  return {
+    id: randomUUID(), service: 'benchmark', user: { id: user.id, username: user.username }, level, operator: null, instrument: 'benchmark',
+    skill, spec: skill.spec, keyword: o.keyword, ready: { o, at: Date.now() }, createdAt: Date.now(), lastAt: Date.now(),
+    turns: [], lastTurn: 0, steps: 0, moved: 0, busy: false, bench: true
+  };
+}
+
+module.exports = { open, turn, runTurn, benchSession, liveSkill, get, close, specOf, replySchema, finish, offsetsOf, STOP_REASONS, _sessions: sessions };

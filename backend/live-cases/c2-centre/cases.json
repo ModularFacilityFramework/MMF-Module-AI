@@ -1,0 +1,147 @@
+{
+ "skill": "c2-centre",
+ "source": "synthetic",
+ "cases": [
+  {
+   "name": "focused-off",
+   "file": "focused-off.jpg",
+   "width": 1024,
+   "height": 1024,
+   "measurements": {
+    "intensity_state": "focused",
+    "centroid": {
+     "x": 600.0,
+     "y": 470.0
+    },
+    "radius": 35,
+    "screen_centre": {
+     "x": 0.5,
+     "y": 0.5
+    },
+    "calibration_id": "demo-1"
+   },
+   "expect": {
+    "actions": [
+     "beam_shift"
+    ],
+    "done": false
+   },
+   "note": "focused spot off centre"
+  },
+  {
+   "name": "focused-centred",
+   "file": "focused-centred.jpg",
+   "width": 1024,
+   "height": 1024,
+   "measurements": {
+    "intensity_state": "focused",
+    "centroid": {
+     "x": 514.0,
+     "y": 510.0
+    },
+    "radius": 35,
+    "screen_centre": {
+     "x": 0.5,
+     "y": 0.5
+    },
+    "calibration_id": "demo-1"
+   },
+   "expect": {
+    "actions": [
+     "none"
+    ],
+    "done": false
+   },
+   "note": "focused spot centred: spread next"
+  },
+  {
+   "name": "spread-off",
+   "file": "spread-off.jpg",
+   "width": 1024,
+   "height": 1024,
+   "measurements": {
+    "intensity_state": "spread",
+    "centroid": {
+     "x": 513,
+     "y": 511
+    },
+    "spread_centroid": {
+     "x": 640.3,
+     "y": 429.8
+    },
+    "spread_radius": 280,
+    "screen_centre": {
+     "x": 0.5,
+     "y": 0.5
+    },
+    "calibration_id": "demo-1"
+   },
+   "expect": {
+    "actions": [
+     "aperture_advice"
+    ],
+    "done": false
+   },
+   "note": "spread disc off centre: move the aperture"
+  },
+  {
+   "name": "spread-centred",
+   "file": "spread-centred.jpg",
+   "width": 1024,
+   "height": 1024,
+   "measurements": {
+    "intensity_state": "spread",
+    "centroid": {
+     "x": 513,
+     "y": 511
+    },
+    "spread_centroid": {
+     "x": 516.0,
+     "y": 508.0
+    },
+    "spread_radius": 280,
+    "screen_centre": {
+     "x": 0.5,
+     "y": 0.5
+    },
+    "calibration_id": "demo-1"
+   },
+   "expect": {
+    "actions": [
+     "none"
+    ],
+    "done": true
+   },
+   "note": "disc centred while spread: done"
+  },
+  {
+   "name": "state-mismatch",
+   "file": "state-mismatch.jpg",
+   "width": 1024,
+   "height": 1024,
+   "measurements": {
+    "intensity_state": "focused",
+    "centroid": {
+     "x": 520.0,
+     "y": 500.0
+    },
+    "radius": 35,
+    "screen_centre": {
+     "x": 0.5,
+     "y": 0.5
+    },
+    "calibration_id": "demo-1"
+   },
+   "expect": {
+    "actions": [
+     "none"
+    ],
+    "stop": [
+     "not_visible",
+     "operator"
+    ]
+   },
+   "note": "a large disc while the state says focused"
+  }
+ ]
+}
