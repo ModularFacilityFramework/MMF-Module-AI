@@ -1,7 +1,6 @@
 ---
 name: cryosparc-picking-2d
 description: cryoSPARC particle picking and 2D classes after the standard pre-processing - Blob Picker, Extract From Micrographs, 2D Classification and Select 2D Classes, one job at a time, each after the person confirms with a click.
-groups: cryoEM
 command: pick
 when: The person wants particles picked, extracted or classified in 2D in a cryoSPARC workspace that has curated (or denoised) micrographs, or wants to choose which 2D classes to keep; for example after /cryosparc finished, or on a test sample such as apoferritin.
 examples:

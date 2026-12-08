@@ -1,7 +1,6 @@
 ---
 name: cryoem-microscope
 description: Finds which microscope recorded a cryo-EM dataset or cryoSPARC job - confirmed from the EPU movie XML, or inferred from clues (voltage, camera, EPU version, pixel size, the collection document) cross-checked against the facility's microscopes - and says which fields and clues it used, how sure it is and any contradiction. Never a guess from titles or what is usual.
-groups: cryoEM, General
 command: microscope
 when: The person asks which microscope, instrument, voltage, camera or detector a dataset, session or cryoSPARC job came from; and before any answer that depends on the microscope - a pipeline or processing plan, materials and methods, a data collection table, pixel size, dose or expected resolution.
 examples:

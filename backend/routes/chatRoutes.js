@@ -160,8 +160,6 @@ module.exports = function buildChatRouter(coreApi) {
   }
 
   const lastQuestion = messages => [...messages].reverse().find(m => m.role === 'user') || null;
-  // The skill groups turned on for a question ("Use cryoEM skills"), kept with it.
-  const groupsOf = v => (Array.isArray(v) ? [...new Set(v.filter(g => typeof g === 'string' && /^[A-Za-z0-9][A-Za-z0-9 _+-]{0,23}$/.test(g)))].slice(0, 5) : []);
 
   // For the chat box: the skill groups (one button each) and skill commands ("/" suggestions) of this person's level.
   router.get('/skills/quick', ...user, wrap(async (req, res) => {
@@ -187,8 +185,7 @@ module.exports = function buildChatRouter(coreApi) {
       }
       if (!text.trim() && !attached.length) throw new HttpError(400, 'empty', 'Type a question first.');
       return async () => {
-        const groups = groupsOf(req.body.skillGroups);
-        const question = { id: randomUUID(), role: 'user', text, files: attached, at: new Date().toISOString(), ...(groups.length ? { skillGroups: groups } : {}) };
+        const question = { id: randomUUID(), role: 'user', text, files: attached, at: new Date().toISOString() };
         const meta = await storage.getChat(req.aiRoot, id);
         const change = {};
         if (meta.titleSetBy === 'default') {

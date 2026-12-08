@@ -1,7 +1,6 @@
 ---
 name: structure-literature-check
 description: Is a structure already published? Finds every PDB and EMDB entry of a protein (organism, construct, tags, method, resolution, instrument, release date, citation, preprint or not) and answers with an evidence table and the date checked, never "not published" without it.
-groups: cryoEM, MX
 command: literature
 when: The person asks whether a structure (for example E. coli apoferritin, or their protein) has been published or deposited, what structures of a protein exist, or what resolution and instruments others used.
 examples:

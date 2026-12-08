@@ -94,9 +94,6 @@ button.chip { cursor: pointer; }
 .choice:hover:not(:disabled) { background: color-mix(in srgb, var(--brand) 12%, var(--surface)); }
 .choice:disabled { opacity: 0.5; cursor: default; }
 .skillBar { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-bottom: 6px; }
-.group { border: 1px solid var(--line); border-radius: 14px; background: var(--surface); color: var(--ink-muted); padding: 3px 10px; font-size: 12px; cursor: pointer; }
-.groupOn { border: 1px solid var(--brand); border-radius: 14px; background: color-mix(in srgb, var(--brand) 12%, var(--surface)); color: var(--brand); padding: 3px 10px; font-size: 12px; cursor: pointer; font-weight: 600; }
-.groupAlways { border: 1px solid var(--line); border-radius: 10px; background: var(--surface-alt); color: var(--ink-muted); padding: 1px 8px; font-size: 11px; cursor: default; }
 .slashList { display: flex; flex-direction: column; border: 1px solid var(--line); border-radius: 4px; margin-bottom: 6px; max-height: 180px; overflow-y: auto; }
 .slashItem { text-align: left; border: none; border-bottom: 1px solid var(--line); background: var(--surface); color: var(--ink); padding: 5px 8px; font-size: 13px; cursor: pointer; }
 .slashItem:hover { background: var(--surface-hover); }

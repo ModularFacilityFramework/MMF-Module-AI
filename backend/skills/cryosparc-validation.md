@@ -1,7 +1,6 @@
 ---
 name: cryosparc-validation
 description: Checks a cryoSPARC map against what is usual for the sample and the microscope's voltage - resolution (GSFSC 0.143), FSC, B-factor, particles, local resolution - writes the validation table and the materials and methods text from the jobs' own records.
-groups: cryoEM
 command: validate
 when: The person asks how good a cryoSPARC map, refinement or run is, what resolution or B-factor a job reached, wants a validation or data-processing table, local resolution, a run compared with what is usual (for example an apoferritin test dataset), or the processing part of materials and methods.
 examples:

@@ -64,7 +64,7 @@ const LEVEL_HELP = {
   advanced: 'Advanced level (developers and administrators): every tool, including direct database and server tools.'
 };
 
-function Composer({ coreApi, chatId, limits, speech, level, model, think, setThink, answering, ready, onSend, onStopAndSend, asking, onStop, ensureChat, handOver, takeHandOver, onError, quick = { groups: [], commands: [] }, groupsOn = [], setGroupsOn }) {
+function Composer({ coreApi, chatId, limits, speech, level, model, think, setThink, answering, ready, onSend, onStopAndSend, asking, onStop, ensureChat, handOver, takeHandOver, onError, quick = { commands: [] } }) {
   const { api } = coreApi;
   const { HelpIcon, HelpTip } = useHelp(coreApi);
   const [saved, setSaved, resetSaved] = coreApi.usePageState(draftKey(chatId), EMPTY, validDraft);
@@ -202,7 +202,6 @@ function Composer({ coreApi, chatId, limits, speech, level, model, think, setThi
   // "/" at the start: the skills' commands that match what is typed so far.
   const slashTyped = /^\/([a-z0-9-]*)$/.exec(draft.text);
   const suggestions = slashTyped ? quick.commands.filter(c => c.command.startsWith(slashTyped[1])) : [];
-  const toggleGroup = (name) => setGroupsOn(list => (list.includes(name) ? list.filter(x => x !== name) : [...list, name]));
   const hasImage = draft.files.some(f => f.kind === 'image');
 
   return (
@@ -226,26 +225,9 @@ function Composer({ coreApi, chatId, limits, speech, level, model, think, setThi
       {hasImage && model && !caps.includes('vision') && (
         <div className={css.notice}>{model.label} cannot see images. It will only be told that an image was attached.</div>
       )}
-      {quick.groups.length > 0 && caps.includes('tools') && (
-        <div className={css.skillBar} data-testid="skill-groups">
-          {quick.groups.map((g) => {
-            if (g.alwaysOn) {
-              return (
-                <span key={g.name} className={css.groupAlways} data-testid="skill-group-always"
-                  title={`Always on: the AI can read these skills in every chat when it needs them: ${g.skills.join(', ')}`}>
-                  <HelpTip tab="ai" tipKey="general_chip" anchor="skills">{g.name} ✓</HelpTip>
-                </span>
-              );
-            }
-            const on = groupsOn.includes(g.name);
-            return (
-              <button key={g.name} type="button" aria-pressed={on} className={on ? css.groupOn : css.group} onClick={() => toggleGroup(g.name)}
-                title={`${on ? 'On' : 'Off'}: the AI ${on ? 'is given' : 'would be given'} these skills and picks the one it needs: ${g.skills.join(', ')}`}>
-                {on ? '✓ ' : ''}Use {g.name} skills
-              </button>
-            );
-          })}
-          {quick.commands.length > 0 && <span className={css.muted}><HelpTip tab="ai" tipKey="slash" anchor="skills">or type / for a skill's shortcut</HelpTip></span>}
+      {quick.commands.length > 0 && caps.includes('tools') && (
+        <div className={css.skillBar} data-testid="skill-commands">
+          <span className={css.muted}><HelpTip tab="ai" tipKey="slash" anchor="skills">Type / for a skill's shortcut</HelpTip></span>
           <HelpIcon page="ai" anchor="skills" label="Skills" />
         </div>
       )}

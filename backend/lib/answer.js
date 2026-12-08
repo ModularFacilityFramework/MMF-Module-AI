@@ -843,8 +843,6 @@ function startAnswer(coreApi, { user, root, chatId, think, limits, draft = false
     const message = {
       id: assistantId, role: 'assistant', content: g.content, reasoning: g.reasoning,
       notices: g.notices, ...(g.tools.length && { tools: g.tools }), ...(g.files.length && { files: g.files }), ...(g.ask && { ask: g.ask }), ...(used.size && { skills: [...used] }),
-      // the person turned a skill group on and no skill of it was used: the answer says so
-      ...(!used.size && g.skillGroups && !g.ask && { noSkill: g.skillGroups }),
       at: new Date().toISOString(), ...record
     };
     g.result = { status: record.status, error: record.error || null, message };
@@ -963,7 +961,7 @@ function startAnswer(coreApi, { user, root, chatId, think, limits, draft = false
       // Tools take room too: their descriptions, and what they answer.
       // Skills come with tools: only a model that can use tools can load them.
       const skillSet = caps.includes('tools')
-        ? await skills.forAnswer(coreApi.pool, level, history[history.length - 1].skillGroups || [], question).catch(() => { console.error('[ai] could not read the skills'); return { prompt: '', tools: [] }; })
+        ? await skills.forAnswer(coreApi.pool, level).catch(() => { console.error('[ai] could not read the skills'); return { prompt: '', tools: [] }; })
         : { prompt: '', tools: [] };
       let available = caps.includes('tools') ? [...await tools.forUser(coreApi, user, level), ...skillSet.tools] : [];
       // Docs tools switched on, but no docs on this server: not offered, and the AI is told so.
@@ -1082,25 +1080,6 @@ function startAnswer(coreApi, { user, root, chatId, think, limits, draft = false
         }
       }
 
-      // "Use cryoEM skills" on: when the question clearly and strongly matches one of the group's skills,
-      // the backend loads it now. Otherwise nothing is forced: the model answers with every tool, the
-      // group's skills only listed first (a simple question gets a direct answer).
-      const grp = body.tools && !started && !clickHandled && !provRun.length ? skillSet.group : null;
-      let gated = false;
-      if (grp) {
-        g.skillGroups = grp.names;
-        if (grp.pick) {
-          const res = await tools.call(available, 'load_skill', JSON.stringify({ name: grp.pick }), toolCtx());
-          logTool('load_skill', res);
-          const text = `${res.text}\n\n(Loaded by the system because the person turned on the ${grp.label} skills and this skill fits the question best. `
-            + 'Follow it and use the tools it names. Only if it does not cover the question: say so in one line, then you may use other tools.)';
-          gens.tool(g, { fn: 'load_skill', call: JSON.stringify({ name: grp.pick }), name: res.label || 'load_skill', args: JSON.stringify({ name: grp.pick }), ok: res.ok, result: text.slice(0, 600) });
-          body.messages = [...body.messages,
-            { role: 'assistant', content: '', tool_calls: [{ id: 'call_skill', type: 'function', function: { name: 'load_skill', arguments: JSON.stringify({ name: grp.pick }) } }] },
-            { role: 'tool', tool_call_id: 'call_skill', content: text }];
-        }
-      }
-
       // Usually one round. When the model asks for tools, they are run and the
       // model is asked again with their results, a limited number of times.
       let calls = 0;
@@ -1112,7 +1091,6 @@ function startAnswer(coreApi, { user, root, chatId, think, limits, draft = false
       let lastRoundStart = 0;
       let numNudged = 0;
       let srcNudged = false;
-      let gateNudged = false;
       let askNudged2 = false;
       let askOnlyNudged = false;
       const procSkill = () => g.tools.some(t => t.ok && t.fn === 'load_skill' && /cryosparc-(troubleshoot|assess|parameters)/.test(t.call || ''))
@@ -1211,14 +1189,6 @@ function startAnswer(coreApi, { user, root, chatId, think, limits, draft = false
             body.messages.push({ role: 'assistant', content: said }, { role: 'user', content: PLAN_NUDGE });
             continue;
           }
-          // The skill group is on and the model answered without choosing a skill: once, back to choose (load_skill or no_skill).
-          if (gated && !gateNudged && !g.tools.some(t => t.fn === 'load_skill' || t.fn === 'no_skill' || t.fn === 'find_skill')) {
-            gateNudged = true;
-            replaceFrom = roundFrom;
-            body.messages.push({ role: 'assistant', content: said }, { role: 'user', content: `(System note: the person turned on the ${grp.label} skills: first read the one that fits with load_skill `
-              + '(or call no_skill if none fits), follow it with its tools, then give the whole answer. No narration; do not mention this note.)' });
-            continue;
-          }
           // Box, crop, pixel and Nyquist numbers that do not add up: once, back to the box table.
           const numProbs = numNudged >= 2 || clickHandled ? [] : numberProblems(g.content, knownPixels([...toolTexts, ...provRun.map(x => x.res.text)]));
           if (numProbs.length && (numNudged || (body.tools || []).some(d => d.function && d.function.name === 'cryoem_box_plan'))) {
@@ -1269,15 +1239,6 @@ function startAnswer(coreApi, { user, root, chatId, think, limits, draft = false
             continue;
           }
           // A question to the person before the cryo-EM processing answer searched the forum and guide: search first.
-          // A question to the person (often "which skill?") before any skill was chosen with the group on: back to choose.
-          if (ask && gated && !gateNudged && !g.tools.some(t => t.fn === 'load_skill' || t.fn === 'no_skill' || t.fn === 'find_skill')) {
-            gateNudged = true;
-            gens.flush(g);
-            replaceFrom = roundFrom;
-            body.messages.push({ role: 'assistant', content: `${g.content.slice(roundFrom)}\n\n${ask.question || ''}`.trim() || '(asked the person)' },
-              { role: 'user', content: `(System note: the person turned on the ${grp.label} skills: load the closest one yourself with load_skill (never ask the person which skill), follow it with its tools, then give the whole answer. No narration; do not mention this note.)` });
-            continue;
-          }
           // A question back and nothing else, after the search: write the answer first.
           if (ask && !askOnlyNudged && !clickHandled && !needsSearch() && procSkill() && askOnly(g.content.slice(roundFrom))) {
             askOnlyNudged = true;
@@ -1340,8 +1301,6 @@ function startAnswer(coreApi, { user, root, chatId, think, limits, draft = false
           const res = searches >= 2 ? { ok: false, text: 'Error: two searches were made for this answer already: answer now from the pages read (no more searches).' }
             : calls > limits.maxToolCalls
             ? { ok: false, text: `Error: the limit of ${limits.maxToolCalls} tool uses for one answer is reached.` }
-            : gated && !skills.SKILL_TOOLS.includes(c.name)
-              ? { ok: false, text: `Error: the person turned on the ${grp.label} skills: first read the one that fits with load_skill, or call no_skill if none fits.` }
               : skillSet.readFirst && skillSet.readFirst[c.name] && !g.tools.some(t => t.ok && t.fn === 'load_skill' && t.call.includes(`"${skillSet.readFirst[c.name]}"`))
                 ? { ok: false, text: `Error: read the skill ${skillSet.readFirst[c.name]} with load_skill first (in this answer), then follow it.` }
                 : await tools.call(available, c.name, c.arguments, toolCtx());
@@ -1363,11 +1322,6 @@ function startAnswer(coreApi, { user, root, chatId, think, limits, draft = false
           body.messages.push({ role: 'tool', tool_call_id: c.id, content: text });
         }
         if (g.abort.signal.aborted) throw new Error('aborted');
-        // A skill was read, or the model said none fits: all the tools from now on.
-        if (gated && g.tools.some(t => t.ok && (t.fn === 'load_skill' || t.fn === 'no_skill'))) {
-          gated = false;
-          body.tools = [...toolDefs, ...askTool];
-        }
         body.max_tokens = Math.max(256, Math.min(maxTokens, room));
         // Last round, or hardly any room left: no more tools, just answer.
         if (round + 1 >= limits.maxToolRounds || calls >= limits.maxToolCalls || room < 2500) {

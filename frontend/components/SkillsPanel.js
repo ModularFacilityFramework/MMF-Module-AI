@@ -79,27 +79,6 @@ function frontmatter(content) {
 
 // The saved versions of a skill: who saved which version when; show one, or
 // restore it (saved again as the newest version). Table: ai.setup.skills.versions.
-// Skill groups that are always on (no button in the chat, a small "General ✓" chip instead).
-function AlwaysOnGroups({ api, data, reload, usePageState }) {
-  const saved = (data.alwaysOn || []).join(', ');
-  const [value, setValue] = usePageState('ai.setup.skills.alwaysOnDraft', null, v => v === null || typeof v === 'string');
-  const [error, setError] = useState('');
-  const shownValue = value !== null ? value : saved;
-  const save = async () => {
-    try { await api.put('/ai/setup/skill-groups', { alwaysOn: shownValue.split(',').map(g => g.trim()).filter(Boolean) }); setValue(null); setError(''); reload(); }
-    catch (e) { setError(text(e)); }
-  };
-  return (
-    <div style={{ ...S.small, marginBottom: '10px' }} data-testid="always-on-groups">
-      <b>Groups always on</b> (their skills are offered in every chat, with no button; the chat shows a small chip):{' '}
-      <input type="text" style={S.field} aria-label="Groups always on" value={shownValue} readOnly={!data.canEdit} onChange={e => setValue(e.target.value)} placeholder="none" />{' '}
-      {data.canEdit && <button type="button" style={S.button(S.GREEN)} disabled={value === null || value === saved} onClick={save}>Save</button>}
-      {' '}Other groups (cryoEM, MX, ...) get a "Use ... skills" button.
-      {error && <div style={S.errorBanner}>{error}</div>}
-    </div>
-  );
-}
-
 function History({ coreApi, id, readOnly, reload, onRestored }) {
   const { api, usePageState } = coreApi;
   const [open, setOpen] = usePageState('ai.setup.skills.historyOpen', false, [true, false]);
@@ -245,12 +224,6 @@ function Editor({ coreApi, api, data, draft, setDraft, resetDraft, tooBig, readO
         </label>
       </div>
       <div style={{ display: 'grid', gridTemplateColumns: '130px minmax(200px, 1fr)', gap: '6px', alignItems: 'start', fontSize: '13px', marginBottom: '10px' }} data-testid="skill-fields">
-        <label htmlFor="ai-skill-groups">Groups</label>
-        <span>
-          <input id="ai-skill-groups" style={{ ...S.field, width: '100%', boxSizing: 'border-box' }} disabled={readOnly} placeholder="for example cryoEM, MX (comma between groups)"
-            value={frontField(draft.content, 'groups')} onChange={e => setDraft(d => ({ ...d, content: setFrontField(d.content, 'groups', e.target.value) }))} />
-          <span style={S.small}>The chat shows one "Use &lt;group&gt; skills" button per group; with it on, the AI picks among that group's skills.</span>
-        </span>
         <label htmlFor="ai-skill-command">Command</label>
         <span>
           /<input id="ai-skill-command" style={{ ...S.field, ...mono, width: '160px' }} disabled={readOnly} placeholder="for example cryosparc"
@@ -311,6 +284,8 @@ function SkillsPanel({ coreApi }) {
   const [error, setError] = useState('');
   const [filter, setFilter] = usePageState('ai.setup.skills.filter', FILTER, validFilter);
   const [sections, setSections] = usePageState('ai.setup.skills.sections', SECTIONS, validSections);
+  // The draft of the old "Groups always on" field is forgotten (that setting is gone).
+  useEffect(() => { if (typeof coreApi.clearPageState === 'function') coreApi.clearPageState('ai.setup.skills.alwaysOnDraft'); }, [coreApi]);
   const [savedDraft, setSavedDraft, resetSavedDraft] = usePageState('ai.setup.skills.draft', null, validDraft);
   const [bigDraft, setBigDraft] = useState(null); // too large for page state: kept here only
   const [deleting, setDeleting] = useState(null);
@@ -372,7 +347,6 @@ function SkillsPanel({ coreApi }) {
         </div>
       )}
       {error && <div style={S.errorBanner}>{error}</div>}
-      <AlwaysOnGroups api={api} data={data} reload={load} usePageState={usePageState} />
       {data.canEdit && Array.isArray(data.ready) && data.ready.some(r => !r.added || r.newer) && (
         <div style={{ ...S.successBanner, marginBottom: '10px' }} data-testid="ready-skills">
           <b>Ready-made skills</b> that come with the module:
@@ -417,7 +391,7 @@ function SkillsPanel({ coreApi }) {
           rowKey={s => s.id}
           renderRow={s => (
                 <tr data-testid={`skill-${s.name}`}>
-                  <td style={{ ...S.td, ...mono }}>{s.name}{(s.command || (s.groups || []).length > 0) && <div style={{ ...S.small, fontFamily: 'inherit' }}>{[s.command && `/${s.command}`, (s.groups || []).length && `groups: ${s.groups.join(', ')}`].filter(Boolean).join(' · ')}</div>}</td>
+                  <td style={{ ...S.td, ...mono }}>{s.name}{s.command && <div style={{ ...S.small, fontFamily: 'inherit' }}>/{s.command}</div>}</td>
                   <td style={S.td}>{s.description}</td>
                   <td style={S.td}>{s.tag || '-'}</td>
                   <td style={S.td}>{AUDIENCE[levelOf(s.audience)]}</td>

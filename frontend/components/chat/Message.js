@@ -60,7 +60,6 @@ export function Question({ message, canEdit, onEdit, onDownload }) {
       {draft === null ? (
         <>
           {message.text && <div className={css.questionText}>{message.text}</div>}
-          {Array.isArray(message.skillGroups) && message.skillGroups.length > 0 && <div className={css.muted}>with {message.skillGroups.join(', ')} skills</div>}
           {message.files && message.files.length > 0 && (
             <div className={css.chips}>
               {message.files.map(f => <FileChip key={f.id} file={f} title="Download the original file" onDownload={onDownload} />)}
@@ -157,9 +156,6 @@ export function Answer({ message, live, thinkingOpen, onToggleThinking, toolsOpe
             <React.Fragment key={s}>{i ? ', ' : ''}<button type="button" className={css.linkButton} onClick={() => onOpenSkill && onOpenSkill(s)} title="Open this skill">{s}</button></React.Fragment>
           ))}
         </div>
-      )}
-      {!live && !(Array.isArray(message.skills) && message.skills.length) && Array.isArray(message.noSkill) && message.noSkill.length > 0 && (
-        <div className={css.muted} data-testid="no-skill">No {message.noSkill.join(' or ')} skill matched this question.</div>
       )}
       {!live && choices && choices.length > 0 && (
         <div className={css.choices} data-testid="answer-choices" role="group" aria-label="Answers you can click">

@@ -1,7 +1,6 @@
 ---
 name: cryoem-camera
 description: Finds which camera (detector) recorded a cryo-EM dataset or cryoSPARC job - confirmed from the EPU movie XML (model, EPU camera name, location, counting, energy filter slit), or inferred from clues (frame size, format with other clues, gain file, the collection document, the cameras seen on that microscope) with cross-checks - and says which clues it used and how sure it is. Never from the microscope or a file format alone.
-groups: cryoEM, General
 command: camera
 when: The person asks which camera, detector, Falcon, energy filter or slit recorded a dataset, session or cryoSPARC job, or its movie format, frames or readout size; and before any answer that names a camera - a data collection table, materials and methods, a pipeline plan that depends on the camera (EER, gain, frames).
 examples:

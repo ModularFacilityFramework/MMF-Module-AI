@@ -1,7 +1,6 @@
 ---
 name: cryosparc-standard-pipeline
 description: cryoSPARC at the facility - the person's projects, workspaces and jobs, and queueing the standard pre-processing of a raw data session (Import Movies, Patch Motion Correction, Patch CTF, Curate Exposures with a CTF-fit cut-off, Micrograph Denoiser), always after the person confirms.
-groups: cryoEM
 command: cryosparc
 when: The person wants the movies of a cryo-EM session (a dataset on the CryoEM module's Raw data tab) imported and pre-processed in cryoSPARC - motion correction, CTF, curation, denoising - or asks about their cryoSPARC projects, workspaces, jobs (for example "what is in P12?") or an export's progress.
 examples:

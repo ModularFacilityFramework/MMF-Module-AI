@@ -1,7 +1,6 @@
 ---
 name: cryosparc-assess
 description: Judges the person's cryoSPARC results and data quality - 2D classes, FSC/GSFSC and resolution, orientation distribution, CTF fits, motion, ice, dose and defocus - against the dataset's facts and the cryoSPARC guide and forum, and suggests the next job.
-groups: cryoEM
 command: assess
 when: The person asks whether their data or a result is good, what the FSC, resolution, B-factor, orientation, CTF fit, motion or ice of a job says, whether to keep going, or what to do next in the processing.
 examples:

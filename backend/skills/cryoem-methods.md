@@ -1,7 +1,6 @@
 ---
 name: cryoem-methods
 description: Writes the Materials and methods paragraphs of a cryo-EM experiment (single particle or tomography) from the experiment's records and its cryoSPARC jobs only - sample and grid preparation, data collection, image processing, the facility's acknowledgement - with every missing value marked [to check] and software cited from a checked list.
-groups: cryoEM, General
 command: methods
 when: The person (or the CryoEM module's "Write with AI" button) wants the Materials and methods text of a cryo-EM experiment recorded in MFF - grids, data collection and processing of its datasets.
 examples:

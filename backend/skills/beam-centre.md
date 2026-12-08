@@ -1,7 +1,6 @@
 ---
 name: beam-centre
 description: Live camera skill. Centres the electron beam spot on the viewing screen's centre with beam shift, one step per frame, from the instrument's own spot measurements; stops when the spot is within the done distance, or when the spot is not seen properly.
-groups: Live
 live: true
 actions: beam_shift, none, stop
 moves: beam_shift=centroid

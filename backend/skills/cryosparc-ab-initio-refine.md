@@ -1,7 +1,6 @@
 ---
 name: cryosparc-ab-initio-refine
 description: cryoSPARC 3D after 2D - Ab-Initio Reconstruction (1 class, C1), Non-Uniform Refinement with octahedral symmetry, and CTF refinement, one job at a time, each after the person confirms with a click.
-groups: cryoEM
 command: refine
 when: The person wants a 3D reconstruction from selected particles (ab initio, then refinement), or to run or improve a refinement with CTF refinement, in a cryoSPARC workspace; for example after /pick, or on a test sample such as apoferritin.
 examples:

@@ -34,8 +34,9 @@ module.exports = function register(coreApi) {
   cleanup.schedule(moduleApi);
   // The module's own "who may switch the model" list is gone (core's page "switch" replaces it):
   // its stored row is removed once at start-up.
-  setTimeout(() => moduleApi.pool.query("DELETE FROM ai_settings WHERE setting_key = 'switchers'")
-    .catch(err => console.error(`[ai] old switch list not removed: ${err.code || err.message}`)), 5000).unref();
+  // Likewise the skill groups that were always on (the chat's skill buttons are gone).
+  setTimeout(() => moduleApi.pool.query("DELETE FROM ai_settings WHERE setting_key IN ('switchers', 'skills.alwaysOn')")
+    .catch(err => console.error(`[ai] old settings not removed: ${err.code || err.message}`)), 5000).unref();
   // Tool servers named in MODULE_AI_MCP_SERVERS: added once, after start-up,
   // then tried again every 10 minutes until their default tools are in use.
   const preload = () => require('./lib/mcp').preload(moduleApi)

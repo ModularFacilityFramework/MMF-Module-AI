@@ -1,7 +1,6 @@
 ---
 name: cryosparc-parameters
 description: Chooses cryoSPARC processing parameters for the person's own data - particle diameter, box and Fourier crop from the real pixel size, picking thresholds, number of 2D and 3D classes, symmetry, masks - checked against the dataset's facts (microscope, camera, pixel size, dose) and the cryoSPARC guide and forum.
-groups: cryoEM
 command: params
 when: The person asks which parameters, settings or values to use for a cryoSPARC job - box size, extraction binning or Fourier crop, particle diameter, picking thresholds, number of classes, symmetry, masks, number of particles - or how to set up the next processing step.
 examples:

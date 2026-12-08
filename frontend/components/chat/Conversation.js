@@ -16,12 +16,12 @@ function Conversation({ coreApi, chatId, limits, speech, level, status, think, s
   const [live, setLive] = useState(null); // the answer being written
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
-  // Skill groups ("Use cryoEM skills"): the ones turned on are sent with each question; kept per user.
-  const [quick, setQuick] = useState({ groups: [], commands: [] });
-  const [groupsOn, setGroupsOn] = coreApi.usePageState('ai.chat.skillGroups', [], v => Array.isArray(v) && v.every(g => typeof g === 'string') && v.length <= 10);
+  // The skills' "/" commands, for the suggestions in the question box. The AI picks skills itself.
+  const [quick, setQuick] = useState({ commands: [] });
   const [skillShown, setSkillShown] = useState(null);
   useEffect(() => { api.get('/ai/skills/quick').then(r => setQuick(r.data)).catch(() => {}); }, [api]);
-  const activeGroups = quick.groups.filter(g => !g.alwaysOn && groupsOn.includes(g.name)).map(g => g.name); // always-on groups need no button
+  // The old "Use … skills" buttons' saved state is forgotten (the buttons are gone).
+  useEffect(() => { if (typeof coreApi.clearPageState === 'function') coreApi.clearPageState('ai.chat.skillGroups'); }, [coreApi]);
   const openSkill = name => api.get(`/ai/skills/view/${encodeURIComponent(name)}`).then(r => setSkillShown(r.data.skill)).catch(e => setError(errorText(e)));
   const following = useRef(null);
   const alive = useRef(true);
@@ -130,7 +130,7 @@ function Conversation({ coreApi, chatId, limits, speech, level, status, think, s
       let id = null;
       try {
         id = (await api.post('/ai/chats', {})).data.chat.id;
-        await api.post(`/ai/chats/${id}/messages`, { text, fileIds, think, skillGroups: activeGroups });
+        await api.post(`/ai/chats/${id}/messages`, { text, fileIds, think });
         onCreated(id);
         return true;
       } catch (err) {
@@ -141,7 +141,7 @@ function Conversation({ coreApi, chatId, limits, speech, level, status, think, s
         if (alive.current) setBusy(false);
       }
     }
-    return ask(() => api.post(`/ai/chats/${chatId}/messages`, { text, fileIds, think, skillGroups: activeGroups }), (list, q) => [...list, q]);
+    return ask(() => api.post(`/ai/chats/${chatId}/messages`, { text, fileIds, think }), (list, q) => [...list, q]);
   };
 
   const lastQuestion = [...(messages || [])].reverse().find(m => m.role === 'user');
@@ -261,7 +261,7 @@ function Conversation({ coreApi, chatId, limits, speech, level, status, think, s
       </div>
       {skillShown && (
         <div className={css.notice} data-testid="skill-view" style={{ maxHeight: '40vh', overflow: 'auto' }}>
-          <b>Skill: {skillShown.name}</b>{skillShown.groups.length ? ` (${skillShown.groups.join(', ')})` : ''}{skillShown.command ? ` · /${skillShown.command}` : ''}{' '}
+          <b>Skill: {skillShown.name}</b>{skillShown.command ? ` · /${skillShown.command}` : ''}{' '}
           <button type="button" className={css.linkButton} onClick={() => setSkillShown(null)}>Close</button>
           <div className={css.muted}>Read-only here. Administrators change it on Setup → Skills.</div>
           <pre style={{ whiteSpace: 'pre-wrap', fontSize: '12px', margin: '6px 0 0' }}>{skillShown.content}</pre>
@@ -286,8 +286,6 @@ function Conversation({ coreApi, chatId, limits, speech, level, status, think, s
         onSend={send}
         onStopAndSend={stopAndSend}
         quick={quick}
-        groupsOn={activeGroups}
-        setGroupsOn={setGroupsOn}
         asking={asking}
         onStop={stop}
         ensureChat={ensureChat}

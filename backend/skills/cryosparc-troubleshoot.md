@@ -1,7 +1,6 @@
 ---
 name: cryosparc-troubleshoot
 description: Diagnoses a failed, stuck or poor cryoSPARC job on the person's own data - reads the job's error, event log, parameters and inputs, checks the facts (microscope, camera, pixel size, box), searches the cryoSPARC forum and guide for the same error, and gives the cause and the fix with links.
-groups: cryoEM
 command: diagnose
 when: A cryoSPARC job failed, stopped, is stuck in queued or waiting, ran out of memory, gave an error or traceback, or gave a poor or strange result, and the person wants to know why and what to do; or the person pastes a cryoSPARC error message.
 examples:

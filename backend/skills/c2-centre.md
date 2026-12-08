@@ -1,7 +1,6 @@
 ---
 name: c2-centre
 description: Live camera skill. Guides the centring of the condenser (C2) aperture by watching how the beam disc moves as the beam is spread, from the instrument's own measurements of the focused spot and the spread disc; recentres the focused spot with beam shift and tells the operator which way to move the aperture.
-groups: Live
 live: true
 actions: beam_shift, aperture_advice, none, stop
 moves: beam_shift=centroid, aperture_advice=spread_centroid

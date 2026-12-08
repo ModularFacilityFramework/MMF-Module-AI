@@ -1,7 +1,6 @@
 ---
 name: structural-biology-writing
 description: Writing about structural biology work - materials and methods, papers, grants and proposals, reports - from the facility's own records, with every unchecked fact marked [to check] and citations only from tool results.
-groups: General
 when: The person asks for a draft or an edit of materials and methods, a paper or a section of one, a grant or proposal, a report, a figure legend or a validation table, about cryo-EM, MX or other structural biology work.
 examples:
   - Draft materials and methods for the cryo-EM work in P12

@@ -1,7 +1,6 @@
 ---
 name: mff-database
 description: How to read MFF's MariaDB with db_query_mariadb (read-only, last resort) - which database is production, how to find tables and columns before a SELECT, correct information_schema syntax, small queries, what to do on an error.
-groups: General
 when: The answer needs a fact that only a database holds, after the matching skill, the module's own tools and the MFF docs could not give it; or the person asks about MFF's tables or data directly.
 examples:
   - Which tables does the cryoem module have?

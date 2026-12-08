@@ -385,7 +385,6 @@ module.exports = function buildSetupRouter(coreApi) {
       // added: a skill of that name exists; newer: its text differs from the one that comes with this version of the module
       ready: skills.ready().map(r => ({ name: r.name, description: r.description, added: textOf.has(r.name),
         newer: textOf.has(r.name) && (textOf.get(r.name) !== r.content || r.files.some(f => fileOf.get(`${r.name}/${f.name}`) !== f.content)) })),
-      alwaysOn: await skills.alwaysOn(coreApi.pool),
       capableModels: cfg.models.filter(m => m.capabilities.includes('tools')).map(m => m.label),
       loadedModel: o.model ? o.model.label : null,
       loadedCanUse: Boolean(o.model && o.model.capabilities.includes('tools')),
@@ -421,10 +420,6 @@ module.exports = function buildSetupRouter(coreApi) {
   }));
   router.post('/setup/identity/versions/:v/restore', ...policyGate, wrap(async (req, res) => {
     res.json({ version: await identity.restore(coreApi.pool, intId(req.params.v) || -1, req.user.id) });
-  }));
-  // Skill groups that are always on (no button in the chat; "General" by default).
-  router.put('/setup/skill-groups', ...policyGate, wrap(async (req, res) => {
-    res.json({ alwaysOn: await skills.setAlwaysOn(coreApi.pool, req.body && req.body.alwaysOn, req.user.id) });
   }));
 
   // A skill's saved versions; one version in full; restore one (saved again as the newest).
