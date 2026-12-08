@@ -17,6 +17,8 @@ const dates = require('./lib/dates');
 module.exports = function register(coreApi) {
   // Day month year dates from core's shared formatter (core >= 0.1.247); older core: our own.
   dates.setCoreDates(coreApi.dates);
+  // Core >= 0.1.343: no new process or worker once the backend is stopping.
+  require('./lib/shutdown').init(coreApi);
   // This module's own database (credentials from core's .env), shadowing
   // core's pool so no route can touch core's tables by accident.
   const moduleApi = { ...coreApi, pool: createPool(coreApi) };

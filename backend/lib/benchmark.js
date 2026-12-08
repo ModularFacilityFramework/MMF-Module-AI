@@ -75,6 +75,7 @@ async function messagesFor(p) {
 // A pattern typed by an administrator is tried in a worker with a time limit,
 // so that a badly built one cannot freeze the backend.
 function matches(pattern, answer) {
+  if (require('./shutdown').isStopping()) return Promise.resolve(null);
   const { Worker } = require('worker_threads');
   return new Promise((resolve) => {
     const w = new Worker("const{parentPort,workerData:d}=require('worker_threads');parentPort.postMessage(new RegExp(d.p,'i').test(d.a))",

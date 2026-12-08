@@ -56,6 +56,7 @@ function freeSlot() {
 }
 
 async function extract(file, kind) {
+  require('./shutdown').guard();
   await slot();
   try {
     return await new Promise((resolve, reject) => {

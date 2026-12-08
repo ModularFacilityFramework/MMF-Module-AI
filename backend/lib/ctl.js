@@ -66,6 +66,10 @@ function run(cfg, command, timeoutMs = 30000) {
       resolve({ ok: false, error: why });
       return;
     }
+    if (require('./shutdown').isStopping()) {
+      resolve({ ok: false, error: 'the AI is restarting' });
+      return;
+    }
     execFile('ssh', sshArgs(cfg, command), { timeout: timeoutMs, maxBuffer: 1024 * 1024 }, (err, stdout, stderr) => {
       if (err) {
         const msg = (stdout || '').trim().split('\n').pop() || (stderr || '').trim().split('\n').pop() || err.message;
@@ -111,6 +115,10 @@ function stream(cfg, command, timeoutMs, onLine) {
     const why = problem(cfg);
     if (why) {
       resolve({ ok: false, error: why });
+      return;
+    }
+    if (require('./shutdown').isStopping()) {
+      resolve({ ok: false, error: 'the AI is restarting' });
       return;
     }
     const child = spawn('ssh', sshArgs(cfg, command), { stdio: ['ignore', 'pipe', 'pipe'] });

@@ -97,6 +97,7 @@ async function run({ code, argv, inputs = [], timeoutS = LIMITS.timeoutS, cpuQuo
         '-p', `TasksMax=${LIMITS.tasks}`, '-p', `CPUQuota=${cpuQuota}`, '-p', `RuntimeMaxSec=${timeoutS + 5}`, '--', ...bwrap]
       : bwrap;
     const env = { PATH: '/usr/bin:/bin', XDG_RUNTIME_DIR: `/run/user/${uid}`, DBUS_SESSION_BUS_ADDRESS: `unix:path=/run/user/${uid}/bus` };
+    require('./shutdown').guard();
     const result = await new Promise((resolve) => {
       const child = spawn(cmd, args, { env, stdio: ['ignore', 'pipe', 'pipe'], detached: true });
       let stdout = '';

@@ -103,6 +103,7 @@ async function runMssql(ctx, sql) {
   const cfg = mssqlConfig(ctx.coreApi);
   if (!cfg) throw new Error('the read-only MSSQL account is not set up (MODULE_AI_MSSQL_RO_*)');
   if (!fs.existsSync(MSSQL_PYTHON)) throw new Error('the MSSQL helper is not installed on this server (tools/backend-host/dbtools-install.sh)');
+  require('./shutdown').guard();
   const started = Date.now();
   const result = await new Promise((resolve) => {
     const child = spawn(MSSQL_PYTHON, ['-I', path.join(__dirname, 'mssql_query.py')], { env: { PATH: '/usr/bin:/bin' }, stdio: ['pipe', 'pipe', 'pipe'] });

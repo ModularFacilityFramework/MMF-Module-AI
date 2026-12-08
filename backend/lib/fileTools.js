@@ -14,6 +14,7 @@ const TIMEOUT_MS = 30000;
 const MAX_FILES = 5; // per answer
 
 function inWorker(data) {
+  require('./shutdown').guard();
   return new Promise((resolve, reject) => {
     const w = new Worker(path.join(__dirname, 'editWorker.js'), { workerData: data, resourceLimits: { maxOldGenerationSizeMb: 768 }, env: {}, stdout: true, stderr: true });
     const timer = setTimeout(() => { w.terminate(); reject(new Error('editing the file took too long')); }, TIMEOUT_MS);
