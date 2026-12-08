@@ -59,7 +59,6 @@ function SwitchPanel({ coreApi, loaded, onFinished }) {
   const { api, usePageState } = coreApi;
   const [data, setData] = useState(null);
   const [error, setError] = useState('');
-  const [confirm, setConfirm] = useState(false);
   const [busy, setBusy] = useState(false);
   const [version, setVersion] = useState(0);
   const [saved, setTarget] = usePageState('ai.setup.switchTarget', '', v => typeof v === 'string');
@@ -111,7 +110,7 @@ function SwitchPanel({ coreApi, loaded, onFinished }) {
   const act = async (fn) => {
     setBusy(true);
     setError('');
-    try { await fn(); setConfirm(false); } catch (err) { setError(text(err)); }
+    try { await fn(); } catch (err) { setError(text(err)); }
     setBusy(false);
   };
   const start = mode => act(() => api.post('/ai/setup/switch', { keyword: chosen.keyword, variant: chosen.variant, mode }));
@@ -137,28 +136,21 @@ function SwitchPanel({ coreApi, loaded, onFinished }) {
             <div style={last.status === 'done' ? S.successBanner : S.warningBanner}>Last switch, to {last.toLabel}: {last.message}</div>
           )}
           {!data.canSwitch && <div style={S.small}>You can see this page but not switch the model. That is given with the page Switch the AI model on core's Access page.</div>}
-          {data.canSwitch && !confirm && (
+          {data.canSwitch && (
             <div>
               <select style={{ ...S.field, marginRight: '8px' }} aria-label="Model to load" value={target} onChange={e => setTarget(e.target.value)}>
                 {others.map(c => <option key={c.value} value={c.value}>{c.label}</option>)}
               </select>
-              <button type="button" style={S.button(S.BLUE, !target)} disabled={!target} onClick={() => setConfirm(true)}>Switch…</button>
-              <span style={S.small}>The AI is unavailable for everyone for about 2 to 3 minutes (about 10 minutes the first time a model starts at a new length).</span>
-            </div>
-          )}
-          {data.canSwitch && confirm && (
-            <div style={S.warningBanner}>
-              <p style={{ marginTop: 0 }}>
-                <strong>Load {targetLabel}?</strong> The AI stops answering for everyone for about 2 to 3 minutes (about 10 minutes the first time a model starts at a new length).
-                {' '}Right now: {running === 0 && outside === 0 ? 'nobody is using it.' : `${load.mffRunning} answers running and ${load.mffWaiting} waiting in MFF, ${outside} from outside MFF.`}
-              </p>
-              <button type="button" style={S.button(S.BLUE, busy)} disabled={busy} onClick={() => start('wait')}>
-                {running || outside ? 'Wait for them, then switch' : 'Switch now'}
+              <button type="button" style={S.button(S.BLUE, busy || !target)} disabled={busy || !target} onClick={() => start('wait')}>
+                {running || outside ? 'Switch when running answers finish' : 'Switch'}
               </button>
               {(running > 0 || outside > 0) && (
-                <button type="button" style={S.button(S.RED, busy)} disabled={busy} onClick={() => start('stop')}>Stop them and switch now</button>
+                <button type="button" style={S.button(S.RED, busy || !target)} disabled={busy || !target} onClick={() => start('stop')}>Stop them and switch now</button>
               )}
-              <button type="button" style={S.button(S.GREY, busy)} disabled={busy} onClick={() => setConfirm(false)}>Cancel</button>
+              <div style={S.small}>
+                Loading {targetLabel || 'another model'} makes the AI unavailable for everyone for about 2 to 3 minutes (about 10 minutes the first time a model starts at a new length).
+                {' '}Right now: {running === 0 && outside === 0 ? 'nobody is using it.' : `${load.mffRunning} answers running and ${load.mffWaiting} waiting in MFF, ${outside} from outside MFF.`}
+              </div>
             </div>
           )}
         </div>

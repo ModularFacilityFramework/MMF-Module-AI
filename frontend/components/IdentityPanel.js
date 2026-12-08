@@ -22,7 +22,6 @@ function IdentityPanel({ coreApi }) {
   const [draft, setDraft] = usePageState('ai.setup.identity.draft', null, v => v === null || typeof v === 'string');
   const [historyOpen, setHistoryOpen] = usePageState('ai.setup.identity.historyOpen', false, [true, false]);
   const [shown, setShown] = useState(null);
-  const [confirm, setConfirm] = useState(null);
   const changed = draft !== null && data && draft !== data.text;
   useHold(coreApi, Boolean(changed), 'an unsaved identity text');
 
@@ -44,7 +43,7 @@ function IdentityPanel({ coreApi }) {
     setBusy(true);
     try {
       const r = await api.post(`/ai/setup/identity/versions/${v}/restore`);
-      setConfirm(null); setShown(null); setDraft(null); setNotice(`Version ${v} restored as version ${r.data.version}.`);
+      setShown(null); setDraft(null); setNotice(`Version ${v} restored as version ${r.data.version}.`);
       await load();
     } catch (e) { setError(text(e)); } finally { setBusy(false); }
   };
@@ -77,7 +76,7 @@ function IdentityPanel({ coreApi }) {
           <button type="button" style={btn(S.GREEN, busy || !changed)} disabled={busy || !changed} onClick={() => save(value, false)}>Save</button>{' '}
           <button type="button" style={btn(S.GREY, busy || !changed)} disabled={busy || !changed} onClick={() => setDraft(null)}>Undo changes</button>{' '}
           <button type="button" style={btn(S.BLUE, busy || data.text === data.defaultText)} disabled={busy || data.text === data.defaultText}
-            onClick={() => { if (window.confirm('Go back to the text that comes with the module? The current text stays in the History.')) save(data.defaultText, true); }}>Back to the default</button>
+            title="The current text stays in the History" onClick={() => save(data.defaultText, true)}>Back to the default</button>
         </div>
       )}
 
@@ -100,9 +99,7 @@ function IdentityPanel({ coreApi }) {
               <td style={S.td}>{formatDateTime(v.savedAt)}</td><td style={S.td}>{v.savedBy}</td><td style={S.td}>{v.action}</td><td style={S.td}>{v.chars}</td>
               <td style={S.td}>
                 <button type="button" style={S.button(shown && shown.version === v.version ? S.BLUE : S.GREY)} onClick={() => (shown && shown.version === v.version ? setShown(null) : show(v.version))}>Show</button>{' '}
-                {data.canEdit && v.version !== latest && (confirm === v.version
-                  ? <><button type="button" style={S.button(S.GREEN)} disabled={busy} onClick={() => restore(v.version)}>Yes, restore {v.version}</button> <button type="button" style={S.button(S.GREY)} onClick={() => setConfirm(null)}>No</button></>
-                  : <button type="button" style={S.button(S.BLUE)} onClick={() => setConfirm(v.version)}>Restore</button>)}
+                {data.canEdit && v.version !== latest && <button type="button" style={S.button(S.BLUE, busy)} disabled={busy} onClick={() => restore(v.version)}>Restore</button>}
               </td>
             </tr>
           )}

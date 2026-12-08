@@ -202,7 +202,6 @@ function BenchmarkPanel({ coreApi }) {
   const [data, setData] = useState(null);
   const [run, setRun] = useState(null);
   const [error, setError] = useState('');
-  const [confirm, setConfirm] = useState(false);
   const set = change => setView(v => ({ ...v, ...change }));
 
   const load = useCallback(() => api.get('/ai/setup/benchmark').then((r) => { setData(r.data); return r.data; }).catch(e => setError(text(e))), [api]);
@@ -234,7 +233,6 @@ function BenchmarkPanel({ coreApi }) {
     try {
       const r = await api.post('/ai/setup/benchmark/start', { models: chosen, think: view.think, mode });
       setError('');
-      setConfirm(false);
       set({ runId: r.data.runId });
     } catch (err) { setError(text(err)); }
     load();
@@ -260,15 +258,11 @@ function BenchmarkPanel({ coreApi }) {
             </label>
           ))}
           <label style={{ marginRight: '14px' }}><input type="checkbox" checked={view.think} onChange={e => set({ think: e.target.checked })} /> Let models think first where it can be switched (slower)</label>
-          {!confirm && <button type="button" style={S.button(S.BLUE, !chosen.length)} disabled={!chosen.length} onClick={() => setConfirm(true)}>Run…</button>}
-          {confirm && (
-            <div style={{ ...S.warningBanner, marginTop: '10px' }}>
-              <p style={{ marginTop: 0 }}>The chat stops answering for everyone until the benchmark has finished: several minutes. {busy ? 'The AI is being used right now.' : 'Nobody is using the AI right now.'}</p>
-              <button type="button" style={S.button(S.BLUE)} onClick={() => start('wait')}>{busy ? 'Wait for running answers, then start' : 'Start now'}</button>
-              {busy && <button type="button" style={S.button(S.RED)} onClick={() => start('stop')}>Stop them and start now</button>}
-              <button type="button" style={S.button(S.GREY)} onClick={() => setConfirm(false)}>Cancel</button>
-            </div>
-          )}
+          <div style={{ marginTop: '6px' }}>
+            <button type="button" style={S.button(S.BLUE, !chosen.length)} disabled={!chosen.length} onClick={() => start('wait')}>{busy ? 'Run when running answers finish' : 'Run'}</button>
+            {busy && <button type="button" style={S.button(S.RED, !chosen.length)} disabled={!chosen.length} onClick={() => start('stop')}>Stop them and run now</button>}
+            <span style={S.small}>The chat stops answering for everyone until the benchmark has finished: several minutes. {busy ? 'The AI is being used right now.' : 'Nobody is using the AI right now.'}</span>
+          </div>
         </div>
       )}
 

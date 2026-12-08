@@ -105,7 +105,6 @@ function History({ coreApi, id, readOnly, reload, onRestored }) {
   const [open, setOpen] = usePageState('ai.setup.skills.historyOpen', false, [true, false]);
   const [list, setList] = useState(null);
   const [shown, setShown] = useState(null); // a version in full
-  const [confirm, setConfirm] = useState(null);
   const [error, setError] = useState('');
   const load = useCallback(() => api.get(`/ai/setup/skills/${id}/versions`).then(r => setList(r.data.versions)).catch(e => setError(text(e))), [api, id]);
   useEffect(() => { if (open) load(); }, [open, load]);
@@ -113,7 +112,7 @@ function History({ coreApi, id, readOnly, reload, onRestored }) {
   const restore = async (v) => {
     try {
       await api.post(`/ai/setup/skills/${id}/versions/${v}/restore`);
-      setConfirm(null); setShown(null); setError('');
+      setShown(null); setError('');
       await load(); reload(); onRestored();
     } catch (e) { setError(text(e)); }
   };
@@ -138,9 +137,7 @@ function History({ coreApi, id, readOnly, reload, onRestored }) {
               <td style={S.td}>{when(v.savedAt)}</td><td style={S.td}>{v.savedBy}</td><td style={S.td}>{v.action}</td><td style={S.td}>{v.chars}</td>
               <td style={S.td}>
                 <button type="button" style={S.button(shown && shown.version === v.version ? S.BLUE : S.GREY)} onClick={() => (shown && shown.version === v.version ? setShown(null) : show(v.version))}>Show</button>{' '}
-                {!readOnly && v.version !== Math.max(...list.map(x => x.version)) && (confirm === v.version
-                  ? <><button type="button" style={S.button(S.GREEN)} onClick={() => restore(v.version)}>Yes, restore {v.version}</button> <button type="button" style={S.button(S.GREY)} onClick={() => setConfirm(null)}>No</button></>
-                  : <button type="button" style={S.button(S.BLUE)} onClick={() => setConfirm(v.version)}>Restore</button>)}
+                {!readOnly && v.version !== Math.max(...list.map(x => x.version)) && <button type="button" style={S.button(S.BLUE)} onClick={() => restore(v.version)}>Restore</button>}
               </td>
             </tr>
           )}
@@ -383,7 +380,7 @@ function SkillsPanel({ coreApi }) {
             <div key={r.name} style={{ marginTop: '4px' }}>
               {r.added
                 ? <button type="button" style={S.button(S.GREEN)} title="Replace this skill's text with the module's version; the current text stays in its History"
-                  onClick={() => { if (window.confirm(`Replace the text of ${r.name} with the version that comes with the module? The current text stays in its History and can be restored.`)) act(() => api.post(`/ai/setup/skills/ready/${r.name}`)); }}>Update</button>
+                  onClick={() => act(() => api.post(`/ai/setup/skills/ready/${r.name}`))}>Update</button>
                 : <button type="button" style={S.button(S.GREEN)} onClick={() => act(() => api.post(`/ai/setup/skills/ready/${r.name}`))}>Add</button>}{' '}
               <b>{r.name}</b>{r.added && <span style={S.small}> (its text differs from the module's version)</span>}: <span style={S.small}>{r.description}</span>
             </div>
