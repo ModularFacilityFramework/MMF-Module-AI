@@ -22,7 +22,7 @@
 //                         the daemon never decides on its own that a
 //                         graceful shutdown has taken "too long".
 //
-// Keywords: mistral, qwen, deepseek, and Qwen's precision variants
+// Keywords: mistral, qwen, deepseek, qwen4 (Qwen4-35B-A3B, served as "qwen4"), and Qwen's precision variants
 // qwen-fp8kv (bf16 weights, FP8 KV cache) and qwen-fp8 (FP8 weights, FP8 KV
 // cache). Every Qwen variant is served as "qwen". Each keyword has its own
 // --max-model-len; all Qwen modes fit the trained 262,144 tokens (measured on
@@ -46,6 +46,7 @@
 #include <sstream>
 #include <string>
 #include <thread>
+#include <utility>
 #include <vector>
 
 #include <fcntl.h>
@@ -72,6 +73,10 @@ struct ModelSpec {
   std::string path;
   int max_model_len;
   std::vector<std::string> extra_args;
+  // Another vLLM install for this model only (empty: kVllmBinary), and the
+  // environment variables set for it only (for example that install's CUDA folders).
+  std::string binary = "";
+  std::vector<std::pair<std::string, std::string>> env = {};
 };
 
 const std::map<std::string, ModelSpec>& model_table() {
@@ -105,6 +110,22 @@ const std::map<std::string, ModelSpec>& model_table() {
       {"deepseek",
        {AI_HOME "/models/llm/DeepSeek-R1-Distill-Qwen-32B", 32768,
         {"--served-model-name", "deepseek", "--reasoning-parser", "deepseek_r1"}}},
+      // Qwen4-35B-A3B (MoE, 3B active), FP8 weights. Needs a newer vLLM (0.35 nightly or
+      // later), so it runs from its own env (vllm-qwen4) with that env's CUDA folders. Its
+      // official tokenizer is Python code in the model folder (read before use: no network
+      // or shell calls), hence --trust-remote-code; its n-gram table stays in host RAM.
+      {"qwen4",
+       {AI_HOME "/models/llm/Qwen4-35B-A3B-FP8", 262144,
+        {"--served-model-name", "qwen4", "--max-num-seqs", "256",
+         "--trust-remote-code", "--enable-prefix-caching",
+         "--enable-auto-tool-choice", "--tool-call-parser", "qwen4",
+         "--reasoning-parser", "qwen4"},
+        AI_HOME "/micromamba/envs/vllm-qwen4/bin/vllm",
+        {{"PATH", AI_HOME "/micromamba/envs/vllm-qwen4/lib/python3.12/site-packages/nvidia/cu13/bin:"
+                  AI_HOME "/micromamba/envs/vllm-qwen4/bin:/usr/local/bin:/usr/bin:/bin"},
+         {"CUDA_HOME", AI_HOME "/micromamba/envs/vllm-qwen4/lib/python3.12/site-packages/nvidia/cu13"},
+         // the first start compiles kernels, which can take longer than vLLM's 600 s default
+         {"VLLM_ENGINE_READY_TIMEOUT_S", "3600"}}}},
   };
   return table;
 }
@@ -132,9 +153,13 @@ std::string log_path_for(const std::string& keyword) {
   return std::string(AI_HOME "/logs/vllm-") + keyword + ".log";
 }
 
+const char* binary_for(const ModelSpec& spec) {
+  return spec.binary.empty() ? kVllmBinary : spec.binary.c_str();
+}
+
 std::vector<std::string> build_args(const ModelSpec& spec) {
   std::vector<std::string> args = {
-      kVllmBinary,   "serve",
+      binary_for(spec), "serve",
       spec.path,     "--max-model-len",
       std::to_string(spec.max_model_len), "--gpu-memory-utilization",
       "0.9",         "--port",
@@ -178,7 +203,12 @@ pid_t launch_model(const std::string& keyword) {
     FILE* log = std::freopen(log_path.c_str(), "a", stdout);
     if (log) dup2(fileno(stdout), STDERR_FILENO);
 
-    execv(kVllmBinary, argv.data());
+    // The controller ignores SIGCHLD (it lets the kernel reap); an ignored signal stays
+    // ignored across exec, and then vLLM's own helpers cannot wait for their compiler
+    // processes (DeepGEMM's JIT fails with ECHILD). Give vLLM the default back.
+    signal(SIGCHLD, SIG_DFL);
+    for (const auto& kv : it->second.env) setenv(kv.first.c_str(), kv.second.c_str(), 1);
+    execv(binary_for(it->second), argv.data());
     std::perror("execv failed");
     _exit(127);
   }
