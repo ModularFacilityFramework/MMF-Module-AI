@@ -8,7 +8,7 @@ moves: beam_shift=centroid, aperture_advice=spread_centroid
 target: screen_centre
 image: 1024 jpeg 90
 measurements: centroid, radius, spread_centroid, spread_radius, intensity_state, screen_centre, calibration_id
-limits: max_step_px=200, max_steps=30, max_total_px=1200, done_px=10
+limits: max_step_px=200, max_steps=20, max_total_px=1200, done_px=10
 deadline_s: 5
 thinking: plan_and_check
 min_confidence: 0.5
