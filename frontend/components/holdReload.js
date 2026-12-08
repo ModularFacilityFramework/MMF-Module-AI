@@ -1,6 +1,8 @@
-// Holds core's automatic page reload after an update (core >= 0.1.266) while a
-// reload would lose work that page state does not keep. On an older core it
-// does nothing. `reason` is shown to the person in core's notice.
+// Holds core's automatic page reload after an update (core >= 0.1.266) only while a
+// reload would really lose work that page state does not keep (a recording, an upload,
+// a draft too large for page state); released as soon as it would not. Core 0.1.342
+// reloads silently when the hold ends and no longer shows `reason`. On an older core it
+// does nothing.
 import { useEffect } from 'react';
 
 export default function useHold(coreApi, active, reason) {

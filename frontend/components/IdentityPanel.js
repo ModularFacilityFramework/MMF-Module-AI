@@ -5,7 +5,6 @@ import React, { useCallback, useEffect, useState } from 'react';
 import SortedTable from './SortedTable';
 import * as S from './styles';
 import { formatDateTime } from './dates';
-import useHold from './holdReload';
 
 const text = err => err.response?.data?.error || 'That did not work. Try again.';
 // A button greyed out while it cannot be used.
@@ -23,7 +22,6 @@ function IdentityPanel({ coreApi }) {
   const [historyOpen, setHistoryOpen] = usePageState('ai.setup.identity.historyOpen', false, [true, false]);
   const [shown, setShown] = useState(null);
   const changed = draft !== null && data && draft !== data.text;
-  useHold(coreApi, Boolean(changed), 'an unsaved identity text');
 
   const load = useCallback(() => api.get('/ai/setup/identity').then((r) => { setData(r.data); setError(''); }).catch(e => setError(text(e))), [api]);
   useEffect(() => { load(); }, [load]);
