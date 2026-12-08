@@ -203,7 +203,7 @@ async function open(coreApi, req) {
   const s = {
     id: randomUUID(), service: req.service.name, user: { id: user.id, username: user.username }, level, operator, instrument: b.instrument,
     skill, spec: skill.spec, keyword: o.keyword, ready: { o, at: Date.now() }, createdAt: Date.now(), lastAt: Date.now(),
-    turns: [], lastTurn: 0, steps: 0, moved: 0, busy: false, issued: null
+    turns: [], lastTurn: 0, steps: 0, moved: 0, pending: null, busy: false
   };
   sessions.set(s.id, s);
   await logEvent(s, 'open');
@@ -419,6 +419,13 @@ async function runTurn(coreApi, s, input) {
       if (g.configured && g.ok && (safety.isUnsafe(g) || safety.isSelfHarm(g))) throw new JobError(422, 'guard_refused', 'The safety check refused the operator\'s note.');
     }
 
+    // A step counts toward the limits only once applied: the agent's last_action says when it
+    // refused or could not make the last one (applied: false), and that step is given back.
+    if (s.pending && t.lastAction && t.lastAction.applied === false) {
+      s.steps = Math.max(0, s.steps - 1);
+      s.moved = Math.max(0, s.moved - s.pending);
+    }
+    s.pending = null;
     const geo = offsetsOf(t, s.spec);
     const { msgs, facts } = messagesFor(s, t, geo);
     const body = {
@@ -461,7 +468,11 @@ async function runTurn(coreApi, s, input) {
       if (g.configured && g.ok && safety.isUnsafe(g)) { reply.observation = ''; reply.advice = ''; reply.action = { type: 'none', dx: 0, dy: 0, units: 'px', gain: 0 }; reply.stop_reason = 'error'; }
     }
     // Moving actions count once issued; the agent's last_action says if it refused one.
-    if ((reply.action.dx || reply.action.dy) && !isAdvice(reply.action.type)) { s.steps += 1; s.moved += Math.hypot(reply.action.dx, reply.action.dy); }
+    if ((reply.action.dx || reply.action.dy) && !isAdvice(reply.action.type)) {
+      s.pending = Math.hypot(reply.action.dx, reply.action.dy);
+      s.steps += 1;
+      s.moved += s.pending;
+    }
     s.lastTurn = t.turn;
     s.turns.push({ turn: t.turn, facts, reply: { observation: reply.observation, action: reply.action, confidence: reply.confidence, done: reply.done, stop_reason: reply.stop_reason } });
     if (s.turns.length > HISTORY) s.turns.splice(0, s.turns.length - HISTORY);
