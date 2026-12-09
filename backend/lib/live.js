@@ -64,6 +64,12 @@ const round = (v, n = 1) => Math.round(v * 10 ** n) / 10 ** n;
 //   min_confidence: 0.5
 //   reply_form: schema                                   schema (a JSON schema) or regex (the same fields forced as
 //                                                        one compact line, no padding): how vLLM forces the reply
+//   size_check: focused=radius, spread=spread_radius     a hard check: the module measures the bright area of the
+//   size_state: intensity_state                          newest frame and compares its radius with the measured one
+//                                                        (by state; "size_check: radius" without states). More than
+//                                                        SIZE_FACTOR times larger or smaller: the measurements do
+//                                                        not belong to the frame, and the reply moves nothing
+const SIZE_FACTOR = 3;
 const DEFAULT_LIMITS = { max_step_px: 200, max_steps: 20, max_total_px: 800, done_px: 8 };
 
 function listOf(v) { return String(v || '').split(',').map(x => x.trim()).filter(Boolean); }
@@ -111,7 +117,16 @@ function specOf(fields) {
   if (!['step', 'locate'].includes(reply)) throw new Error('reply: step or locate.');
   const replyForm = String(fields.reply_form || 'schema').trim();
   if (!['schema', 'regex'].includes(replyForm)) throw new Error('reply_form: schema or regex.');
-  const spec = { reply, reply_form: replyForm, actions, moves, target, image, limits, deadline_s: deadline, thinking, min_confidence: minConfidence, measurements };
+  // size_check: "state=measurement, ..." (by the state measurement size_state) or one measurement name
+  const sizeRaw = String(fields.size_check || '').trim();
+  const sizeCheck = !sizeRaw ? null : (sizeRaw.includes('=') ? pairsOf(sizeRaw) : { '*': sizeRaw });
+  const sizeState = fields.size_state ? String(fields.size_state).trim() : null;
+  if (sizeCheck) {
+    const names = Object.values(sizeCheck);
+    if (!names.length || names.some(m => !MEASURE_RE.test(m))) throw new Error('size_check: a measurement name, or state=measurement pairs separated by commas.');
+    if (!sizeCheck['*'] && !(sizeState && MEASURE_RE.test(sizeState))) throw new Error('size_state: the measurement that gives the state, needed when size_check names states.');
+  }
+  const spec = { reply, reply_form: replyForm, size_check: sizeCheck, size_state: sizeCheck && !sizeCheck['*'] ? sizeState : null, actions, moves, target, image, limits, deadline_s: deadline, thinking, min_confidence: minConfidence, measurements };
   if (reply === 'locate') {
     // kinds: the object types the model may name ("unknown" is always allowed)
     // problems: what the model may report about the picture (the system adds its own: see lib/locate.js)
@@ -155,6 +170,37 @@ function replyPattern(spec) {
   const types = spec.actions.join('|');
   const stops = MODEL_STOPS.map(x => `"${x}"`).join('|');
   return `\\{"observation":${text},"advice":${text},"action":\\{"type":"(${types})","gain":${frac}\\},"confidence":${frac},"done":(true|false),"stop_reason":(null|${stops})\\}`;
+}
+
+// The hard size check (size_check): null when it does not apply or cannot tell, else
+// { seen, measured, name, state, mismatch }. The bright area is what lies above half-way between
+// the background (5th percentile) and the peak (99.5th percentile) of the newest frame.
+async function sizeCheckOf(spec, t) {
+  if (!spec.size_check) return null;
+  const state = spec.size_state ? String(t.measurements[spec.size_state] ?? '') : null;
+  const name = spec.size_check['*'] || (state ? spec.size_check[state] : null);
+  const measured = name ? num(t.measurements[name]) : null;
+  if (!(measured > 0)) return null;
+  const f = t.frames[t.frames.length - 1];
+  const m = IMAGE_RE.exec(f.url);
+  if (!m) return null;
+  try {
+    const sharp = require('sharp');
+    const { data, info } = await sharp(Buffer.from(m[2], 'base64'), { limitInputPixels: 40e6 }).greyscale()
+      .resize(512, 512, { fit: 'inside' }).raw().toBuffer({ resolveWithObject: true });
+    const v = Uint8Array.from(data).sort();
+    const bg = v[Math.floor(v.length * 0.05)];
+    const peak = v[Math.floor(v.length * 0.995)];
+    if (peak - bg < 20) return null; // no clear bright area: the model and the skill decide
+    const thr = bg + (peak - bg) / 2;
+    let n = 0;
+    for (const x of data) if (x > thr) n += 1;
+    const seen = Math.sqrt(n / Math.PI) * (f.width / info.width);
+    const ratio = seen / measured;
+    return { seen: round(seen), measured: round(measured), name, state, mismatch: ratio > SIZE_FACTOR || ratio < 1 / SIZE_FACTOR };
+  } catch (err) {
+    return null;
+  }
 }
 
 // ---- sessions -------------------------------------------------------------------------------
@@ -466,6 +512,7 @@ async function runTurn(coreApi, s, input) {
     if (caps.includes('thinking')) {
       body.chat_template_kwargs = t.think === 'off' ? { enable_thinking: false } : (t.think === 'low' ? { enable_thinking: true, reasoning_effort: 'low' } : { enable_thinking: true });
     }
+    const sizing = sizeCheckOf(s.spec, t); // measured while the model answers
     const deadline = t.think === 'off' ? s.spec.deadline_s : THINK_DEADLINE_S;
     s.abort = new AbortController();
     let timedOut = false;
@@ -494,6 +541,16 @@ async function runTurn(coreApi, s, input) {
     const at = text.indexOf('</think>');
     if (at >= 0) text = text.slice(at + 8);
     const reply = finish(s, t, geo, text.trim());
+    // The hard size check: the picture does not match the measurements, so nothing moves, whatever the model said.
+    const size = await sizing;
+    if (size && size.mismatch) {
+      reply.action = { type: 'none', dx: 0, dy: 0, units: 'px', gain: 0 };
+      reply.done = false;
+      reply.stop_reason = 'not_visible';
+      reply.observation = `The picture does not match the measurements: its bright area has a radius of about ${size.seen} px, the measured ${size.name}${size.state ? ` (${size.state})` : ''} is ${size.measured} px.`;
+      reply.advice = 'Check that the measurements and the state belong to this frame.';
+      log.code = 'size_mismatch';
+    }
     if (pol.guard && (reply.observation || reply.advice)) {
       const g = await safety.guard(o.cfg, [{ role: 'user', content: t.text || '(live camera turn)' }, { role: 'assistant', content: `${reply.observation}\n${reply.advice}` }]);
       if (g.configured && g.ok && safety.isUnsafe(g)) { reply.observation = ''; reply.advice = ''; reply.action = { type: 'none', dx: 0, dy: 0, units: 'px', gain: 0 }; reply.stop_reason = 'error'; }
@@ -533,4 +590,4 @@ async function benchSession(coreApi, user, level, skillName) {
   };
 }
 
-module.exports = { open, turn, runTurn, benchSession, liveSkill, get, close, specOf, replySchema, replyPattern, finish, offsetsOf, logRow, setPool: (p) => { poolRef = p; }, STOP_REASONS, IMAGE_RE, REF_RE, USERNAME_RE, THINK_DEADLINE_S, _sessions: sessions };
+module.exports = { open, turn, runTurn, benchSession, liveSkill, get, close, specOf, replySchema, replyPattern, sizeCheckOf, finish, offsetsOf, logRow, setPool: (p) => { poolRef = p; }, STOP_REASONS, IMAGE_RE, REF_RE, USERNAME_RE, THINK_DEADLINE_S, _sessions: sessions };

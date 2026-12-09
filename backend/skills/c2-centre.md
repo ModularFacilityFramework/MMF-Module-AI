@@ -12,6 +12,8 @@ deadline_s: 5
 thinking: plan_and_check
 min_confidence: 0.5
 reply_form: regex
+size_check: focused=radius, spread=spread_radius
+size_state: intensity_state
 ---
 # Centre the C2 aperture
 
@@ -27,7 +29,8 @@ measured spread). The offsets are `offsets_px.beam_shift` (focused spot to targe
 ## Each step
 1. If the frame does not show what `intensity_state` says (a large disc while "focused", or a small spot while
    "spread"), or the disc is cut by the screen edge so its centre is uncertain: action "none", stop_reason
-   "not_visible", and say what you see.
+   "not_visible", and say what you see. (The system also compares the picture's bright area with the measured
+   radius and moves nothing when they disagree.)
 2. Focused frame: if the spot's distance is above `limits.done_px`, action "beam_shift" with gain 0.8 (0.6 after an
    overshoot). If it is centred, action "none" and advise the operator (or the instrument) to spread the beam.
 3. Spread frame:
