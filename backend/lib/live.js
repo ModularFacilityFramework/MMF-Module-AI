@@ -13,8 +13,8 @@
 // The model never measures positions: the instrument's centroid and screen centre are in the
 // turn. The model looks at the frame and the numbers and chooses an action and a gain; this
 // module turns that into dx/dy (pixels of the named frame), clamps it to the skill's limits and
-// fills stop_reason. The reply is forced to one JSON schema (vLLM structured output), so every
-// model answers in the same form.
+// fills stop_reason. The reply is forced to one form (vLLM structured output: a JSON schema, or
+// the same fields as a regular expression), so every model answers in the same form.
 //
 // A live session gets no tools, documents, files or other skills: only the skill's text, the
 // turns and the frames. Sessions live in memory (10 minutes without a turn ends one). Each turn
@@ -62,6 +62,8 @@ const round = (v, n = 1) => Math.round(v * 10 ** n) / 10 ** n;
 //   deadline_s: 5
 //   thinking: plan_and_check                             off | plan_and_check | on
 //   min_confidence: 0.5
+//   reply_form: schema                                   schema (a JSON schema) or regex (the same fields forced as
+//                                                        one compact line, no padding): how vLLM forces the reply
 const DEFAULT_LIMITS = { max_step_px: 200, max_steps: 20, max_total_px: 800, done_px: 8 };
 
 function listOf(v) { return String(v || '').split(',').map(x => x.trim()).filter(Boolean); }
@@ -107,7 +109,9 @@ function specOf(fields) {
   // reply: step (default; a session, one action per turn) or locate (one picture in, positions out: lib/locate.js)
   const reply = String(fields.reply || 'step').trim();
   if (!['step', 'locate'].includes(reply)) throw new Error('reply: step or locate.');
-  const spec = { reply, actions, moves, target, image, limits, deadline_s: deadline, thinking, min_confidence: minConfidence, measurements };
+  const replyForm = String(fields.reply_form || 'schema').trim();
+  if (!['schema', 'regex'].includes(replyForm)) throw new Error('reply_form: schema or regex.');
+  const spec = { reply, reply_form: replyForm, actions, moves, target, image, limits, deadline_s: deadline, thinking, min_confidence: minConfidence, measurements };
   if (reply === 'locate') {
     // kinds: the object types the model may name ("unknown" is always allowed)
     // problems: what the model may report about the picture (the system adds its own: see lib/locate.js)
@@ -141,6 +145,16 @@ function replySchema(spec) {
       stop_reason: { type: ['string', 'null'], enum: [...MODEL_STOPS, null] }
     }
   };
+}
+
+// The same reply as one compact JSON line, forced by a regular expression (reply_form: regex):
+// the texts are plain (no quotes, backslashes or line breaks) and at most 300 characters.
+function replyPattern(spec) {
+  const text = '"[^"\\\\\\n\\r]{0,300}"';
+  const frac = '(0|1|0\\.[0-9]{1,2}|1\\.0)';
+  const types = spec.actions.join('|');
+  const stops = MODEL_STOPS.map(x => `"${x}"`).join('|');
+  return `\\{"observation":${text},"advice":${text},"action":\\{"type":"(${types})","gain":${frac}\\},"confidence":${frac},"done":(true|false),"stop_reason":(null|${stops})\\}`;
 }
 
 // ---- sessions -------------------------------------------------------------------------------
@@ -445,7 +459,9 @@ async function runTurn(coreApi, s, input) {
     const { msgs, facts } = messagesFor(s, t, geo);
     const body = {
       model: o.vllm.modelId, messages: msgs, max_tokens: t.think === 'off' ? 400 : 6000, temperature: t.think === 'off' ? 0.2 : 0.6,
-      response_format: { type: 'json_schema', json_schema: { name: 'live_reply', schema: replySchema(s.spec), strict: true } }
+      ...(s.spec.reply_form === 'regex'
+        ? { structured_outputs: { regex: replyPattern(s.spec) } }
+        : { response_format: { type: 'json_schema', json_schema: { name: 'live_reply', schema: replySchema(s.spec), strict: true } } })
     };
     if (caps.includes('thinking')) {
       body.chat_template_kwargs = t.think === 'off' ? { enable_thinking: false } : (t.think === 'low' ? { enable_thinking: true, reasoning_effort: 'low' } : { enable_thinking: true });
@@ -517,4 +533,4 @@ async function benchSession(coreApi, user, level, skillName) {
   };
 }
 
-module.exports = { open, turn, runTurn, benchSession, liveSkill, get, close, specOf, replySchema, finish, offsetsOf, logRow, setPool: (p) => { poolRef = p; }, STOP_REASONS, IMAGE_RE, REF_RE, USERNAME_RE, THINK_DEADLINE_S, _sessions: sessions };
+module.exports = { open, turn, runTurn, benchSession, liveSkill, get, close, specOf, replySchema, replyPattern, finish, offsetsOf, logRow, setPool: (p) => { poolRef = p; }, STOP_REASONS, IMAGE_RE, REF_RE, USERNAME_RE, THINK_DEADLINE_S, _sessions: sessions };

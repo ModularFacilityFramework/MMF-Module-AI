@@ -11,6 +11,7 @@ limits: max_step_px=200, max_steps=20, max_total_px=800, done_px=8
 deadline_s: 5
 thinking: plan_and_check
 min_confidence: 0.5
+reply_form: regex
 ---
 # Centre the beam spot (beam shift)
 
