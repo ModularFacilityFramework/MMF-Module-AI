@@ -5,7 +5,7 @@ live: true
 reply: locate
 kinds: nylon_loop, microloop, micromount, mesh, litholoop, other
 problems: out_of_focus, loop_edge_on, washed_out, too_dark, ice, bubble, several_objects
-image: 1024 jpeg 90
+image: 1280 jpeg 90
 deadline_s: 10
 thinking: off
 min_confidence: 0.5
