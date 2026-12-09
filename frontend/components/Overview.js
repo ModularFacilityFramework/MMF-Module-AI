@@ -1,5 +1,5 @@
 // "What the AI can and cannot do": a status per tool or skill (tested, done,
-// planned), shown at the top of Setup -> Tools and Setup -> Skills. Open or
+// planned), shown at the top of Setup -> Tools (closed at first) and Setup -> Skills. Open or
 // closed persists per user under the key the page passes.
 import React from 'react';
 import SortedTable from './SortedTable';
@@ -13,8 +13,8 @@ const STATUS = {
 
 const ORDER = { tested: 1, done: 2, planned: 3 };
 
-function Overview({ title, items, coreApi, stateKey }) {
-  const [open, setOpen] = coreApi.usePageState(stateKey, true, [true, false]);
+function Overview({ title, items, coreApi, stateKey, defaultOpen = true }) {
+  const [open, setOpen] = coreApi.usePageState(stateKey, defaultOpen, [true, false]);
   const count = k => items.filter(i => i.status === k).length;
   return (
     <div style={{ marginBottom: '15px' }} data-testid="overview">

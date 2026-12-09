@@ -1,5 +1,6 @@
-// Setup -> Tools: what the AI can use besides writing text. Written for people
-// who have never used AI tools. Search and filter persist (ai.setup.tools.filter).
+// Setup -> Tools: what the AI can use besides writing text. One row per tool: its name, its
+// state and only the buttons that apply; what it does and who may use it open under the row.
+// Search, filter, sort, open rows and sections persist (ai.setup.tools.*).
 import React, { useCallback, useEffect, useState } from 'react';
 import Overview from './Overview';
 import SortedTable from './SortedTable';
@@ -11,37 +12,49 @@ const SHOW = [['all', 'All'], ['installed', 'Installed'], ['catalogue', 'Not ins
 const validFilter = v => Boolean(v) && typeof v.search === 'string' && SHOW.some(s => s[0] === v.show) && (v.source === undefined || typeof v.source === 'string');
 // The two AI levels (core's roles decide): earlier stored values are read as one of them.
 const LEVELS = [['standard', 'Standard: everyone'], ['advanced', 'Advanced: developers and administrators']];
+const validOpen = v => Array.isArray(v) && v.every(x => typeof x === 'string');
 const levelOf = a => (['staff', 'developer', 'developer-admin', 'advanced'].includes(a) ? 'advanced' : 'standard');
 const RISK = { 'reads only': S.GREEN, 'makes new files': S.BLUE, 'reads your MFF data': 'warning', 'reaches the internet': S.RED };
 
-function ToolCard({ tool, data, act }) {
+// A tool's state, shortest first: planned, not installed, off, on.
+const STATUS = {
+  on: { label: 'on', color: S.GREEN, order: 0 },
+  off: { label: 'installed, off', color: S.GREY, order: 1 },
+  catalogue: { label: 'not installed', color: S.BLUE, order: 2 },
+  planned: { label: 'planned', color: S.GREY, order: 3 }
+};
+const statusOf = t => (!t.available ? 'planned' : (!t.installed ? 'catalogue' : (t.enabled ? 'on' : 'off')));
+
+// The buttons that fit the tool's state; nothing else.
+function Actions({ tool, data, act }) {
+  if (!data.canEdit || !tool.available) return null;
+  if (!tool.installed) return <button type="button" style={S.button(S.GREEN)} onClick={() => act(tool, { action: 'install' })}>Install</button>;
   return (
-    <div style={{ ...S.panel, padding: '14px', marginBottom: '10px' }} data-testid={`tool-${tool.key}`}>
-      <div style={{ fontSize: '14px', fontWeight: 600 }}>
-        {tool.name}{' '}
-        {tool.mcp && <span style={S.chip(S.INFO)} title={`Tool servers ${tool.mcp.servers.map(x => x.name).join(', ')}: ${tool.mcp.operations} operations`}>MCP</span>}
-        <span style={S.chip(RISK[tool.risk] || S.GREY)}>{tool.risk}</span>
-        {tool.installed && <span style={S.chip(tool.enabled ? S.GREEN : S.GREY)}>{tool.enabled ? 'on' : 'off'}</span>}
-      </div>
-      <p style={{ ...S.paragraph, margin: '6px 0' }}>{tool.what}</p>
+    <span style={{ whiteSpace: 'nowrap' }}>
+      <button type="button" style={S.button(tool.enabled ? S.GREY : S.BLUE)} onClick={() => act(tool, { action: tool.enabled ? 'disable' : 'enable' })}>
+        {tool.enabled ? 'Switch off' : 'Switch on'}
+      </button>{' '}
+      <button type="button" style={S.button(S.RED)} onClick={() => act(tool, { action: 'remove' })}>Remove</button>
+    </span>
+  );
+}
+
+// What the tool does and its settings, shown only when the row is opened.
+function Details({ tool, data, act }) {
+  return (
+    <div style={{ padding: '4px 0 8px 0' }} data-testid={`tool-details-${tool.key}`}>
+      <p style={{ ...S.paragraph, margin: '0 0 4px 0' }}>{tool.what}</p>
       <div style={S.small}>Example: "{tool.example}"</div>
       <div style={S.small}>What it can see: {tool.sees}</div>
       {tool.needs && <div style={S.small}>What it needs: {tool.needs}</div>}
-      <div style={{ ...S.small, marginTop: '6px' }} data-testid={`kind-${tool.key}`}>
+      <div style={S.small} data-testid={`kind-${tool.key}`}>
         {tool.kind === 'direct'
           ? <><span style={S.chip(S.RED)}>Direct</span> direct access to a database or server: advanced level only, always.</>
           : <><span style={S.chip(S.GREEN)}>Service</span> {tool.forModel ? 'gives the AI only the asker\'s own, filtered data or public data.' : 'a feature of the chat, not given to the AI.'}</>}
       </div>
+      {tool.mcp && <div style={S.small}>From the tool servers {tool.mcp.servers.map(x => x.name).join(', ')} ({tool.mcp.operations} operations).</div>}
       {tool.installed && (
-        <div style={{ ...S.small, marginTop: '6px' }}>
-          Level:{' '}
-          <select style={S.field} aria-label={`Level of ${tool.name}`} disabled={!data.canEdit || tool.kind === 'direct'} value={tool.kind === 'direct' ? 'advanced' : levelOf(tool.audience)} onChange={e => act(tool, { action: 'audience', audience: e.target.value })}>
-            {LEVELS.map(([k, l]) => <option key={k} value={k}>{l}</option>)}
-          </select>
-        </div>
-      )}
-      {tool.installed && (
-        <div style={{ ...S.small, marginTop: '6px' }}>
+        <div style={{ ...S.small, marginTop: '4px' }}>
           Who may use it: {tool.roles.length ? '' : 'everyone with access to the chat. '}
           {data.roles.map(r => (
             <label key={r} style={{ marginRight: '10px', whiteSpace: 'nowrap' }}>
@@ -56,19 +69,31 @@ function ToolCard({ tool, data, act }) {
           {!tool.roles.length && '(tick roles to restrict it)'}
         </div>
       )}
-      {data.canEdit && tool.available && (
-        <div style={{ marginTop: '8px' }}>
-          {!tool.installed && <button type="button" style={S.button(S.GREEN)} onClick={() => act(tool, { action: 'install' })}>Install</button>}
-          {tool.installed && (
-            <button type="button" style={S.button(tool.enabled ? S.GREY : S.BLUE)} onClick={() => act(tool, { action: tool.enabled ? 'disable' : 'enable' })}>
-              {tool.enabled ? 'Switch off' : 'Switch on'}
-            </button>
-          )}
-          {tool.installed && <button type="button" style={S.button(S.RED)} onClick={() => act(tool, { action: 'remove' })}>Remove</button>}
-        </div>
-      )}
-      {!tool.available && <div style={{ ...S.small, marginTop: '8px' }}>Planned: not built yet.</div>}
     </div>
+  );
+}
+
+function ToolRow({ tool, data, act, isOpen, toggle }) {
+  const st = STATUS[statusOf(tool)];
+  return (
+    <>
+      <tr data-testid={`tool-${tool.key}`}>
+        <td style={{ ...S.td, cursor: 'pointer' }} onClick={toggle} title={isOpen ? 'Hide the details' : 'Show the details'}>
+          {isOpen ? '▾' : '▸'} {tool.name}{tool.mcp && <> <span style={S.chip(S.INFO)}>MCP</span></>}
+        </td>
+        <td style={S.td}><span style={S.chip(st.color)}>{st.label}</span></td>
+        <td style={S.td}><span style={S.chip(RISK[tool.risk] || S.GREY)}>{tool.risk}</span></td>
+        <td style={S.td}>
+          {tool.installed ? (
+            <select style={S.field} aria-label={`Level of ${tool.name}`} disabled={!data.canEdit || tool.kind === 'direct'} value={tool.kind === 'direct' ? 'advanced' : levelOf(tool.audience)} onChange={e => act(tool, { action: 'audience', audience: e.target.value })}>
+              {LEVELS.map(([k, l]) => <option key={k} value={k}>{l}</option>)}
+            </select>
+          ) : '-'}
+        </td>
+        <td style={S.td}><Actions tool={tool} data={data} act={act} /></td>
+      </tr>
+      {isOpen && <tr><td style={S.td} colSpan={5}><Details tool={tool} data={data} act={act} /></td></tr>}
+    </>
   );
 }
 
@@ -78,6 +103,8 @@ function ToolsPanel({ coreApi }) {
   const [error, setError] = useState('');
   const [filter, setFilter] = usePageState('ai.setup.tools.filter', { search: '', show: 'all', source: 'all' }, validFilter);
   const [logOpen, setLogOpen] = usePageState('ai.setup.tools.logOpen', false, [true, false]);
+  const [openRows, setOpenRows] = usePageState('ai.setup.tools.openRows', [], validOpen);
+  const toggleRow = key => setOpenRows(o => (o.includes(key) ? o.filter(k => k !== key) : [...o, key]));
   const [open, setOpen] = usePageState('ai.setup.tools.sections', { docs: false, uses: false }, v => Boolean(v) && typeof v.docs === 'boolean' && typeof v.uses === 'boolean');
 
   const load = useCallback(() => api.get('/ai/setup/tools').then(r => setData(r.data)).catch(e => setError(text(e))), [api]);
@@ -100,19 +127,16 @@ function ToolsPanel({ coreApi }) {
     && (filter.show === 'all' || (filter.show === 'installed') === t.installed)
     && (source === 'all' || (source === 'builtin' ? !t.mcp : t.mcp && t.mcp.servers.some(x => x.key === source)));
 
-  const installed = data.tools.filter(t => t.installed && match(t));
-  const catalogue = data.tools.filter(t => !t.installed && match(t));
+  const shown = data.tools.filter(match);
   const nameOf = key => (data.tools.find(t => t.key === key) || { name: key }).name;
 
   return (
     <div>
       <div style={S.infoPanel}>
-        <strong>What is a tool?</strong> A tool lets the AI do something it cannot do by just writing text: look up today's date,
-        read the rest of a long file, work out a sum exactly. The AI asks to use the tool, MFF runs it, and the result goes back to
-        the AI. Tools run only inside MFF, as the person asking, with that person's permissions. The chat shows every time a tool is used.
-        "Install" only switches on something that is already part of this module: nothing is downloaded.
+        A tool lets the AI do something besides writing text. It runs inside MFF as the person asking. "Install" downloads nothing.
+        Open a row for what the tool does and who may use it.
       </div>
-      <Overview title="What the AI can do" items={data.overview} coreApi={coreApi} stateKey="ai.setup.tools.overviewOpen" />
+      <Overview title="What the AI can do" items={data.overview} coreApi={coreApi} stateKey="ai.setup.tools.overviewOpen" defaultOpen={false} />
       {!data.loadedCanUse && (
         <div style={S.warningBanner}>
           {data.loadedModel ? `The loaded model (${data.loadedModel}) cannot use tools.` : 'No model is loaded.'} Tools work with: {data.capableModels.join(', ') || 'none'}.
@@ -130,18 +154,24 @@ function ToolsPanel({ coreApi }) {
           {servers.map(sv => <option key={sv.key} value={sv.key}>MCP: {sv.name}</option>)}
         </select>
       </div>
-      {filter.show !== 'catalogue' && (
-        <>
-          <div style={S.heading}>Installed</div>
-          {installed.length ? installed.map(t => <ToolCard key={t.key} tool={t} data={data} act={act} />) : <div style={S.empty}>No tools installed{q ? ' that match' : ''}.</div>}
-        </>
-      )}
-      {filter.show !== 'installed' && (
-        <>
-          <div style={S.heading}>Could be installed, and planned</div>
-          {catalogue.length ? catalogue.map(t => <ToolCard key={t.key} tool={t} data={data} act={act} />) : <div style={S.empty}>Nothing else{q ? ' that matches' : ''}.</div>}
-        </>
-      )}
+      {shown.length ? (
+        <SortedTable
+          coreApi={coreApi}
+          rows={shown}
+          rememberAs="ai.setup.tools.list"
+          defaultSort={{ column: 'status', direction: 'asc' }}
+          testId="tools-table"
+          columns={{
+            name: t => t.name,
+            status: { value: t => STATUS[statusOf(t)].order, type: 'number' },
+            risk: t => t.risk,
+            level: t => (t.installed ? (t.kind === 'direct' ? 'advanced' : levelOf(t.audience)) : '')
+          }}
+          head={[{ key: 'name', label: 'Tool' }, { key: 'status', label: 'Status' }, { key: 'risk', label: 'What it does' }, { key: 'level', label: 'Level' }, { key: 'actions', label: '' }]}
+          rowKey={t => t.key}
+          renderRow={t => <ToolRow tool={t} data={data} act={act} isOpen={openRows.includes(t.key)} toggle={() => toggleRow(t.key)} />}
+        />
+      ) : <div style={S.empty}>No tools{q ? ' that match' : ''}.</div>}
       <div style={{ ...S.small, margin: '14px 0' }}>
         Tool servers (PDBe, BioMCP, ...) are added, switched on or off, and their tools ticked on the <strong>Tool servers</strong> tab.
         Their tools also appear above, to set who may use them.
