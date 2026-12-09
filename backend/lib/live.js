@@ -104,7 +104,21 @@ function specOf(fields) {
   if (measurements.some(m => !MEASURE_RE.test(m))) throw new Error('measurements: names of lowercase letters, digits and "_".');
   const target = String(fields.target || 'screen_centre').trim();
   if (!MEASURE_RE.test(target)) throw new Error('target: a measurement name.');
-  return { actions, moves, target, image, limits, deadline_s: deadline, thinking, min_confidence: minConfidence, measurements };
+  // reply: step (default; a session, one action per turn) or locate (one picture in, positions out: lib/locate.js)
+  const reply = String(fields.reply || 'step').trim();
+  if (!['step', 'locate'].includes(reply)) throw new Error('reply: step or locate.');
+  const spec = { reply, actions, moves, target, image, limits, deadline_s: deadline, thinking, min_confidence: minConfidence, measurements };
+  if (reply === 'locate') {
+    // kinds: the object types the model may name ("unknown" is always allowed)
+    // problems: what the model may report about the picture (the system adds its own: see lib/locate.js)
+    // over_exposed_above: the fraction of pure-white pixels above which the picture is over-exposed
+    spec.kinds = [...new Set([...listOf(fields.kinds), 'unknown'])];
+    spec.problems = listOf(fields.problems);
+    if ([...spec.kinds, ...spec.problems].some(a => !ACTION_RE.test(a))) throw new Error('kinds and problems: names of lowercase letters, digits and "_", separated by commas.');
+    spec.over_exposed_above = fields.over_exposed_above ? Number(fields.over_exposed_above) : 0.5;
+    if (!(spec.over_exposed_above > 0 && spec.over_exposed_above <= 1)) throw new Error('over_exposed_above: a fraction above 0, at most 1.');
+  }
+  return spec;
 }
 
 // ---- the reply schema -----------------------------------------------------------------------
@@ -194,6 +208,7 @@ async function open(coreApi, req) {
   if (!user) throw new JobError(403, 'forbidden', 'This user does not exist, cannot sign in, or may not use the AI module.');
   const level = await safety.levelFor(coreApi, user);
   const skill = await liveSkill(coreApi.pool, level, b.skill);
+  if (skill.spec.reply !== 'step') throw new JobError(409, 'not_step', `The skill ${skill.name} locates things in one picture: use POST /ai/internal/locate.`);
   if (gens.held()) throw new JobError(503, 'busy', 'The AI model is being changed.', { retry_after_s: 60, reason: 'switching' });
   let o;
   try { o = await requireReady(coreApi); } catch (err) { throw new JobError(503, 'busy', 'The AI is not ready.', { retry_after_s: 60, reason: err.code || 'not_ready' }); }
@@ -502,4 +517,4 @@ async function benchSession(coreApi, user, level, skillName) {
   };
 }
 
-module.exports = { open, turn, runTurn, benchSession, liveSkill, get, close, specOf, replySchema, finish, offsetsOf, STOP_REASONS, _sessions: sessions };
+module.exports = { open, turn, runTurn, benchSession, liveSkill, get, close, specOf, replySchema, finish, offsetsOf, logRow, setPool: (p) => { poolRef = p; }, STOP_REASONS, IMAGE_RE, REF_RE, USERNAME_RE, THINK_DEADLINE_S, _sessions: sessions };

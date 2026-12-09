@@ -6,6 +6,7 @@
 const express = require('express');
 const jobs = require('../lib/jobs');
 const live = require('../lib/live');
+const locate = require('../lib/locate');
 
 const SERVICE = 'nucleo';
 
@@ -51,6 +52,10 @@ module.exports = function buildInternalRouter(coreApi) {
   });
   router.delete('/internal/live/:id', serviceOnly, (req, res) => {
     live.close(req).then(() => res.status(204).end()).catch(err => reply(res, err));
+  });
+  // Locate in one picture (lib/locate.js): no session.
+  router.post('/internal/locate', serviceOnly, json, (req, res) => {
+    locate.locate(coreApi, req).then(r => res.json(r)).catch(err => reply(res, err));
   });
   // Anything else under /internal: not found, in the same error format.
   router.all(/^\/internal(\/|$)/, serviceOnly, (req, res) => reply(res, new jobs.JobError(404, 'not_found', 'There is no such route.')));

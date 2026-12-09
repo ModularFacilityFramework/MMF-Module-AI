@@ -1,0 +1,219 @@
+{
+ "skill": "loop-locate",
+ "source": "synthetic",
+ "cases": [
+  {
+   "name": "nylon-centre",
+   "file": "nylon-centre.jpg",
+   "width": 1624,
+   "height": 1234,
+   "angles": {
+    "omega": 90
+   },
+   "scale_um_per_px": 1.44,
+   "expect": {
+    "found": true,
+    "loop": {
+     "x": 812,
+     "y": 617,
+     "width": 280,
+     "height": 257.6
+    },
+    "kind": "nylon_loop",
+    "size_um": 403,
+    "crystal": {
+     "x": 784,
+     "y": 638
+    }
+   },
+   "note": "nylon loop in the middle, crystal inside"
+  },
+  {
+   "name": "nylon-left",
+   "file": "nylon-left.jpg",
+   "width": 1624,
+   "height": 1234,
+   "angles": {
+    "omega": 90
+   },
+   "scale_um_per_px": 1.44,
+   "expect": {
+    "found": true,
+    "loop": {
+     "x": 420,
+     "y": 500,
+     "width": 220,
+     "height": 202.4
+    },
+    "kind": "nylon_loop",
+    "size_um": 317,
+    "crystal": {
+     "x": 398,
+     "y": 516
+    }
+   },
+   "note": "nylon loop left of centre, crystal inside"
+  },
+  {
+   "name": "nylon-small",
+   "file": "nylon-small.jpg",
+   "width": 1624,
+   "height": 1234,
+   "angles": {
+    "omega": 90
+   },
+   "scale_um_per_px": 1.44,
+   "expect": {
+    "found": true,
+    "loop": {
+     "x": 900,
+     "y": 700,
+     "width": 90,
+     "height": 82.8
+    },
+    "kind": "nylon_loop",
+    "size_um": 130,
+    "crystal": {
+     "x": 891,
+     "y": 706
+    }
+   },
+   "note": "small nylon loop (about 130 um), crystal inside"
+  },
+  {
+   "name": "nylon-empty",
+   "file": "nylon-empty.jpg",
+   "width": 1624,
+   "height": 1234,
+   "angles": {
+    "omega": 90
+   },
+   "scale_um_per_px": 1.44,
+   "expect": {
+    "found": true,
+    "loop": {
+     "x": 700,
+     "y": 600,
+     "width": 320,
+     "height": 294.4
+    },
+    "kind": "nylon_loop",
+    "size_um": 461,
+    "crystal": null
+   },
+   "note": "large nylon loop, no crystal"
+  },
+  {
+   "name": "micromount",
+   "file": "micromount.jpg",
+   "width": 1624,
+   "height": 1234,
+   "angles": {
+    "omega": 90
+   },
+   "scale_um_per_px": 1.44,
+   "expect": {
+    "found": true,
+    "kind": "micromount",
+    "size_um": 190,
+    "crystal": {
+     "x": 637,
+     "y": 649
+    }
+   },
+   "note": "polyimide micromount with a crystal in the aperture"
+  },
+  {
+   "name": "mesh",
+   "file": "mesh.jpg",
+   "width": 1624,
+   "height": 1234,
+   "angles": {
+    "omega": 90
+   },
+   "scale_um_per_px": 1.44,
+   "expect": {
+    "found": true,
+    "loop": {
+     "x": 760,
+     "y": 560,
+     "width": 340,
+     "height": 340
+    },
+    "kind": "mesh",
+    "size_um": 490,
+    "crystal": null
+   },
+   "note": "polyimide mesh, no crystal"
+  },
+  {
+   "name": "nylon-over",
+   "file": "nylon-over.jpg",
+   "width": 1624,
+   "height": 1234,
+   "angles": {
+    "omega": 90
+   },
+   "scale_um_per_px": 1.44,
+   "expect": {
+    "found": true,
+    "loop": {
+     "x": 812,
+     "y": 617,
+     "width": 280,
+     "height": 257.6
+    },
+    "kind": "nylon_loop",
+    "size_um": 403,
+    "crystal": {
+     "x": 784,
+     "y": 638
+    }
+   },
+   "note": "over-exposed: faint nylon ring, crystal inside"
+  },
+  {
+   "name": "nylon-edge",
+   "file": "nylon-edge.jpg",
+   "width": 1624,
+   "height": 1234,
+   "angles": {
+    "omega": 90
+   },
+   "scale_um_per_px": 1.44,
+   "expect": {
+    "found": true,
+    "loop": {
+     "x": 95.0,
+     "y": 350,
+     "width": 190.0,
+     "height": 239.2
+    },
+    "kind": "nylon_loop",
+    "size_um": 374,
+    "crystal": {
+     "x": 34,
+     "y": 369
+    },
+    "problems": [
+     "loop_cut_by_edge"
+    ]
+   },
+   "note": "nylon loop cut by the left edge"
+  },
+  {
+   "name": "nothing",
+   "file": "nothing.jpg",
+   "width": 1624,
+   "height": 1234,
+   "angles": {
+    "omega": 90
+   },
+   "scale_um_per_px": 1.44,
+   "expect": {
+    "found": false
+   },
+   "note": "empty picture: no pin, no loop"
+  }
+ ]
+}

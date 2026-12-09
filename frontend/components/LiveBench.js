@@ -23,7 +23,7 @@ function Cases({ coreApi, run }) {
       columns={{
         case: r => r.case,
         result: { value: r => (r.pass ? 1 : 0), type: 'number' },
-        action: r => (r.action ? r.action.type : ''),
+        action: r => r.answer || (r.action ? r.action.type : ''),
         time: { value: r => r.ms, type: 'number' }
       }}
       head={[{ key: 'case', label: 'Case' }, { key: 'result', label: 'Result' }, { key: 'action', label: 'Answer' }, { key: 'time', label: 'Time' }]}
@@ -33,7 +33,7 @@ function Cases({ coreApi, run }) {
           <td style={S.td}>{r.case}<div style={S.small}>{r.note}</div></td>
           <td style={S.td}><span style={S.chip(r.pass ? S.GREEN : S.RED)}>{r.pass ? 'pass' : 'fail'}</span> {r.why}</td>
           <td style={S.td}>
-            {r.action ? `${r.action.type}${r.action.dx || r.action.dy ? ` (${r.action.dx}, ${r.action.dy} px)` : ''}` : '-'}
+            {r.answer || (r.action ? `${r.action.type}${r.action.dx || r.action.dy ? ` (${r.action.dx}, ${r.action.dy} px)` : ''}` : '-')}
             {r.done ? ', done' : ''}{r.stop_reason ? `, ${r.stop_reason}` : ''}
           </td>
           <td style={S.td}>{sec(r.ms)}</td>

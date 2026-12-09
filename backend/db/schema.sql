@@ -338,6 +338,8 @@ CREATE TABLE IF NOT EXISTS ai_drafts (
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 
 -- Live camera sessions (lib/live.js): one row when a session opens or closes, and one per turn.
+-- Locate calls (lib/locate.js): one row each, event "locate"; action_type is the kind found
+-- ("none" when nothing), dx/dy the loop's centre in pixels, done whether it was found.
 -- Never the frames, the operator's note or the model's text.
 CREATE TABLE IF NOT EXISTS ai_live_log (
   id BIGINT NOT NULL AUTO_INCREMENT PRIMARY KEY,

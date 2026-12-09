@@ -5,12 +5,17 @@
 // Run on the loaded model, one case at a time, thinking off, "low" or on; every case is a fresh
 // one-turn session (no history). Stored per run in ai_live_bench_runs (no frames, no text).
 //
+// A locate skill (reply: locate, lib/locate.js) passes when "found" matches, the loop's centre is
+// within 15 px or 15% of its expected width, the size within 25%, the kind and the crystal (within
+// 25 px) as expected, and every expected problem is reported.
+//
 // Cases: backend/live-cases/<skill>/cases.json + frames (synthetic, invented frames shipped with
 // the module). Recorded instrument frames are added in the same form when the instruments
 // provide them.
 const fs = require('fs');
 const path = require('path');
 const live = require('./live');
+const locate = require('./locate');
 const safety = require('./safety');
 const { JobError } = require('./jobs');
 
@@ -64,6 +69,40 @@ function judge(c, r, spec, geo) {
   return { pass: true, why: '' };
 }
 
+// Does locate reply r meet the case's expectation? -> { pass, why }
+function judgeLocate(c, r) {
+  const e = c.expect || {};
+  if (e.found !== undefined && r.found !== e.found) return { pass: false, why: `found ${r.found}, expected ${e.found}` };
+  if (e.loop && r.loop) {
+    const d = Math.hypot(r.loop.x - e.loop.x, r.loop.y - e.loop.y);
+    if (d > Math.max(15, 0.15 * e.loop.width)) return { pass: false, why: `loop centre ${Math.round(d)} px off` };
+  }
+  if (e.size_um && r.size_um !== null && Math.abs(r.size_um - e.size_um) > 0.25 * e.size_um) return { pass: false, why: `size ${r.size_um} um, expected about ${e.size_um}` };
+  if (e.kind && r.kind !== e.kind) return { pass: false, why: `kind ${r.kind}, expected ${e.kind}` };
+  if (e.crystal !== undefined) {
+    if (e.crystal && !r.crystal) return { pass: false, why: 'no crystal, one expected' };
+    if (!e.crystal && r.crystal) return { pass: false, why: 'a crystal, none expected' };
+    if (e.crystal && Math.hypot(r.crystal.x - e.crystal.x, r.crystal.y - e.crystal.y) > 25) return { pass: false, why: 'crystal more than 25 px off' };
+  }
+  const missing = (e.problems || []).filter(p => !r.problems.includes(p));
+  if (missing.length) return { pass: false, why: `${missing.join(', ')} not reported` };
+  return { pass: true, why: '' };
+}
+
+const answerOf = r => (r.found
+  ? `${r.kind} at (${r.loop.x}, ${r.loop.y}), ${r.size_um === null ? '?' : r.size_um} um${r.crystal ? `, crystal at (${r.crystal.x}, ${r.crystal.y})` : ''}`
+  : 'no loop') + (r.problems.length ? `; ${r.problems.join(', ')}` : '');
+
+async function runLocate(coreApi, user, level, skill, c, think) {
+  const input = {
+    skill, instrument: 'benchmark', requestedBy: user.username, picture: { data: c.url, id: c.name },
+    angles: c.angles || null, scale_um_per_px: c.scale_um_per_px || null, think: think === 'off' ? false : (think === 'low' ? 'low' : true)
+  };
+  const r = await locate.run(coreApi, { user, level, service: 'benchmark', input, bench: true });
+  const j = judgeLocate(c, r);
+  return { keyword: r.model, result: { case: c.name, note: c.note, pass: j.pass, why: j.why, answer: answerOf(r), ms: r.latency_ms } };
+}
+
 async function run(coreApi, user, body) {
   const b = body && typeof body === 'object' ? body : {};
   const skill = String(b.skill || '');
@@ -75,7 +114,19 @@ async function run(coreApi, user, body) {
   const results = [];
   let keyword = null;
   try {
+    const kind = (await live.liveSkill(coreApi.pool, level, skill)).spec.reply;
     for (const c of cases) {
+      if (kind === 'locate') {
+        const t0 = Date.now();
+        try {
+          const x = await runLocate(coreApi, user, level, skill, c, think);
+          keyword = x.keyword;
+          results.push(x.result);
+        } catch (err) {
+          results.push({ case: c.name, note: c.note, pass: false, why: `error: ${err.code || err.message}`, ms: Date.now() - t0 });
+        }
+        continue;
+      }
       const s = await live.benchSession(coreApi, user, level, skill);
       keyword = s.keyword;
       const t0 = Date.now();
@@ -110,4 +161,4 @@ async function runs(pool) {
   }));
 }
 
-module.exports = { run, runs, skillsWithCases, judge, isRunning: () => Boolean(running) };
+module.exports = { run, runs, skillsWithCases, judge, judgeLocate, isRunning: () => Boolean(running) };
