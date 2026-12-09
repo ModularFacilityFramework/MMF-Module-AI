@@ -791,7 +791,8 @@ const JOB_TOOLS = [
       const want = { failed: ['failed', 'killed'], queued: ['queued', 'launched', 'waiting'], running: ['started', 'running'] }[args.status]
         || ['failed', 'killed', 'queued', 'launched', 'waiting', 'started', 'running'];
       const fmt = j => line(`${j.project || '?'} ${j.workspace || ''} ${j.uid}`.replace(/\s+/g, ' '), j.type, j.title, j.status, j.lane && `lane ${j.lane}`, j.queueMessage, j.error && String(j.error).slice(0, 300), j.madeBy === 'ai_chat' ? 'made by the AI chat for you' : '', j.queuedAt && `queued ${formatDateTime(j.queuedAt)}`, j.createdAt && `made ${formatDateTime(j.createdAt)}`, j.endedAt && `ended ${formatDateTime(j.endedAt)}`);
-      const newest = (a, b) => String(b.endedAt || b.createdAt || '').localeCompare(String(a.endedAt || a.createdAt || ''));
+      const time = (v) => { const t = typeof v === 'number' ? v : v ? new Date(v).getTime() : NaN; return Number.isFinite(t) ? t : 0; };
+      const newest = (a, b) => time(b.endedAt || b.createdAt) - time(a.endedAt || a.createdAt);
       try {
         const d = await call(ctx, 'GET', '/external/cryosparc/my-jobs', { params: { status: want.join(','), limit: 20 } });
         const rows = (d.jobs || []).filter(j => want.includes(String(j.status || '').toLowerCase())).sort(newest);
@@ -805,7 +806,7 @@ const JOB_TOOLS = [
       const projects = (pr.projects || []).slice(0, 40);
       const ws = (await Promise.all(projects.map(p => call(ctx, 'GET', `/external/cryosparc/projects/${p.uid}/workspaces`)
         .then(d => (d.workspaces || []).map(w => ({ project: p.uid, uid: w.uid, at: String(w.updatedAt || w.createdAt || '') }))).catch(() => [])))).flat()
-        .sort((a, b) => b.at.localeCompare(a.at)).slice(0, 30);
+        .sort((a, b) => time(b.at) - time(a.at)).slice(0, 30);
       const rows = [];
       for (let i = 0; i < ws.length; i += 8) {
         const got = await Promise.all(ws.slice(i, i + 8).map(w => call(ctx, 'GET', `/external/cryosparc/projects/${w.project}/workspaces/${w.uid}/jobs`)

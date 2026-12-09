@@ -124,7 +124,9 @@ async function listDir(base) {
   }
   const metas = await Promise.all(names.filter(n => UUID_RE.test(n))
     .map(n => readMeta(path.join(base, n)).catch(() => null)));
-  return metas.filter(Boolean).sort((a, b) => (a.updatedAt < b.updatedAt ? 1 : -1));
+  // Newest first, by real time (not by the text).
+  const time = (m) => { const v = m.updatedAt; const t = typeof v === 'number' ? v : v ? new Date(v).getTime() : NaN; return Number.isFinite(t) ? t : 0; };
+  return metas.filter(Boolean).sort((a, b) => time(b) - time(a));
 }
 
 const listChats = root => listDir(path.join(root, 'chats'));

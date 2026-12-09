@@ -237,7 +237,7 @@ async function run(coreApi, user, body) {
 }
 
 async function runs(pool) {
-  const rows = await pool.query('SELECT id, skill, source, keyword, think, cases, passed, median_ms, p95_ms, results_json, user_id, created_at FROM ai_live_bench_runs ORDER BY id DESC LIMIT 100');
+  const rows = await pool.query('SELECT id, skill, source, keyword, think, cases, passed, median_ms, p95_ms, results_json, user_id, created_at FROM ai_live_bench_runs ORDER BY created_at DESC, id DESC LIMIT 100');
   return rows.map(r => ({
     id: Number(r.id), skill: r.skill, source: r.source || 'module', keyword: r.keyword, think: r.think, cases: r.cases, passed: r.passed,
     medianMs: r.median_ms, p95Ms: r.p95_ms, userId: Number(r.user_id), at: r.created_at, results: JSON.parse(r.results_json || '[]')

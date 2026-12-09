@@ -158,7 +158,7 @@ module.exports = function buildSetupRouter(coreApi) {
   }));
 
   router.get('/setup/switch/log', ...setupGate, wrap(async (req, res) => {
-    const rows = await coreApi.pool.query('SELECT * FROM ai_model_switch_log ORDER BY id DESC LIMIT 50');
+    const rows = await coreApi.pool.query('SELECT * FROM ai_model_switch_log ORDER BY started_at DESC, id DESC LIMIT 50');
     const people = new Map((await coreApi.listUsers()).map(u => [Number(u.id), personLabel(u)]));
     const label = (kw) => {
       const m = readConfig(coreApi).models.find(x => x.keyword === precision.modelOf(kw));
@@ -237,7 +237,7 @@ module.exports = function buildSetupRouter(coreApi) {
               CAST(MAX(queue_ms) AS DOUBLE) AS max_queue_ms,
               CAST(SUM(status = 'error') AS DOUBLE) AS errors, CAST(SUM(status = 'stopped') AS DOUBLE) AS stopped
          FROM ai_usage WHERE created_at >= NOW() - INTERVAL ? DAY
-        GROUP BY day, keyword ORDER BY day DESC, keyword`, [days]);
+        GROUP BY DATE(created_at), keyword ORDER BY DATE(created_at) DESC, keyword`, [days]);
     const [people] = await coreApi.pool.query('SELECT COUNT(DISTINCT user_id) AS n FROM ai_usage WHERE created_at >= NOW() - INTERVAL ? DAY', [days]);
     const [disk] = await coreApi.pool.query('SELECT COUNT(*) AS people, CAST(COALESCE(SUM(used_bytes), 0) AS DOUBLE) AS bytes, MAX(checked_at) AS checked FROM ai_storage_users');
     const snap = await vllm.snapshot(cfg);
@@ -267,8 +267,8 @@ module.exports = function buildSetupRouter(coreApi) {
     const o = await overview(coreApi);
     const people = new Map((await coreApi.listUsers()).map(u => [Number(u.id), personLabel(u)]));
     const [log, uses] = await Promise.all([
-      coreApi.pool.query('SELECT * FROM ai_tool_log ORDER BY id DESC LIMIT 30'),
-      coreApi.pool.query('SELECT * FROM ai_tool_use ORDER BY id DESC LIMIT 50')
+      coreApi.pool.query('SELECT * FROM ai_tool_log ORDER BY created_at DESC, id DESC LIMIT 30'),
+      coreApi.pool.query('SELECT * FROM ai_tool_use ORDER BY created_at DESC, id DESC LIMIT 50')
     ]);
     const docList = await docs.overview(coreApi, cfg).catch(() => null);
     res.json({
@@ -366,8 +366,8 @@ module.exports = function buildSetupRouter(coreApi) {
     const label = kw => (cfg.models.find(m => m.keyword === kw) || { label: kw || '?' }).label;
     const [list, uses, changes, texts] = await Promise.all([
       skills.list(coreApi.pool),
-      coreApi.pool.query('SELECT * FROM ai_skill_log ORDER BY id DESC LIMIT 50'),
-      coreApi.pool.query('SELECT * FROM ai_skill_audit ORDER BY id DESC LIMIT 30'),
+      coreApi.pool.query('SELECT * FROM ai_skill_log ORDER BY created_at DESC, id DESC LIMIT 50'),
+      coreApi.pool.query('SELECT * FROM ai_skill_audit ORDER BY created_at DESC, id DESC LIMIT 30'),
       coreApi.pool.query('SELECT s.name, s.content, f.name AS file, f.content AS file_content FROM ai_skills s LEFT JOIN ai_skill_files f ON f.skill_id = s.id')
     ]);
     const textOf = new Map(texts.map(t => [t.name, t.content]));
@@ -475,7 +475,7 @@ module.exports = function buildSetupRouter(coreApi) {
     const [settings, guard, events, delay, counts] = await Promise.all([
       safety.getSettings(coreApi.pool),
       safety.guardStatus(cfg),
-      coreApi.pool.query("SELECT * FROM ai_safety_log WHERE result <> 'pass' ORDER BY id DESC LIMIT 50"),
+      coreApi.pool.query("SELECT * FROM ai_safety_log WHERE result <> 'pass' ORDER BY created_at DESC, id DESC LIMIT 50"),
       // added delay per answer: the checks the asker waits for
       coreApi.pool.query(
         `SELECT level, COUNT(*) AS answers, AVG(t) AS avg_ms, MAX(t) AS max_ms FROM (
@@ -531,7 +531,7 @@ module.exports = function buildSetupRouter(coreApi) {
   router.get('/setup/benchmark', ...setupGate, wrap(async (req, res) => {
     const cfg = readConfig(coreApi);
     const people = new Map((await coreApi.listUsers()).map(u => [Number(u.id), personLabel(u)]));
-    const runs = await coreApi.pool.query('SELECT * FROM ai_benchmark_runs ORDER BY id DESC LIMIT 50');
+    const runs = await coreApi.pool.query('SELECT * FROM ai_benchmark_runs ORDER BY started_at DESC, id DESC LIMIT 50');
     const active = benchmark.view();
     const label = kw => (cfg.models.find(m => m.keyword === kw) || { label: kw }).label;
     res.json({
