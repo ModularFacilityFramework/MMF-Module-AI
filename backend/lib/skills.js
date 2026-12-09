@@ -81,7 +81,7 @@ function missingTools(body, ctx) {
 const SKILL_TOOLS = ['load_skill', 'find_skill', 'read_skill_file'];
 // Tools that need a skill read first in the same answer (when that skill is offered to the person):
 // the database tools need mff-database (which database, DESCRIBE before SELECT, stop after two errors).
-const READ_FIRST = { db_query_mariadb: 'mff-database' };
+const READ_FIRST = { db_query_mariadb: 'mff-database', abcfold_job_diagnosis: 'abcfold-debug' };
 
 const PROMPT_HEAD = 'Skills: written instructions from the facility for particular tasks. '
   + 'Only when the question clearly matches the description of a skill below, first call load_skill with its name, then follow the steps it gives. '
@@ -443,7 +443,7 @@ async function forAnswer(pool, level = 'standard') {
 // administrator adds one on Setup -> Skills; after that it is an ordinary skill.
 const READY_DIR = require('path').join(__dirname, '..', 'skills');
 // A folder of the skill's name (backend/skills/<name>/) holds its reference files.
-const READY_TAGS = { 'pdb-structure-gif': 'mx', 'cryosparc-standard-pipeline': 'cryoem', 'cryosparc-picking-2d': 'cryoem', 'cryosparc-ab-initio-refine': 'cryoem', 'cryosparc-validation': 'cryoem', 'cryoem-microscope': 'cryoem', 'cryoem-camera': 'cryoem', 'cryosparc-troubleshoot': 'cryoem', 'cryosparc-parameters': 'cryoem', 'cryosparc-assess': 'cryoem', 'cryoem-methods': 'cryoem', 'structure-literature-check': 'literature', 'mff-database': 'database', 'structural-biology-writing': 'writing', 'beam-centre': 'live', 'c2-centre': 'live', 'loop-locate': 'live' };
+const READY_TAGS = { 'pdb-structure-gif': 'mx', 'cryosparc-standard-pipeline': 'cryoem', 'cryosparc-picking-2d': 'cryoem', 'cryosparc-ab-initio-refine': 'cryoem', 'cryosparc-validation': 'cryoem', 'cryoem-microscope': 'cryoem', 'cryoem-camera': 'cryoem', 'cryosparc-troubleshoot': 'cryoem', 'cryosparc-parameters': 'cryoem', 'cryosparc-assess': 'cryoem', 'cryoem-methods': 'cryoem', 'structure-literature-check': 'literature', 'mff-database': 'database', 'structural-biology-writing': 'writing', 'beam-centre': 'live', 'c2-centre': 'live', 'loop-locate': 'live', 'abcfold-debug': 'abcfold' };
 // Database knowledge is for developers and administrators only (the user's rule).
 // Live camera skills run as an instrument's AI user (lib/live.js), never in a person's chat.
 const READY_AUDIENCE = { 'mff-database': 'advanced', 'beam-centre': 'advanced', 'c2-centre': 'advanced', 'loop-locate': 'advanced' };

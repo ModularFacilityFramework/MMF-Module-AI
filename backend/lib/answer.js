@@ -532,6 +532,7 @@ function fixResolutionWords(text) {
 const TOOL_WORDS = {
   cryosparc_job_details: "the job's details", cryosparc_job_results: "the job's results", cryosparc_jobs: 'the job list',
   cryosparc_my_jobs: 'your recent jobs', cryosparc_projects: 'your projects', cryoem_methods_facts: 'the experiment records', cryosparc_job_chain: 'the cryoSPARC job records', slurm_cluster: 'the cluster status',
+  abcfold_jobs: 'your ABCFold jobs', abcfold_job_diagnosis: "the job's diagnosis",
   cryoem_box_plan: 'the box plan', cryoem_search: 'a search of the cryoSPARC forum and guide', cryoem_microscope: 'the microscope records',
   cryoem_camera: 'the camera records', rawdata_datasets: 'your datasets', read_skill_file: 'the AI\'s notes', load_skill: 'the AI\'s notes',
   'processing-rules.md': 'the facility\'s processing notes'
