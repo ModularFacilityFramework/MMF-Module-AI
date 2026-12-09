@@ -21,7 +21,10 @@ sends its goniometer angles and, when it knows it, the scale (micrometres per pi
 ## What to give
 1. `found`: true when a loop head is visible, even partly. False for an empty picture, only a pin, or only the stem.
 2. `loop`: the box of the loop head only: the ring or the film around the opening, from its far tip to where it meets
-   the stem. Never the stem, the pin or the shadow. If part of the head runs out of the picture, box the visible part.
+   the stem. Never the stem, the pin or the shadow. The pin is the thick dark rod (often coming in from the picture's
+   edge); the loop head is at the other end of the thin stem, away from the pin, and is often much fainter than the
+   pin: an empty nylon ring may be only a thin grey line. For a mesh or a micromount the head is the holed part, not
+   its solid stem. If part of the head runs out of the picture, box the visible part.
 3. `opening`: the box of the clear opening inside the head: the inside of a nylon ring or polyimide loop, the round
    hole of a micromount, the whole holed area of a mesh. The size is measured from this box.
 4. `crystal`: its centre [x,y] when a crystal is visible, otherwise null: a dark or tinted object, usually in the
