@@ -1171,51 +1171,76 @@ function filesText(f) {
   const gone = Array.isArray(f.outputsGone) ? f.outputsGone : [];
   const pass = Array.isArray(f.passthroughGone) ? f.passthroughGone : [];
   return L(f.noResultFiles ? 'no result files (never run, or cleared)' : gone.length ? `outputs GONE: ${gone.join(', ')}` : f.outputsPresent ? 'outputs present' : 'outputs GONE',
-    pass.length && `passthrough files GONE: ${pass.join(', ')}`,
+    pass.length && !gone.length && `passthrough files GONE: ${pass.join(', ')}`,
     bytesText(f.bytes), f.mrcFiles !== undefined && `${f.mrcFiles} .mrc`, f.incomplete && 'count incomplete');
 }
-const passGone = j => Boolean(j.files && j.files.checked && Array.isArray(j.files.passthroughGone) && j.files.passthroughGone.length);
 // A cleared Extract job keeps its outputs' records but no particle images (.mrc 0): its particles are gone.
 const clearedExtract = j => Boolean(/extract/i.test(String(j.type || '')) && j.files && j.files.checked && j.files.folder && j.files.mrcFiles === 0);
-const filesGone = j => { const f = j.files; return Boolean(f && f.checked && (!f.folder || f.noResultFiles || !f.outputsPresent || (Array.isArray(f.outputsGone) && f.outputsGone.length) || clearedExtract(j))); };
-const filesPresent = j => Boolean(j.files && j.files.checked && !filesGone(j));
-function summaryJobLine(j) {
-  const f = j.fsc;
-  const failed = /fail|kill/i.test(String(j.status || ''));
-  const changed = (j.params || []).filter(x => x.changed !== false);
-  return L(j.uid, j.type, j.title && `"${j.title}"`, j.status,
-    (j.inputs || []).length && `in: ${(j.inputs || []).map(i => `${i.slot} ${i.job}${i.output ? `.${i.output}` : ''}`).join(', ')}`,
-    j.counts && Object.keys(j.counts).length && `counts: ${Object.entries(j.counts).map(([k, v]) => `${k} ${big(v)}`).join(', ')}`,
-    f && L(`GSFSC 0.143 loose ${resA(f.looseA, f.looseAboveToNyquist, f.nyquistA) || '-'}`, `no mask ${resA(f.noMaskA, f.noMaskAboveToNyquist, f.nyquistA) || '-'}`,
-      f.nyquistA && `Nyquist ${num(f.nyquistA)} Å`, f.cfar !== null && f.cfar !== undefined && `cFAR ${num(f.cfar)}`, f.boxPx && `box ${f.boxPx} px`, f.pixelA && `${num(f.pixelA, 3)} Å/px`),
-    !failed && changed.length && `${j.defaultsKnown === false ? 'set' : 'changed'}: ${changed.slice(0, 8).map(x => `${x.name}=${shortVal(x.value)}`).join('; ')}${changed.length > 8 ? ` (+${changed.length - 8} more)` : ''}`,
-    clearedExtract(j) ? L('outputs GONE: particle images cleared (0 .mrc)', bytesText(j.files.bytes)) : filesText(j.files));
+const noResults = j => Boolean(j.files && j.files.checked && j.files.noResultFiles);
+const done = j => /^completed$/i.test(String(j.status || ''));
+// The jobs a completed job was built from, directly or through other jobs. A job of these with no result files
+// ran once and was cleared (cryoSPARC sets a cleared job back to "building"); any other job with no result
+// files never ran to the end.
+function feedsCompleted(jobs) {
+  const by = new Map(jobs.map(j => [j.uid, j]));
+  const seen = new Set();
+  const walk = (uid) => {
+    const j = by.get(uid);
+    if (!j) return;
+    for (const i of j.inputs || []) if (i.job && !seen.has(i.job)) { seen.add(i.job); walk(i.job); }
+  };
+  jobs.filter(done).forEach(j => walk(j.uid));
+  return seen;
 }
-function summaryHead(s) {
+const outputsGoneOf = j => { const f = j.files; return Boolean(f && f.checked && (!f.folder || !f.outputsPresent || (Array.isArray(f.outputsGone) && f.outputsGone.length) || clearedExtract(j))); };
+const passGone = j => Boolean(j.files && j.files.checked && Array.isArray(j.files.passthroughGone) && j.files.passthroughGone.length);
+const fscText2 = f => L(`GSFSC 0.143 loose ${resA(f.looseA, f.looseAboveToNyquist, f.nyquistA) || '-'}`, `no mask ${resA(f.noMaskA, f.noMaskAboveToNyquist, f.nyquistA) || '-'}`,
+  f.nyquistA && `Nyquist ${num(f.nyquistA)} Å`, f.cfar !== null && f.cfar !== undefined && `cFAR ${num(f.cfar)}`, f.boxPx && `box ${f.boxPx} px`, f.pixelA && `${num(f.pixelA, 3)} Å/px`);
+function summaryJobLine(j, cleared) {
+  if (noResults(j)) return L(j.uid, j.type, j.title && `"${j.title}"`, j.status, cleared.has(j.uid) ? 'CLEARED (it ran; its results are gone)' : 'no results (never ran to the end)');
+  const f = j.fsc;
+  // Zero counts and the single map or mask outputs of a refinement say nothing here.
+  const counts = Object.entries(j.counts || {}).filter(([k, v]) => Number(v) !== 0 && !(/^(volume|mask)/.test(k) && Number(v) === 1));
+  const changed = (j.params || []).filter(x => x.changed === true);
+  return L(j.uid, j.type, j.title && `"${j.title}"`, j.status,
+    (j.inputs || []).length && `in: ${(j.inputs || []).map(i => `${i.job}${i.output ? `.${i.output}` : ''}`).join(', ')}`,
+    counts.length && `counts: ${counts.map(([k, v]) => `${k} ${big(v)}`).join(', ')}`,
+    f && fscText2(f),
+    done(j) && changed.length && `changed: ${changed.slice(0, 6).map(x => `${x.name}=${shortVal(x.value)}`).join('; ')}${changed.length > 6 ? ` (+${changed.length - 6} more)` : ''}`,
+    clearedExtract(j) && !(j.files.outputsGone || []).length ? L('outputs GONE: particle images cleared (0 .mrc)', bytesText(j.files.bytes)) : filesText(j.files));
+}
+function summaryHead(s, cleared) {
   const jobs = s.jobs || [];
-  const maps = jobs.filter(j => j.fsc && (j.fsc.looseA || j.fsc.looseAboveToNyquist));
-  const best = [...maps].sort((a, b) => (a.fsc.looseAboveToNyquist ? 0 : a.fsc.looseA) - (b.fsc.looseAboveToNyquist ? 0 : b.fsc.looseA))[0];
+  const maps = jobs.filter(j => j.fsc && Number(j.fsc.looseA) > 0);
+  const best = [...maps].sort((a, b) => a.fsc.looseA - b.fsc.looseA)[0];
+  const above = jobs.filter(j => j.fsc && j.fsc.looseAboveToNyquist);
   const lowCfar = jobs.filter(j => j.fsc && j.fsc.cfar !== null && j.fsc.cfar !== undefined && Number(j.fsc.cfar) < 0.5);
-  const gone = jobs.filter(filesGone);
-  const present = jobs.filter(filesPresent);
+  const clearedJobs = jobs.filter(j => noResults(j) && cleared.has(j.uid));
+  const gone = jobs.filter(j => !noResults(j) && done(j) && outputsGoneOf(j));
+  const present = jobs.filter(j => done(j) && j.files && j.files.checked && !outputsGoneOf(j));
+  const never = jobs.filter(j => noResults(j) && !cleared.has(j.uid));
   const unchecked = jobs.filter(j => j.files && !j.files.checked);
-  const pass = jobs.filter(passGone);
+  const pass = jobs.filter(j => passGone(j) && !outputsGoneOf(j));
+  const ids = a => (a.length ? a.map(j => j.uid).join(', ') : 'none');
   return [
     `${jobs.length} jobs${jobs.length ? ` (${Object.entries(jobs.reduce((a, j) => ({ ...a, [j.status || '?']: (a[j.status || '?'] || 0) + 1 }), {})).map(([k, v]) => `${v} ${k}`).join(', ')})` : ''}.`,
-    best ? `Best map (best loose-mask GSFSC at 0.143): ${best.uid} ${best.type}: loose ${resA(best.fsc.looseA, best.fsc.looseAboveToNyquist, best.fsc.nyquistA)}, no mask ${resA(best.fsc.noMaskA, best.fsc.noMaskAboveToNyquist, best.fsc.nyquistA) || '-'}${best.fsc.nyquistA ? `, Nyquist ${num(best.fsc.nyquistA)} Å` : ''}${best.fsc.cfar !== null && best.fsc.cfar !== undefined ? `, cFAR ${num(best.fsc.cfar)}` : ''}.` : 'No map with an FSC in this workspace.',
+    best ? `Best map (best loose-mask GSFSC at 0.143): ${best.uid} ${best.type}: ${fscText2(best.fsc)}.` : 'No map with a GSFSC resolution in this workspace.',
+    above.length ? `No resolution at 0.143 (the loose-mask FSC stays above 0.143 up to Nyquist: the pixel size limits the map, or the mask inflates the FSC; compare the no-mask value): ${above.map(j => `${j.uid} (${fscText2(j.fsc)})`).join('; ')}.` : '',
     lowCfar.length ? `cFAR below 0.5 (orientation): ${lowCfar.map(j => `${j.uid} ${num(j.fsc.cfar)}`).join(', ')}.` : '',
-    `Outputs gone: ${gone.length ? gone.map(j => j.uid).join(', ') : 'none'}. Outputs present: ${present.length ? present.map(j => j.uid).join(', ') : 'none'}.${unchecked.length ? ` Files not checked: ${unchecked.map(j => j.uid).join(', ')}${unchecked[0].files.why ? ` (${unchecked[0].files.why})` : ''}.` : ''}`,
+    `Files: cleared (ran, results gone): ${ids(clearedJobs)}. Completed with outputs gone: ${ids(gone)}. Completed with outputs present: ${ids(present)}. No results (never ran to the end): ${ids(never)}.`
+      + (unchecked.length ? ` Files not checked: ${ids(unchecked)}${unchecked[0].files.why ? ` (${unchecked[0].files.why})` : ''}.` : ''),
     pass.length ? `Passthrough files gone (the job's own outputs are there, the fields carried over from its inputs are not): ${pass.map(j => `${j.uid} (${j.files.passthroughGone.join(', ')})`).join(', ')}.` : '',
     (s.problems || []).length ? `Problems: ${s.problems.join('; ')}` : ''
   ].filter(Boolean).join('\n');
 }
 function classificationText(c, proj) {
-  const people = (c.people || []).map(x => L(`${x.name || x.login} (${x.login})`, x.level, x.mffUsername ? `MFF ${x.mffUsername}` : 'no MFF account matched')).join('; ');
+  const who = x => (x.login || x.name ? `${x.name || x.login}${x.login && x.name ? ` (${x.login})` : ''}` : 'name not available');
+  const people = (c.people || []).map(x => L(who(x), x.level, x.mffUsername ? `MFF ${x.mffUsername}` : 'no MFF account matched')).join('; ');
   const owner = (c.people || []).find(x => x.level === 'owner');
   return [
     `Project ${c.uid}${c.title ? ` "${c.title}"` : ''}: ${L(c.state, c.createdAt && `made ${formatDate(c.createdAt)}`, `classification ${c.classification}`)}`,
     proj && (proj.folder || proj.link) ? `Folder: ${L(proj.folder, proj.group && `group ${proj.group}`, proj.link && `cryoSPARC page ${proj.link}`)}` : '',
-    `Owner in cryoSPARC: ${owner ? `${owner.name || owner.login} (${owner.login}${owner.mffUsername ? `, MFF ${owner.mffUsername}` : ''})` : 'not recorded'}`
+    `Owner in cryoSPARC: ${owner ? `${who(owner)}${owner.mffUsername ? ` (MFF ${owner.mffUsername})` : ''}` : 'not recorded'}`
       + (c.proposedOwner ? `; proposed MFF owner: ${c.proposedOwner.mffUsername || c.proposedOwner.login}${c.ownerWhy ? ` (${c.ownerWhy})` : ''}` : ''),
     people ? `People: ${people}` : '',
     `Datasets: ${(c.datasets || []).length ? c.datasets.map(d => `id ${d.id} ${d.name}${d.match === 'proposal' ? ' (proposed match)' : ''}`).join('; ') : 'none matched'}`,
@@ -1246,7 +1271,7 @@ TOOLS.push({
     }
   },
   labelFor: a => `cryoSPARC summary of ${[a.project, a.workspace].filter(Boolean).join(' ')}`,
-  maxResultChars: 24000,
+  maxResultChars: 32000,
   run: async (args, ctx) => {
     const p = String(args.project || '').trim().toUpperCase();
     if (!UID_RE.test(p)) throw new Error('give the project as P<number>, e.g. P12');
@@ -1260,6 +1285,15 @@ TOOLS.push({
     if (!c) return `${p}: not found, or not shared with this person in cryoSPARC.${cls.why ? ` (${cls.why})` : ''}`;
     const proj = projs && (projs.projects || []).find(x => String(x.uid).toUpperCase() === p);
     const out = [classificationText(c, proj)];
+    // Each dataset's size from the Raw data list (the movies when the list gives them).
+    const sizes = await Promise.all((c.datasets || []).slice(0, 3).map(d => call(ctx, 'GET', '/external/rawdata/datasets', { params: { search: String(d.name || '').slice(0, 100), limit: 10 } })
+      .then(r => (r.datasets || []).find(x => Number(x.id) === Number(d.id))).catch(() => null)));
+    sizes.forEach((r, k) => {
+      if (!r) return;
+      const movies = r.movies ?? r.movieCount ?? r.movieFiles;
+      const d = c.datasets[k];
+      out.push(`Dataset ${d.id} ${d.name}: ${L(movies !== undefined && movies !== null ? `${big(movies)} movies` : r.files !== undefined && `${big(r.files)} files (all kinds; the movie count is not in the list)`, bytesText(r.bytes))}`);
+    });
     if (!w) {
       const d = await call(ctx, 'GET', `/external/cryosparc/projects/${p}/workspaces`);
       out.push(`Workspaces:\n${list(d.workspaces || [], x => L(x.uid, x.title, `${x.jobCount ?? x.jobs ?? '?'} jobs`, x.createdAt && `made ${formatDate(x.createdAt)}`))}`,
@@ -1268,13 +1302,17 @@ TOOLS.push({
     }
     const s = await call(ctx, 'GET', `/external/cryosparc/projects/${p}/workspaces/${w}/summary`, { timeoutMs: 180000 });
     const jobs = s.jobs || [];
-    // The movies of each dataset: the counts of its import job in this workspace.
+    const cleared = feedsCompleted(jobs);
+    // What each import job of this workspace recorded (nothing once it is cleared).
     for (const i of c.imports || []) {
       const j = jobs.find(x => x.uid === i.job);
-      if (j && i.dataset && j.counts && Object.keys(j.counts).length) out.push(`Dataset ${i.dataset.id} ${i.dataset.name}: imported in ${j.uid}: ${Object.entries(j.counts).map(([k, v]) => `${k} ${big(v)}`).join(', ')}`);
+      const counts = j && Object.entries(j.counts || {}).filter(([, v]) => Number(v) !== 0);
+      if (j && i.dataset) out.push(`Import ${j.uid} of dataset ${i.dataset.id}: ${counts.length ? counts.map(([k, v]) => `${k} ${big(v)}`).join(', ') : noResults(j) ? 'cleared, so its movie count is no longer recorded' : 'no counts recorded'}`);
     }
     const ws = s.workspace && typeof s.workspace === 'object' ? L(s.workspace.uid, s.workspace.title && `"${s.workspace.title}"`) : (s.workspace || w);
-    out.push('', `Workspace ${ws}: ${summaryHead(s)}`, '', 'Jobs ("changed" = settings changed from the default):', ...jobs.map(summaryJobLine));
+    const unknown = jobs.some(j => j.defaultsKnown === false);
+    out.push('', `Workspace ${ws}: ${summaryHead(s, cleared)}`, '',
+      `Jobs ("changed" = settings changed from the default${unknown ? '; for jobs whose defaults are unknown no settings are listed: read the job\'s details' : ''}):`, ...jobs.map(j => summaryJobLine(j, cleared)));
     return out.join('\n');
   }
 });

@@ -26,7 +26,9 @@ examples:
    - exposures imported, then accepted after curation;
    - particles picked, extracted, and kept after 2D selection (and the share kept);
    - the best map: the refinement with the best GSFSC at 0.143, loose (or corrected) mask; also give the no-mask value;
-     a large gap between them means the mask carries the resolution;
+     a large gap between them means the mask carries the resolution. A loose-mask FSC that never drops below 0.143
+     (up to Nyquist) gives no resolution: never call that map the best; say the pixel size limits it or the mask
+     inflates the FSC, and give its no-mask value;
    - Nyquist (2 x the pixel size of the map): a resolution close to it means the pixel limits the map (re-extract with
      less Fourier crop); far from it, the data or the particles limit it;
    - cFAR: about 1 is isotropic; below about 0.5 suggests preferred orientation (the lower, the stronger). For high
@@ -35,7 +37,8 @@ examples:
 4. **Files still on disk**: a job whose outputs are gone (cleared or deleted) keeps its record and its numbers, but it
    cannot be an input to a new job until it is run again (cryoSPARC can re-run it from its own inputs, if those are
    still present). A job with its outputs present can be used directly. Say which jobs of the main chain are usable
-   as starting points. A job with "no result files" was never run or was cleared. "Passthrough files gone" means
+   as starting points. A "cleared" job ran once (later jobs were built from it) and its results are gone; a job with "no results"
+   never ran to the end. "Passthrough files gone" means
    the job's own outputs are there but the fields it carried over from its inputs are not: say so when that job is a
    proposed starting point, as cryoSPARC may lack those fields. Say also that a cleared early job (import, motion) means later jobs must be rebuilt from the movies if
    their own outputs go too.
