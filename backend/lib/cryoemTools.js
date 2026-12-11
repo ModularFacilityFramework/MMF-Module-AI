@@ -1153,5 +1153,126 @@ const BOX_TOOL = {
 TOOLS.push(MICROSCOPE_TOOL, CAMERA_TOOL, BOX_TOOL);
 TOOLS.push(...JOB_TOOLS);
 
+// --- One project and one workspace in one go (CryoEM 0.1.135) ----------------------------------
+// GET /external/cryosparc/classification?project=  (datasets, people, proposed owner) and
+// GET /external/cryosparc/projects/:p/workspaces/:w/summary  (every job: inputs, changed settings,
+// counts, FSC, cFAR, files on disk). CryoEM decides what the person may see: a project not shared
+// with them answers 404.
+// Like L(), and also leaves out the false and 0 of a `cond && text` part.
+const L = (...parts) => line(...parts.filter(x => x !== false && x !== 0));
+const big = n => (Number.isFinite(Number(n)) ? `${Number(n).toLocaleString('en-GB')}${Number(n) >= 100000 ? ` (${(Number(n) / 1e6).toFixed(2)} M)` : ''}` : String(n));
+const bytesText = b => (!Number.isFinite(Number(b)) ? '' : Number(b) >= 1e9 ? `${(Number(b) / 1e9).toFixed(1)} GB` : Number(b) >= 1e6 ? `${(Number(b) / 1e6).toFixed(0)} MB` : `${Math.round(Number(b) / 1e3)} kB`);
+const shortVal = v => { const s = Array.isArray(v) ? v.join(', ') : typeof v === 'object' && v !== null ? JSON.stringify(v) : String(v); return s.length > 40 ? `${s.slice(0, 40)}…` : s; };
+const resA = (a, above, ny) => (a !== null && a !== undefined ? `${num(a)} Å` : above ? `better than Nyquist${ny ? ` ${num(ny)} Å` : ''} (the curve never drops below 0.143)` : null);
+function filesText(f) {
+  if (!f) return '';
+  if (!f.checked) return `files not checked${f.why ? ` (${f.why})` : ''}`;
+  if (!f.folder) return 'job folder GONE';
+  const gone = Array.isArray(f.outputsGone) ? f.outputsGone : [];
+  return L(gone.length ? `outputs GONE: ${gone.join(', ')}` : f.outputsPresent ? 'outputs present' : 'outputs GONE',
+    bytesText(f.bytes), f.mrcFiles !== undefined && `${f.mrcFiles} .mrc`, f.incomplete && 'count incomplete');
+}
+// A cleared Extract job keeps its outputs' records but no particle images (.mrc 0): its particles are gone.
+const clearedExtract = j => Boolean(/extract/i.test(String(j.type || '')) && j.files && j.files.checked && j.files.folder && j.files.mrcFiles === 0);
+const filesGone = j => { const f = j.files; return Boolean(f && f.checked && (!f.folder || !f.outputsPresent || (Array.isArray(f.outputsGone) && f.outputsGone.length) || clearedExtract(j))); };
+const filesPresent = j => Boolean(j.files && j.files.checked && !filesGone(j));
+function summaryJobLine(j) {
+  const f = j.fsc;
+  const failed = /fail|kill/i.test(String(j.status || ''));
+  const changed = (j.params || []).filter(x => x.changed !== false);
+  return L(j.uid, j.type, j.title && `"${j.title}"`, j.status,
+    (j.inputs || []).length && `in: ${(j.inputs || []).map(i => `${i.slot} ${i.job}${i.output ? `.${i.output}` : ''}`).join(', ')}`,
+    j.counts && Object.keys(j.counts).length && `counts: ${Object.entries(j.counts).map(([k, v]) => `${k} ${big(v)}`).join(', ')}`,
+    f && L(`GSFSC 0.143 loose ${resA(f.looseA, f.looseAboveToNyquist, f.nyquistA) || '-'}`, `no mask ${resA(f.noMaskA, f.noMaskAboveToNyquist, f.nyquistA) || '-'}`,
+      f.nyquistA && `Nyquist ${num(f.nyquistA)} Å`, f.cfar !== null && f.cfar !== undefined && `cFAR ${num(f.cfar)}`, f.boxPx && `box ${f.boxPx} px`, f.pixelA && `${num(f.pixelA, 3)} Å/px`),
+    !failed && changed.length && `${j.defaultsKnown === false ? 'set' : 'changed'}: ${changed.slice(0, 8).map(x => `${x.name}=${shortVal(x.value)}`).join('; ')}${changed.length > 8 ? ` (+${changed.length - 8} more)` : ''}`,
+    clearedExtract(j) ? L('outputs GONE: particle images cleared (0 .mrc)', bytesText(j.files.bytes)) : filesText(j.files));
+}
+function summaryHead(s) {
+  const jobs = s.jobs || [];
+  const maps = jobs.filter(j => j.fsc && (j.fsc.looseA || j.fsc.looseAboveToNyquist));
+  const best = [...maps].sort((a, b) => (a.fsc.looseAboveToNyquist ? 0 : a.fsc.looseA) - (b.fsc.looseAboveToNyquist ? 0 : b.fsc.looseA))[0];
+  const lowCfar = jobs.filter(j => j.fsc && j.fsc.cfar !== null && j.fsc.cfar !== undefined && Number(j.fsc.cfar) < 0.5);
+  const gone = jobs.filter(filesGone);
+  const present = jobs.filter(filesPresent);
+  const unchecked = jobs.filter(j => j.files && !j.files.checked);
+  return [
+    `${jobs.length} jobs${jobs.length ? ` (${Object.entries(jobs.reduce((a, j) => ({ ...a, [j.status || '?']: (a[j.status || '?'] || 0) + 1 }), {})).map(([k, v]) => `${v} ${k}`).join(', ')})` : ''}.`,
+    best ? `Best map (best loose-mask GSFSC at 0.143): ${best.uid} ${best.type}: loose ${resA(best.fsc.looseA, best.fsc.looseAboveToNyquist, best.fsc.nyquistA)}, no mask ${resA(best.fsc.noMaskA, best.fsc.noMaskAboveToNyquist, best.fsc.nyquistA) || '-'}${best.fsc.nyquistA ? `, Nyquist ${num(best.fsc.nyquistA)} Å` : ''}${best.fsc.cfar !== null && best.fsc.cfar !== undefined ? `, cFAR ${num(best.fsc.cfar)}` : ''}.` : 'No map with an FSC in this workspace.',
+    lowCfar.length ? `cFAR below 0.5 (orientation): ${lowCfar.map(j => `${j.uid} ${num(j.fsc.cfar)}`).join(', ')}.` : '',
+    `Outputs gone: ${gone.length ? gone.map(j => j.uid).join(', ') : 'none'}. Outputs present: ${present.length ? present.map(j => j.uid).join(', ') : 'none'}.${unchecked.length ? ` Files not checked: ${unchecked.map(j => j.uid).join(', ')}${unchecked[0].files.why ? ` (${unchecked[0].files.why})` : ''}.` : ''}`,
+    (s.problems || []).length ? `Problems: ${s.problems.join('; ')}` : ''
+  ].filter(Boolean).join('\n');
+}
+function classificationText(c, proj) {
+  const people = (c.people || []).map(x => L(`${x.name || x.login} (${x.login})`, x.level, x.mffUsername ? `MFF ${x.mffUsername}` : 'no MFF account matched')).join('; ');
+  const owner = (c.people || []).find(x => x.level === 'owner');
+  return [
+    `Project ${c.uid}${c.title ? ` "${c.title}"` : ''}: ${L(c.state, c.createdAt && `made ${formatDate(c.createdAt)}`, `classification ${c.classification}`)}`,
+    proj && (proj.folder || proj.link) ? `Folder: ${L(proj.folder, proj.group && `group ${proj.group}`, proj.link && `cryoSPARC page ${proj.link}`)}` : '',
+    `Owner in cryoSPARC: ${owner ? `${owner.name || owner.login} (${owner.login}${owner.mffUsername ? `, MFF ${owner.mffUsername}` : ''})` : 'not recorded'}`
+      + (c.proposedOwner ? `; proposed MFF owner: ${c.proposedOwner.mffUsername || c.proposedOwner.login}${c.ownerWhy ? ` (${c.ownerWhy})` : ''}` : ''),
+    people ? `People: ${people}` : '',
+    `Datasets: ${(c.datasets || []).length ? c.datasets.map(d => `id ${d.id} ${d.name}${d.match === 'proposal' ? ' (proposed match)' : ''}`).join('; ') : 'none matched'}`,
+    (c.imports || []).length ? `Imports: ${c.imports.map(i => L(`${i.job} (${(i.workspaces || []).join(', ')})`, i.folderName && `folder ${i.folderName}`,
+      i.dataset ? `dataset ${i.dataset.id} ${i.dataset.name}` : 'no dataset', i.match, !i.dataset && (i.choices || []).length && `could be ${i.choices.map(x => `${x.id} ${x.name}`).join(' or ')}`, i.why)).join('; ')}` : ''
+  ].filter(Boolean).join('\n');
+}
+
+TOOLS.push({
+  ...ro,
+  key: 'cryosparc_project_summary',
+  name: 'cryoSPARC: project and workspace summary',
+  what: 'Reads where a cryoSPARC project is (owner, people, folder, the raw data datasets it came from) and, for one workspace, every job in one go: inputs, changed settings, counts, map resolution (loose and no mask), Nyquist, cFAR and whether its files are still on disk. Through the CryoEM module, with the person\'s own rights.',
+  example: 'Where is P12 and what was done in W3?',
+  sees: 'Only projects cryoSPARC shares with this person (administrators and developers see all).',
+  definition: {
+    name: 'cryosparc_project_summary',
+    description: 'One cryoSPARC project: owner and people, folder, the raw data datasets (id, name) and import jobs it came from; with a workspace, every job of it: '
+      + 'type, status, inputs (job.output), settings changed from the default, counts per output, GSFSC 0.143 loose and no mask, Nyquist, cFAR, and whether its output files are still on disk. '
+      + 'Starts with the best map, low cFAR and the jobs whose outputs are gone or present. Use it first for "where is P.. / what was done in W..". Reading files can take up to 2 minutes on a big workspace.',
+    parameters: {
+      type: 'object',
+      properties: {
+        project: { type: 'string', description: 'Project uid, e.g. P12' },
+        workspace: { type: 'string', description: 'Workspace uid, e.g. W3 (optional: without it, the project and its workspaces)' }
+      },
+      required: ['project']
+    }
+  },
+  labelFor: a => `cryoSPARC summary of ${[a.project, a.workspace].filter(Boolean).join(' ')}`,
+  maxResultChars: 24000,
+  run: async (args, ctx) => {
+    const p = String(args.project || '').trim().toUpperCase();
+    if (!UID_RE.test(p)) throw new Error('give the project as P<number>, e.g. P12');
+    const w = args.workspace ? String(args.workspace).trim().toUpperCase() : '';
+    if (w && !WUID_RE.test(w)) throw new Error('give the workspace as W<number>, e.g. W3');
+    const [cls, projs] = await Promise.all([
+      call(ctx, 'GET', '/external/cryosparc/classification', { params: { project: p } }),
+      call(ctx, 'GET', '/external/cryosparc/projects').catch(() => null)
+    ]);
+    const c = (cls.projects || []).find(x => String(x.uid).toUpperCase() === p);
+    if (!c) return `${p}: not found, or not shared with this person in cryoSPARC.${cls.why ? ` (${cls.why})` : ''}`;
+    const proj = projs && (projs.projects || []).find(x => String(x.uid).toUpperCase() === p);
+    const out = [classificationText(c, proj)];
+    if (!w) {
+      const d = await call(ctx, 'GET', `/external/cryosparc/projects/${p}/workspaces`);
+      out.push(`Workspaces:\n${list(d.workspaces || [], x => L(x.uid, x.title, `${x.jobCount ?? x.jobs ?? '?'} jobs`, x.createdAt && `made ${formatDate(x.createdAt)}`))}`,
+        'Read one workspace with this tool and its workspace uid.');
+      return out.join('\n');
+    }
+    const s = await call(ctx, 'GET', `/external/cryosparc/projects/${p}/workspaces/${w}/summary`, { timeoutMs: 180000 });
+    const jobs = s.jobs || [];
+    // The movies of each dataset: the counts of its import job in this workspace.
+    for (const i of c.imports || []) {
+      const j = jobs.find(x => x.uid === i.job);
+      if (j && i.dataset && j.counts && Object.keys(j.counts).length) out.push(`Dataset ${i.dataset.id} ${i.dataset.name}: imported in ${j.uid}: ${Object.entries(j.counts).map(([k, v]) => `${k} ${big(v)}`).join(', ')}`);
+    }
+    const ws = s.workspace && typeof s.workspace === 'object' ? L(s.workspace.uid, s.workspace.title && `"${s.workspace.title}"`) : (s.workspace || w);
+    out.push('', `Workspace ${ws}: ${summaryHead(s)}`, '', 'Jobs ("changed" = settings changed from the default):', ...jobs.map(summaryJobLine));
+    return out.join('\n');
+  }
+});
+
 
 module.exports = { TOOLS, CONFIRM, plans, JOB_TYPES, pendingFor, asksForJob };
