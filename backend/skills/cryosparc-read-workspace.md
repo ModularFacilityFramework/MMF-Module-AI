@@ -35,7 +35,9 @@ examples:
 4. **Files still on disk**: a job whose outputs are gone (cleared or deleted) keeps its record and its numbers, but it
    cannot be an input to a new job until it is run again (cryoSPARC can re-run it from its own inputs, if those are
    still present). A job with its outputs present can be used directly. Say which jobs of the main chain are usable
-   as starting points, and that a cleared early job (import, motion) means later jobs must be rebuilt from the movies if
+   as starting points. A job with "no result files" was never run or was cleared. "Passthrough files gone" means
+   the job's own outputs are there but the fields it carried over from its inputs are not: say so when that job is a
+   proposed starting point, as cryoSPARC may lack those fields. Say also that a cleared early job (import, motion) means later jobs must be rebuilt from the movies if
    their own outputs go too.
 5. **Answer** in this order, short:
    - **Where**: project, owner, folder, datasets (name and movies);

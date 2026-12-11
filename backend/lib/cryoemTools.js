@@ -1169,12 +1169,15 @@ function filesText(f) {
   if (!f.checked) return `files not checked${f.why ? ` (${f.why})` : ''}`;
   if (!f.folder) return 'job folder GONE';
   const gone = Array.isArray(f.outputsGone) ? f.outputsGone : [];
-  return L(gone.length ? `outputs GONE: ${gone.join(', ')}` : f.outputsPresent ? 'outputs present' : 'outputs GONE',
+  const pass = Array.isArray(f.passthroughGone) ? f.passthroughGone : [];
+  return L(f.noResultFiles ? 'no result files (never run, or cleared)' : gone.length ? `outputs GONE: ${gone.join(', ')}` : f.outputsPresent ? 'outputs present' : 'outputs GONE',
+    pass.length && `passthrough files GONE: ${pass.join(', ')}`,
     bytesText(f.bytes), f.mrcFiles !== undefined && `${f.mrcFiles} .mrc`, f.incomplete && 'count incomplete');
 }
+const passGone = j => Boolean(j.files && j.files.checked && Array.isArray(j.files.passthroughGone) && j.files.passthroughGone.length);
 // A cleared Extract job keeps its outputs' records but no particle images (.mrc 0): its particles are gone.
 const clearedExtract = j => Boolean(/extract/i.test(String(j.type || '')) && j.files && j.files.checked && j.files.folder && j.files.mrcFiles === 0);
-const filesGone = j => { const f = j.files; return Boolean(f && f.checked && (!f.folder || !f.outputsPresent || (Array.isArray(f.outputsGone) && f.outputsGone.length) || clearedExtract(j))); };
+const filesGone = j => { const f = j.files; return Boolean(f && f.checked && (!f.folder || f.noResultFiles || !f.outputsPresent || (Array.isArray(f.outputsGone) && f.outputsGone.length) || clearedExtract(j))); };
 const filesPresent = j => Boolean(j.files && j.files.checked && !filesGone(j));
 function summaryJobLine(j) {
   const f = j.fsc;
@@ -1196,11 +1199,13 @@ function summaryHead(s) {
   const gone = jobs.filter(filesGone);
   const present = jobs.filter(filesPresent);
   const unchecked = jobs.filter(j => j.files && !j.files.checked);
+  const pass = jobs.filter(passGone);
   return [
     `${jobs.length} jobs${jobs.length ? ` (${Object.entries(jobs.reduce((a, j) => ({ ...a, [j.status || '?']: (a[j.status || '?'] || 0) + 1 }), {})).map(([k, v]) => `${v} ${k}`).join(', ')})` : ''}.`,
     best ? `Best map (best loose-mask GSFSC at 0.143): ${best.uid} ${best.type}: loose ${resA(best.fsc.looseA, best.fsc.looseAboveToNyquist, best.fsc.nyquistA)}, no mask ${resA(best.fsc.noMaskA, best.fsc.noMaskAboveToNyquist, best.fsc.nyquistA) || '-'}${best.fsc.nyquistA ? `, Nyquist ${num(best.fsc.nyquistA)} Å` : ''}${best.fsc.cfar !== null && best.fsc.cfar !== undefined ? `, cFAR ${num(best.fsc.cfar)}` : ''}.` : 'No map with an FSC in this workspace.',
     lowCfar.length ? `cFAR below 0.5 (orientation): ${lowCfar.map(j => `${j.uid} ${num(j.fsc.cfar)}`).join(', ')}.` : '',
     `Outputs gone: ${gone.length ? gone.map(j => j.uid).join(', ') : 'none'}. Outputs present: ${present.length ? present.map(j => j.uid).join(', ') : 'none'}.${unchecked.length ? ` Files not checked: ${unchecked.map(j => j.uid).join(', ')}${unchecked[0].files.why ? ` (${unchecked[0].files.why})` : ''}.` : ''}`,
+    pass.length ? `Passthrough files gone (the job's own outputs are there, the fields carried over from its inputs are not): ${pass.map(j => `${j.uid} (${j.files.passthroughGone.join(', ')})`).join(', ')}.` : '',
     (s.problems || []).length ? `Problems: ${s.problems.join('; ')}` : ''
   ].filter(Boolean).join('\n');
 }
