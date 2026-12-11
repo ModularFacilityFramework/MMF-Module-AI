@@ -1233,13 +1233,13 @@ function summaryHead(s, cleared) {
     (s.problems || []).length ? `Problems: ${s.problems.join('; ')}` : ''
   ].filter(Boolean).join('\n');
 }
-function classificationText(c, proj) {
+function classificationText(c) {
   const who = x => (x.login || x.name ? `${x.name || x.login}${x.login && x.name ? ` (${x.login})` : ''}` : 'name not available');
   const people = (c.people || []).map(x => L(who(x), x.level, x.mffUsername ? `MFF ${x.mffUsername}` : 'no MFF account matched')).join('; ');
   const owner = (c.people || []).find(x => x.level === 'owner');
   return [
     `Project ${c.uid}${c.title ? ` "${c.title}"` : ''}: ${L(c.state, c.createdAt && `made ${formatDate(c.createdAt)}`, `classification ${c.classification}`)}`,
-    proj && (proj.folder || proj.link) ? `Folder: ${L(proj.folder, proj.group && `group ${proj.group}`, proj.link && `cryoSPARC page ${proj.link}`)}` : '',
+    c.folderId !== null && c.folderId !== undefined ? `Folder: cryoSPARC tab folder ${c.folderId} (the path is not shown)` : 'Folder: not recorded',
     `Owner in cryoSPARC: ${owner ? `${who(owner)}${owner.mffUsername ? ` (MFF ${owner.mffUsername})` : ''}` : 'not recorded'}`
       + (c.proposedOwner ? `; proposed MFF owner: ${c.proposedOwner.mffUsername || c.proposedOwner.login}${c.ownerWhy ? ` (${c.ownerWhy})` : ''}` : ''),
     people ? `People: ${people}` : '',
@@ -1277,14 +1277,11 @@ TOOLS.push({
     if (!UID_RE.test(p)) throw new Error('give the project as P<number>, e.g. P12');
     const w = args.workspace ? String(args.workspace).trim().toUpperCase() : '';
     if (w && !WUID_RE.test(w)) throw new Error('give the workspace as W<number>, e.g. W3');
-    const [cls, projs] = await Promise.all([
-      call(ctx, 'GET', '/external/cryosparc/classification', { params: { project: p } }),
-      call(ctx, 'GET', '/external/cryosparc/projects').catch(() => null)
-    ]);
+    // Only the routes CryoEM filters for this person: never /external/cryosparc/projects (every project MFF's account owns).
+    const cls = await call(ctx, 'GET', '/external/cryosparc/classification', { params: { project: p } });
     const c = (cls.projects || []).find(x => String(x.uid).toUpperCase() === p);
     if (!c) return `${p}: not found, or not shared with this person in cryoSPARC.${cls.why ? ` (${cls.why})` : ''}`;
-    const proj = projs && (projs.projects || []).find(x => String(x.uid).toUpperCase() === p);
-    const out = [classificationText(c, proj)];
+    const out = [classificationText(c)];
     // Each dataset's size from the Raw data list (the movies when the list gives them).
     const sizes = await Promise.all((c.datasets || []).slice(0, 3).map(d => call(ctx, 'GET', '/external/rawdata/datasets', { params: { search: String(d.name || '').slice(0, 100), limit: 10 } })
       .then(r => (r.datasets || []).find(x => Number(x.id) === Number(d.id))).catch(() => null)));
