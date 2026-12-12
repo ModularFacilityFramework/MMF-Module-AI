@@ -398,7 +398,8 @@ async function fromParticles(coreApi, run, plan, stage, job, n) {
 const countOf = async (coreApi, uid, project, job) => {
   const r = await cryoCall(coreApi, uid, 'GET', `/external/cryosparc/projects/${project}/jobs/${job}/results`).catch(() => null);
   const c = r && (r.results || r).counts;
-  const n = c && (c.particlesSelected ?? c.particlesExtracted ?? c.particles);
+  // Select 2D: particlesSelected; Extract: particlesExtracted; a subset: outputs.split_0 (cryoEM 0.1.167)
+  const n = c && (c.particlesSelected ?? c.particlesExtracted ?? (c.outputs && c.outputs.split_0));
   return Number.isFinite(Number(n)) ? Number(n) : null;
 };
 
@@ -433,7 +434,7 @@ async function handle(coreApi, run, ev) {
     return fromParticles(coreApi, run, plan, 'A', ex.uid, await countOf(coreApi, uid, project, ex.uid));
   }
   if (s.kind === 'subset') {
-    await startStage(coreApi, run, plan, 'A', s.job, SUBSET_COUNT, true);
+    await startStage(coreApi, run, plan, 'A', s.job, (await countOf(coreApi, Number(run.user_id), ev.project || run.project, s.job)) || SUBSET_COUNT, true);
     return 'stage A started on the subset';
   }
   if (s.kind === 'select2d') {

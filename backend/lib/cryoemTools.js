@@ -379,6 +379,8 @@ const TOOLS = [
           values: { type: 'object', description: 'Only values the person gave or confirmed: psize_A, accel_kv, cs_mm, total_dose_e_per_A2', properties: { psize_A: { type: 'number' }, accel_kv: { type: 'number' }, cs_mm: { type: 'number' }, total_dose_e_per_A2: { type: 'number' } } },
           pick_min_diameter_A: { type: 'number', description: 'Blob Picker in the export: smallest particle diameter in Å (with pick_max_diameter_A). The export then picks and extracts, so a 2D Classification can follow; without it the export makes no particles unless the dataset has an earlier diameter.' },
           pick_max_diameter_A: { type: 'number', description: 'Blob Picker in the export: largest particle diameter in Å' },
+          box_px: { type: 'integer', description: 'Only when the person chose another extraction box (px, even). Leave out: the module sets the box and Fourier crop of cryoem_box_plan for 2D (box about 2 x the largest diameter, crop to about 1.5 Å/px).' },
+          crop_px: { type: 'integer', description: 'Only when the person chose another Fourier crop (px, even, at most the box; equal to the box = no crop). Leave out for the cryoem_box_plan value.' },
           carry_on: { type: 'boolean', description: CARRY_ON_PARAM }
         },
         required: ['dataset']
@@ -422,6 +424,9 @@ const TOOLS = [
       if ((dmin === null) !== (dmax === null)) throw new Error('give both pick_min_diameter_A and pick_max_diameter_A (Å), or neither');
       if (dmin !== null && !(dmin > 0 && dmin < dmax && dmax < 2000)) throw new Error('the picking diameters are in Å, smallest first, e.g. 120 and 150');
       const pick = dmin === null ? null : { on: true, minDiameterA: dmin, maxDiameterA: dmax };
+      // Box and Fourier crop for the export's Extract: those of cryoem_box_plan for 2D (computed here, never by the model),
+      // from the motion-corrected micrograph pixel (the import pixel, divided by the EER upsampling factor for EER movies).
+      const extract = pick ? boxForExport(args, imp.psize_A, dmax, (o.candidates || []).find(c => c.key === (args.candidate || o.suggested)), valueOf) : null;
       // cryoem: a job turned off turns off those after it.
       const CHAIN = ['import', 'motion', 'ctf', 'curate', 'denoise', 'junk'];
       const upTo = args.last_job && CHAIN.includes(args.last_job) ? CHAIN.indexOf(args.last_job) : 4;
@@ -439,6 +444,7 @@ const TOOLS = [
           denoise: { on: upTo >= 4 && args.denoise !== false },
           junk: { on: upTo >= 5 || (upTo >= 4 && args.junk === true) },
           ...(pick ? { pick } : {}),
+          ...(extract && extract.form ? { extract: extract.form } : {}),
           queue: true
         }
       };
@@ -448,6 +454,7 @@ const TOOLS = [
       return [
         `PLAN ${d.planId} (checked by the CryoEM module; nothing is made yet, it expires in 15 minutes):`,
         summaryText(d.summary),
+        extract ? extract.text : '',
         args.carry_on === true ? CARRY_ON_TEXT : '',
         (d.problems || []).length ? `Problems: ${d.problems.join('; ')}` : '',
         '',
@@ -1153,6 +1160,35 @@ function boxTable(mpix, diameter, target) {
     add(null, 'refinement (no crop)');
   }
   return { rows, box, upsampled };
+}
+// The export's Extract: box and crop as cryoem_box_plan gives them for 2D, or the person's own (checked as cryoEM does).
+function boxForExport(args, psizeA, diameter, candidate, valueOf) {
+  const eer = !!(candidate && /\.eer\b/i.test(String(candidate.pattern || candidate.key || '')));
+  const up = Number(valueOf('eer_upsamp_factor')) || null;
+  const mpix = eer ? (up ? psizeA / up : null) : psizeA;
+  const own = k => (args[k] === undefined || args[k] === null || args[k] === '' ? null : Number(args[k]));
+  let box = own('box_px');
+  let crop = own('crop_px');
+  for (const [k, v, lo] of [['box_px', box, 32], ['crop_px', crop, 16]]) {
+    if (v !== null && !(Number.isInteger(v) && v % 2 === 0 && v >= lo && v <= 2048)) throw new Error(`${k} is a whole, even number of pixels, ${lo} to 2048`);
+  }
+  if (!mpix) {
+    if (box === null && crop === null) return { form: null, text: 'Box and Fourier crop: EER movies with an unknown upsampling factor, so the CryoEM module sets them from the diameter (shown in the plan).' };
+    return { form: { ...(box !== null ? { boxPx: box } : {}), ...(crop !== null ? { fourierCropPx: crop } : {}) }, text: `Box and Fourier crop: as the person chose (${box ?? 'default'} px, crop ${crop ?? 'default'} px).` };
+  }
+  const t = boxTable(mpix, diameter, null);
+  const fast = t.rows.find(r => /^2D/.test(r.use));
+  const fromPlan = box === null;
+  if (box === null) box = t.box;
+  if (crop === null) crop = fromPlan && fast ? fast.crop : box;
+  if (box * mpix < diameter) throw new Error(`a box of ${box} px is ${r2(box * mpix)} Å, smaller than the largest diameter ${diameter} Å`);
+  if (crop > box) throw new Error('the Fourier crop cannot be larger than the box');
+  const px = box * mpix / crop;
+  return {
+    form: { boxPx: box, fourierCropPx: crop },
+    text: `Extract (computed by MFF${fromPlan ? ', as cryoem_box_plan for 2D' : ', the person\'s values'}; copy exactly): box ${box} px (${r2(box * mpix)} Å at ${r2(mpix)} Å/px${eer ? `, EER upsampled x${up}` : ''}), `
+      + `${crop < box ? `Fourier crop to ${crop} px, so particles at ${r2(px)} Å/px (Nyquist ${r2(2 * px)} Å)` : 'no Fourier crop'}. A refinement later re-extracts at a finer pixel.`
+  };
 }
 const BOX_TOOL = {
   ...ro,
