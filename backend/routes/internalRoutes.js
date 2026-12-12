@@ -7,6 +7,7 @@ const express = require('express');
 const jobs = require('../lib/jobs');
 const live = require('../lib/live');
 const locate = require('../lib/locate');
+const { intake } = require('./trainingBankRoutes');
 
 const SERVICE = 'nucleo';
 
@@ -57,6 +58,10 @@ module.exports = function buildInternalRouter(coreApi) {
   router.post('/internal/locate', serviceOnly, json, (req, res) => {
     locate.locate(coreApi, req).then(r => res.json(r)).catch(err => reply(res, err));
   });
+  // Training-data bank intake for instrument apps, relayed by Nucleo (routes/trainingBankRoutes.js).
+  // The source app named in each example decides what it may send; Nucleo may relay any of them.
+  const asNucleo = (req, res, next) => { req.bankCaller = SERVICE; next(); };
+  intake(router, coreApi, '/internal/training', [serviceOnly, asNucleo], 'nucleo', '40mb');
   // Anything else under /internal: not found, in the same error format.
   router.all(/^\/internal(\/|$)/, serviceOnly, (req, res) => reply(res, new jobs.JobError(404, 'not_found', 'There is no such route.')));
   return router;

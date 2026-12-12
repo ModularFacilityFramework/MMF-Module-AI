@@ -11,6 +11,7 @@ const buildSetupRouter = require('./routes/setupRoutes');
 const buildInternalRouter = require('./routes/internalRoutes');
 const buildTrainingRouter = require('./routes/trainingRoutes');
 const buildExternalRouter = require('./routes/externalRoutes');
+const buildTrainingBankRouter = require('./routes/trainingBankRoutes');
 const cleanup = require('./lib/cleanup');
 const dates = require('./lib/dates');
 
@@ -31,6 +32,8 @@ module.exports = function register(coreApi) {
   router.use(buildChatRouter(moduleApi));
   router.use(buildSetupRouter(moduleApi));
   router.use(buildTrainingRouter(moduleApi));
+  // The training-data bank: intake from MFF modules, its page and its Setup folder.
+  router.use(buildTrainingBankRouter(moduleApi));
   cleanup.schedule(moduleApi);
   // The module's own "who may switch the model" list is gone (core's page "switch" replaces it):
   // its stored row is removed once at start-up.

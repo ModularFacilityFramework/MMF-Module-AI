@@ -4,13 +4,13 @@
 // (docs/MFF-Core_module-ui-guide.md, "Sub-tab bar").
 //
 // Tabs: Chat (everyone with module access), Training data (the manifest page
-// "training") and Setup (the manifest page "setup"). Which page tabs a user gets is
+// "training": the training-data bank and Nucleo's records) and Setup (the manifest page "setup"). Which page tabs a user gets is
 // core's page access only (Access page; coreApi.useModuleAccess); the backend
 // enforces it with requirePage. The selected tab is remembered per user with usePageState.
 import React from 'react';
 import ChatTab from './ChatTab';
 import SetupTab from './SetupTab';
-import TrainingTab from './TrainingTab';
+import TrainingData from './TrainingData';
 import * as S from './styles';
 import layout from './layout.module.css';
 import useHelp from './help';
@@ -50,7 +50,7 @@ function Dashboard({ coreApi }) {
       </div>
       <div style={S.contentPanel}>
         {shown === 'setup' && <SetupTab coreApi={coreApi} />}
-        {shown === 'training' && <TrainingTab coreApi={coreApi} />}
+        {shown === 'training' && <TrainingData coreApi={coreApi} />}
         {shown === 'chat' && <ChatTab coreApi={coreApi} />}
       </div>
     </div>

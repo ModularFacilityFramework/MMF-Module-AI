@@ -390,3 +390,88 @@ CREATE TABLE IF NOT EXISTS ai_live_bench_runs (
   created_at DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
   KEY idx_ai_live_bench_created (created_at)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+-- Training-data bank (lib/trainingBank.js): one row per example written under the bank's folder
+-- (<root>/<area>/<task>/<id>/ raw.*, marked.jpg, meta.json). Nothing here names a project, a sample
+-- or a person, except reviewed_by (the MFF user who accepted or rejected it, never written to disc).
+-- session_code is a keyed hash of the source's session key, which is not stored.
+CREATE TABLE IF NOT EXISTS ai_tb_examples (
+  id CHAR(36) NOT NULL PRIMARY KEY,
+  schema_version SMALLINT NOT NULL,
+  area VARCHAR(16) NOT NULL,
+  task VARCHAR(96) NOT NULL,
+  source_app VARCHAR(32) NOT NULL,
+  source_version VARCHAR(32) NULL,
+  via VARCHAR(8) NOT NULL,
+  caller VARCHAR(32) NOT NULL,
+  instrument VARCHAR(64) NULL,
+  session_code CHAR(18) NOT NULL,
+  day CHAR(10) NOT NULL,
+  label_kind VARCHAR(8) NOT NULL,
+  label_classes VARCHAR(255) NULL,
+  labelled_by VARCHAR(12) NOT NULL,
+  raw_file VARCHAR(8) NOT NULL,
+  raw_type VARCHAR(16) NOT NULL,
+  width INT NOT NULL,
+  height INT NOT NULL,
+  channels TINYINT NOT NULL,
+  bit_depth TINYINT NOT NULL,
+  dtype VARCHAR(12) NOT NULL,
+  raw_bytes BIGINT NOT NULL,
+  raw_sha256 CHAR(64) NOT NULL,
+  input_sha256 CHAR(64) NOT NULL,
+  stripped_json TEXT NULL,
+  folder VARCHAR(400) NOT NULL,
+  status VARCHAR(10) NOT NULL DEFAULT 'unchecked',
+  review_note VARCHAR(500) NULL,
+  reviewed_by BIGINT NULL,
+  reviewed_at DATETIME(3) NULL,
+  created_at DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
+  UNIQUE KEY uq_ai_tb_examples_input (caller, area, task, input_sha256),
+  KEY idx_ai_tb_examples_task (area, task, status),
+  KEY idx_ai_tb_examples_session (session_code),
+  KEY idx_ai_tb_examples_created (created_at)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+-- Files sent in chunks before their example (an hour at most; then removed).
+CREATE TABLE IF NOT EXISTS ai_tb_uploads (
+  id CHAR(36) NOT NULL PRIMARY KEY,
+  caller VARCHAR(32) NOT NULL,
+  bytes BIGINT NOT NULL,
+  sha256 CHAR(64) NOT NULL,
+  type VARCHAR(16) NOT NULL,
+  received BIGINT NOT NULL DEFAULT 0,
+  next_index INT NOT NULL DEFAULT 0,
+  path VARCHAR(400) NOT NULL,
+  created_at DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
+  KEY idx_ai_tb_uploads_created (created_at)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+-- Frozen, numbered dataset versions of one area/task (<root>/_datasets/<area>/<task>/v<N>/), and
+-- which examples each holds, in which split. Never changed once made.
+CREATE TABLE IF NOT EXISTS ai_tb_datasets (
+  id BIGINT NOT NULL AUTO_INCREMENT PRIMARY KEY,
+  area VARCHAR(16) NOT NULL,
+  task VARCHAR(96) NOT NULL,
+  version INT NOT NULL,
+  kind VARCHAR(8) NOT NULL,
+  format VARCHAR(8) NOT NULL,
+  examples INT NOT NULL,
+  sessions INT NOT NULL,
+  train INT NOT NULL,
+  val INT NOT NULL,
+  test INT NOT NULL,
+  folder VARCHAR(400) NOT NULL,
+  note VARCHAR(500) NULL,
+  created_by BIGINT NOT NULL,
+  created_at DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
+  UNIQUE KEY uq_ai_tb_datasets_version (area, task, version)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+CREATE TABLE IF NOT EXISTS ai_tb_dataset_examples (
+  dataset_id BIGINT NOT NULL,
+  example_id CHAR(36) NOT NULL,
+  split VARCHAR(5) NOT NULL,
+  PRIMARY KEY (dataset_id, example_id),
+  KEY idx_ai_tb_dataset_examples_example (example_id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;

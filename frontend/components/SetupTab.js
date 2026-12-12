@@ -11,6 +11,7 @@ import IdentityPanel from './IdentityPanel';
 import SafetyPanel from './SafetyPanel';
 import LimitsPanel from './LimitsPanel';
 import UsagePanel from './UsagePanel';
+import TrainingBankPanel from './TrainingBankPanel';
 import * as S from './styles';
 import useHelp from './help';
 
@@ -24,6 +25,7 @@ const SUBTABS = [
   { key: 'safety', label: 'Safety' },
   { key: 'limits', label: 'Limits' },
   { key: 'usage', label: 'Usage' },
+  { key: 'trainingbank', label: 'Training bank' },
   { key: 'config', label: 'Configuration' }
 ];
 
@@ -50,6 +52,7 @@ function SetupTab({ coreApi }) {
       {subtab === 'safety' && <SafetyPanel coreApi={coreApi} />}
       {subtab === 'limits' && <LimitsPanel coreApi={coreApi} />}
       {subtab === 'usage' && <UsagePanel coreApi={coreApi} />}
+      {subtab === 'trainingbank' && <TrainingBankPanel coreApi={coreApi} />}
       {subtab === 'config' && <ConfigPanel coreApi={coreApi} />}
     </div>
   );
