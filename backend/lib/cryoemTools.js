@@ -1292,6 +1292,7 @@ function summaryHead(s, cleared) {
   return [
     `${jobs.length} jobs${jobs.length ? ` (${Object.entries(jobs.reduce((a, j) => ({ ...a, [j.status || '?']: (a[j.status || '?'] || 0) + 1 }), {})).map(([k, v]) => `${v} ${k}`).join(', ')})` : ''}.`,
     particlesText(jobs, best),
+    best ? `Best map's own chain (traced back through its inputs; other branches did not make it): ${chainOf(jobs, best)}.` : '',
     best ? `Best map (best loose-mask GSFSC at 0.143): ${best.uid} ${best.type}: ${fscText2(best.fsc)}.` : 'No map with a GSFSC resolution in this workspace.',
     above.length ? `No resolution at 0.143 (the loose-mask FSC stays above 0.143 up to Nyquist: the pixel size limits the map, or the mask inflates the FSC; compare the no-mask value): ${above.map(j => `${j.uid} (${fscText2(j.fsc)})`).join('; ')}.` : '',
     lowCfar.length ? `cFAR below 0.5 (orientation): ${lowCfar.map(j => `${j.uid} ${num(j.fsc.cfar)}`).join(', ')}.` : '',
@@ -1300,6 +1301,26 @@ function summaryHead(s, cleared) {
     pass.length ? `Passthrough files gone (the job's own outputs are there, the fields carried over from its inputs are not): ${pass.map(j => `${j.uid} (${j.files.passthroughGone.join(', ')})`).join(', ')}.` : '',
     (s.problems || []).length ? `Problems: ${s.problems.join('; ')}` : ''
   ].filter(Boolean).join('\n');
+}
+// The best map's own chain, traced backwards from its job through its inputs (never guessed from job
+// numbers or branches): at each step the input that carries the particles (else exposures or
+// micrographs, else the first), with the other input jobs named in brackets.
+function chainOf(jobs, end) {
+  const by = new Map(jobs.map(j => [j.uid, j]));
+  const rank = o => (/particle/i.test(o || '') ? 0 : /exposure|micrograph|movie/i.test(o || '') ? 1 : 2);
+  const steps = [];
+  const seen = new Set();
+  let j = end;
+  while (j && !seen.has(j.uid) && steps.length < 40) {
+    seen.add(j.uid);
+    const ins = (j.inputs || []).filter(i => i.job);
+    const main = [...ins].sort((x, y) => rank(x.output) - rank(y.output))[0];
+    const others = [...new Set(ins.filter(i => main && i.job !== main.job).map(i => i.job))];
+    const n = particlesOf(j);
+    steps.unshift(L(`${j.uid} ${j.type}`, n && j !== end && big(n)) + (others.length ? ` (+ ${others.join(', ')})` : ''));
+    j = main ? by.get(main.job) : null;
+  }
+  return steps.join(' → ');
 }
 // The particle sets that matter: the last 2D selection, the largest refinement after it (the final particle
 // set), the particles of the best map, and the last refinements, so the answer never has to add them up.
@@ -1463,6 +1484,7 @@ const PROMPT = 'For any question about one cryoSPARC project or workspace (where
   + 'kind of question rather than another cryoSPARC skill. Answer in this order: where (MFF project, MFF owner and whether it is validated, folder, datasets), '
   + 'what was done (exposures, picks, particles kept), best map (loose and no mask, Nyquist, cFAR), problems (low cFAR, a curve that never drops below 0.143), '
   + 'files (cleared, outputs gone, outputs present). A cleared job has status "building" in cryoSPARC: say its results are gone, never that it is stale or still building. '
+  + 'Describe the best map\'s branch from the summary\'s "Best map\'s own chain" line only, never by guessing from job numbers; other branches are side branches. '
   + 'Give the particle counts the summary names (last 2D selection, final particle set, best map); never add them up yourself. '
   + 'For files, name the jobs whose outputs are gone; never describe the present ones as a range ("J6 to J123") or as "everything else", since gone jobs fall inside such a range. '
   + 'Never comment on the tool output itself (its length, a cut, what you will fetch next): call another tool if you need it, and answer.';

@@ -20,8 +20,9 @@ examples:
    No workspace named: give the project and list its workspaces, then ask which one (one question at the end).
 2. **Follow the chain** from the inputs, not from the job numbers: Import -> Motion correction -> CTF -> Curate ->
    Picking -> Extract -> 2D -> Select 2D -> Ab initio -> Refinement(s) -> Local resolution. Several branches are common
-   (two pickers, re-extractions, several refinements): name the branch that leads to the best map, and mention the others
-   in one line. A failed or killed job is not part of the chain; say so only if it explains a gap.
+   (two pickers, re-extractions, several refinements): the branch that leads to the best map is the summary's "Best map's
+   own chain" line, traced back from that job through its inputs; use it as given, never attach the best map to a
+   branch by job numbers or guesswork. Mention the other branches in one line. A failed or killed job is not part of the chain; say so only if it explains a gap.
 3. **Numbers that matter**, each with the job it comes from:
    - exposures imported, then accepted after curation;
    - particles picked, extracted, and kept after 2D selection (and the share kept);
