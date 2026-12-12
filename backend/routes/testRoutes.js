@@ -81,13 +81,18 @@ module.exports = function buildTestRouter(coreApi) {
     if (!user || !roles.some(r => POLICY_ROLES.includes(r))) throw new TestError(403, 'not_allowed', 'asUser must be an existing administrator or developer account.');
     const level = await safety.levelFor(coreApi, user);
     const base = { asUser: user.username, level, skill, mode: b.mode === undefined ? null : String(b.mode).slice(0, 40) };
-    const asInstrument = Object.assign(Object.create(req), { body: { skill, instrument: 'ai-test', requestedBy: user.username, operator: 'ai-test (open and close only)' } });
+    // The real request with the instrument's body: core's findServiceUser accepts only the service request itself
+    // (a copy of it is refused, and open() then answers 403 forbidden).
+    const own = req.body;
+    req.body = { skill, instrument: 'ai-test', requestedBy: user.username, operator: 'ai-test (open and close only)' };
     let opened;
     try {
-      opened = await live.open(coreApi, asInstrument);
+      opened = await live.open(coreApi, req);
     } catch (err) {
       if (!err.status) throw err;
       return { ok: false, ...base, status: err.status, code: err.code, message: err.message, ...(err.details && Object.keys(err.details).length ? { details: err.details } : {}) };
+    } finally {
+      req.body = own;
     }
     await live.close({ params: { id: opened.session }, service: req.service });
     return { ok: true, ...base, model: opened.model, actions: opened.actions.length, deadline_s: opened.deadline_s, thinking: opened.thinking, opened_and_closed: true };
