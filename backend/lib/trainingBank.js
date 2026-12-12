@@ -42,9 +42,9 @@ const MODULE_CALLERS = [...new Set(Object.values(SOURCES).flatMap(s => s.modules
 const KINDS = ['points', 'boxes', 'classes', 'values'];
 const LABELLED_BY = ['auto', 'person', 'corrected'];
 const STATUSES = ['unchecked', 'accepted', 'rejected'];
-const TYPES = { 'image/png': 'png', 'image/tiff': 'tif', 'image/jpeg': 'jpg' };
+const TYPES = { 'image/png': 'png', 'image/tiff': 'tif', 'image/jpeg': 'jpg', 'application/x-mrc': 'mrc' };
 const LIMITS = {
-  fileBytes: 256 * 1024 * 1024, // one image
+  fileBytes: 300 * 1024 * 1024, // one image
   inlineModule: 700 * 1024, // base64 "data" in a module call (core reads 1 MB of JSON)
   chunkModule: 512 * 1024, // bytes per upload chunk, module path
   chunkNucleo: 16 * 1024 * 1024, // bytes per upload chunk, Nucleo path (40 MB body)
@@ -194,7 +194,7 @@ function labelInside(l, w, h, where) {
   for (const [i, b] of (l.boxes || []).entries()) if (!inside(b.x, b.y) || !inside(b.x + b.w, b.y + b.h)) throw bad('bad_label', `${where}.boxes[${i}] is outside the image (${w} x ${h} px).`);
 }
 
-const TOP = ['schemaVersion', 'area', 'task', 'source', 'instrument', 'date', 'session', 'acquisition', 'label', 'labelledBy', 'autoLabel', 'raw', 'marked', 'blank'];
+const TOP = ['schemaVersion', 'id', 'area', 'task', 'source', 'instrument', 'date', 'session', 'acquisition', 'label', 'labelledBy', 'autoLabel', 'raw', 'marked', 'blank'];
 
 // The request body -> the clean example (no image yet) and the list of what was stripped.
 async function cleanExample(coreApi, body, via, caller) {
@@ -298,11 +298,17 @@ const magicType = (b) => {
   if (b.length >= 8 && b.slice(0, 8).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]))) return 'image/png';
   if (b.length >= 4 && (b.slice(0, 4).equals(Buffer.from('II*\0', 'binary')) || b.slice(0, 4).equals(Buffer.from('MM\0*', 'binary')))) return 'image/tiff';
   if (b.length >= 3 && b[0] === 0xff && b[1] === 0xd8 && b[2] === 0xff) return 'image/jpeg';
+  if (b.length >= 1024 && b.slice(208, 211).toString('latin1') === 'MAP') return 'application/x-mrc';
   return null;
 };
 const sha = b => crypto.createHash('sha256').update(b).digest('hex');
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const uploadsDir = r => path.join(r, '.uploads');
+async function uploadsFolder(pool) {
+  const dir = uploadsDir(await root(pool));
+  await fsp.mkdir(dir, { recursive: true, mode: 0o750 });
+  return dir;
+}
 
 async function startUpload(pool, via, caller, body) {
   const b = body || {};
@@ -342,12 +348,17 @@ async function sweepUploads(pool) {
   }
 }
 // A file of the example: {data: base64, type} or {upload, type}. Answers {bytes, type, upload?}.
-async function fileOf(pool, via, caller, f, where) {
+async function fileOf(pool, via, caller, f, where, part) {
+  if (part) { // a multipart part (Nucleo): its bytes are on disc already, its type from the meta or the part
+    f = { type: (f && f.type) || part.type };
+  }
   if (!f || typeof f !== 'object' || Array.isArray(f)) throw bad('bad_file', `${where} must be {data, type} or {upload, type}.`);
   if (!TYPES[f.type]) throw bad('bad_file', `${where}.type must be one of: ${Object.keys(TYPES).join(', ')}.`);
   let bytes;
   let upload = null;
-  if (typeof f.data === 'string') {
+  if (part) {
+    bytes = await fsp.readFile(part.path);
+  } else if (typeof f.data === 'string') {
     if (via === 'module' && f.data.length > LIMITS.inlineModule * 4 / 3 + 4) throw bad('too_large', `${where} is too large to send inline: use an upload (POST .../training/uploads).`);
     bytes = Buffer.from(f.data, 'base64');
   } else if (typeof f.upload === 'string' && UUID_RE.test(f.upload)) {
@@ -359,7 +370,8 @@ async function fileOf(pool, via, caller, f, where) {
     if (sha(bytes) !== u.sha256) throw bad('bad_upload', `${where}: the file does not match the SHA-256 given when the upload started.`);
     upload = u;
   } else throw bad('bad_file', `${where} must hold "data" (base64) or "upload" (an upload id).`);
-  if (!bytes.length || bytes.length > LIMITS.fileBytes) throw bad('bad_file', `${where} is empty or larger than ${LIMITS.fileBytes} bytes.`);
+  if (!bytes.length) throw bad('bad_file', `${where} is empty.`);
+  if (bytes.length > LIMITS.fileBytes) throw new BankError(413, 'too_large', `${where} is larger than ${LIMITS.fileBytes} bytes.`);
   const real = magicType(bytes);
   if (real !== f.type) throw bad('bad_file', `${where} is not a ${f.type} file${real ? ` (it is ${real})` : ''}.`);
   return { bytes, type: f.type, upload };
@@ -393,18 +405,26 @@ function py(job, timeoutMs = 180000) {
 
 // --- the writer ---------------------------------------------------------------------------------
 
-async function addExample(coreApi, via, caller, body) {
+// parts: multipart files from Nucleo, {raw: {path, type}, marked?: {path, type}}, instead of body.raw / body.marked.
+async function addExample(coreApi, via, caller, body, parts = {}) {
   const pool = coreApi.pool;
   const { clean, stripped } = await cleanExample(coreApi, body, via, caller);
-  const raw = await fileOf(pool, via, caller, body.raw, 'raw');
-  const marked = body.marked === undefined || body.marked === null ? null : await fileOf(pool, via, caller, body.marked, 'marked');
-  if (marked && marked.type === 'image/tiff') throw bad('bad_file', 'marked must be a PNG or JPEG.');
+  // The sender's own id (a random UUID): a resend with it is the same example.
+  const given = body.id === undefined ? null : String(body.id).toLowerCase();
+  if (given !== null && !UUID_RE.test(given)) throw bad('bad_id', 'id must be a random UUID (or left out).');
+  const raw = await fileOf(pool, via, caller, body.raw, 'raw', parts.raw);
+  const marked = (body.marked === undefined || body.marked === null) && !parts.marked ? null : await fileOf(pool, via, caller, body.marked, 'marked', parts.marked);
+  if (marked && !['image/png', 'image/jpeg'].includes(marked.type)) throw bad('bad_file', 'marked must be a PNG or JPEG.');
   // The same image with the same label from the same source is the same example (sent again).
   const inputSha = crypto.createHash('sha256').update(raw.bytes).update(JSON.stringify([clean.label, clean.autoLabel])).digest('hex');
   const [dup] = await pool.query('SELECT id, session_code FROM ai_tb_examples WHERE caller = ? AND area = ? AND task = ? AND input_sha256 = ?', [caller, clean.area, clean.task, inputSha]);
-  if (dup) return { status: 200, body: { id: dup.id, area: clean.area, task: clean.task, session: dup.session_code, duplicate: true, stripped } };
+  if (dup && (!given || dup.id === given)) return { status: 200, body: { id: dup.id, area: clean.area, task: clean.task, session: dup.session_code, duplicate: true, stripped } };
+  if (given) {
+    const [same] = await pool.query('SELECT id FROM ai_tb_examples WHERE id = ?', [given]);
+    if (same || dup) throw new BankError(409, 'conflict', dup ? 'This image and label are already in the bank under another id.' : 'An example with this id and other content is already in the bank.');
+  }
   const r = await root(pool);
-  const id = crypto.randomUUID();
+  const id = given || crypto.randomUUID();
   const dir = path.join(r, clean.area, ...clean.task.split('/'), id);
   await fsp.mkdir(dir, { recursive: true, mode: 0o750 }).catch((err) => { throw new BankError(503, 'root_unusable', `The training-data folder cannot be written (${err.code}); see Setup -> Training bank.`); });
   try {
@@ -650,6 +670,6 @@ async function datasetFolder(pool, id) {
 
 module.exports = {
   SCHEMA_VERSION, AREAS, SOURCES, MODULE_CALLERS, KINDS, LABELLED_BY, STATUSES, LIMITS, BankError,
-  cleanExample, startUpload, addChunk, addExample, exampleStatus, describe,
+  cleanExample, startUpload, addChunk, addExample, uploadsFolder, exampleStatus, describe,
   rootStatus, setRoot, summary, list, getExample, image, review, listDatasets, makeDataset, datasetFolder, splitOf
 };

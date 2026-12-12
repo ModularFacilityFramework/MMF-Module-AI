@@ -32,7 +32,34 @@ def fail(msg):
     sys.exit(0)
 
 
+MRC_MODES = {0: np.int8, 1: np.int16, 2: np.float32, 6: np.uint16, 12: np.float16}
+
+
+def read_mrc(path):
+    """One MRC image (nz 1), rows as stored (row 0 first). The labels and any extended header are not read."""
+    with open(path, 'rb') as f:
+        h = f.read(1024)
+        if len(h) < 1024 or h[208:211] != b'MAP':
+            fail('the MRC file is not valid')
+        order = '>' if h[212] == 0x11 else '<'
+        nx, ny, nz, mode = np.frombuffer(h[0:16], dtype=f'{order}i4')
+        nsymbt = int(np.frombuffer(h[92:96], dtype=f'{order}i4')[0])
+        if nz != 1:
+            fail(f'the MRC file holds {nz} sections; send one image per example')
+        if int(mode) not in MRC_MODES or nx < 1 or ny < 1 or nsymbt < 0:
+            fail(f'MRC mode {int(mode)} is not taken (only 0, 1, 2, 6 and 12)')
+        f.seek(1024 + nsymbt)
+        dt = np.dtype(MRC_MODES[int(mode)]).newbyteorder(order)
+        a = np.fromfile(f, dtype=dt, count=int(nx) * int(ny))
+        if a.size != int(nx) * int(ny):
+            fail('the MRC file is shorter than its header says')
+        a = a.reshape(int(ny), int(nx)).astype(dt.newbyteorder('='))
+        return a.astype(np.float32) if a.dtype == np.float16 else a.astype(np.int16) if a.dtype == np.int8 else a
+
+
 def read(path, kind):
+    if kind == 'application/x-mrc':
+        return read_mrc(path)
     if kind == 'image/tiff':
         try:
             im = Image.open(path)

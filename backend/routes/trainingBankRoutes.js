@@ -16,6 +16,9 @@
 //
 // Page (manifest page "training"): /training/bank/...; Setup (page "setup"): /setup/training-bank.
 const express = require('express');
+const crypto = require('crypto');
+const fs = require('fs');
+const multer = require('multer');
 const bank = require('../lib/trainingBank');
 
 function answer(res, err) {
@@ -36,13 +39,59 @@ function intake(router, coreApi, base, guard, via, jsonLimit) {
   router.post(`${base}/uploads/:id/chunks`, ...guard, json, wrap(async (req, res) => {
     res.json(await bank.addChunk(coreApi.pool, via, req.bankCaller, req.params.id, req.body));
   }));
-  router.post(`${base}/examples`, ...guard, json, wrap(async (req, res) => {
-    const r = await bank.addExample(coreApi, via, req.bankCaller, req.body);
+  router.post(`${base}/examples`, ...guard, ...(via === 'nucleo' ? [multipart(coreApi)] : []), json, wrap(async (req, res) => {
+    const parts = req.bankParts || {};
+    let r;
+    try {
+      const body = parts.meta !== undefined ? parseMeta(parts.meta) : req.body;
+      r = await bank.addExample(coreApi, via, req.bankCaller, body, parts);
+    } finally {
+      await Promise.all([parts.raw, parts.marked].filter(Boolean).map(p => fs.promises.rm(p.path, { force: true }).catch(() => {})));
+    }
     res.status(r.status).json(r.body);
   }));
   router.get(`${base}/examples/:id`, ...guard, wrap(async (req, res) => {
     res.json(await bank.exampleStatus(coreApi.pool, req.bankCaller, req.params.id));
   }));
+}
+
+// Nucleo may also send an example as multipart/form-data (up to 300 MB, written to disc as it
+// arrives): a part "meta" (the example's JSON, without raw/marked data) and file parts "raw" and
+// "marked" (optional). A part's type: the meta's raw.type / marked.type, else the part's own.
+const PART_TYPES = ['image/png', 'image/tiff', 'image/jpeg', 'application/x-mrc'];
+function multipart(coreApi) {
+  return (req, res, next) => {
+    if (!req.is('multipart/form-data')) { next(); return; }
+    bank.uploadsFolder(coreApi.pool).then((dir) => {
+      multer({
+        storage: multer.diskStorage({ destination: dir, filename: (r, f, cb) => cb(null, `part-${crypto.randomUUID()}`) }),
+        limits: { fileSize: bank.LIMITS.fileBytes, files: 2, fields: 1, fieldSize: 1024 * 1024, parts: 3 }
+      }).fields([{ name: 'raw', maxCount: 1 }, { name: 'marked', maxCount: 1 }])(req, res, (err) => {
+        const files = req.files || {};
+        const got = {};
+        for (const k of ['raw', 'marked']) {
+          const f = files[k] && files[k][0];
+          if (f) got[k] = { path: f.path, type: PART_TYPES.includes(f.mimetype) ? f.mimetype : null };
+        }
+        if (err) {
+          for (const p of Object.values(got)) fs.promises.rm(p.path, { force: true }).catch(() => {});
+          answer(res, err.code === 'LIMIT_FILE_SIZE' ? new bank.BankError(413, 'too_large', `A file is larger than ${bank.LIMITS.fileBytes} bytes.`) : new bank.BankError(400, 'bad_body', `The multipart body could not be read (${err.code || err.message}).`));
+          return;
+        }
+        got.meta = req.body && typeof req.body.meta === 'string' ? req.body.meta : '';
+        if (!got.raw) {
+          for (const p of Object.values(got)) if (p && p.path) fs.promises.rm(p.path, { force: true }).catch(() => {});
+          answer(res, new bank.BankError(400, 'bad_body', 'The multipart body needs a part "meta" and a file part "raw".'));
+          return;
+        }
+        req.bankParts = got;
+        next();
+      });
+    }).catch(err => answer(res, err));
+  };
+}
+function parseMeta(text) {
+  try { return JSON.parse(text); } catch (err) { throw new bank.BankError(400, 'bad_body', 'The part "meta" is not valid JSON.'); }
 }
 
 function buildTrainingBankRouter(coreApi) {
