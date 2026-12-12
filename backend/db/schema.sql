@@ -457,6 +457,7 @@ CREATE TABLE IF NOT EXISTS ai_tb_datasets (
   kind VARCHAR(8) NOT NULL,
   format VARCHAR(8) NOT NULL,
   examples INT NOT NULL,
+  unreviewed_auto INT NOT NULL DEFAULT 0,
   sessions INT NOT NULL,
   train INT NOT NULL,
   val INT NOT NULL,

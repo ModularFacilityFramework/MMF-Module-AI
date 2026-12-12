@@ -26,7 +26,7 @@ const { spawn } = require('child_process');
 const { getSetting, setSetting } = require('./settings');
 
 const SCHEMA_VERSION = 1;
-const DEFAULT_ROOT = '/home/data/training';
+const DEFAULT_ROOT = '/home/data/proc_1/training'; // BeeGFS proc_1; never bare /home/data (the server's root disc)
 const ROOT_KEY = 'trainingBank.root';
 const SECRET_KEY = 'trainingBank.secret';
 const AREAS = ['mx', 'cryoem'];
@@ -264,7 +264,7 @@ async function root(pool) {
 }
 function checkRootText(r) {
   if (typeof r !== 'string' || !path.isAbsolute(r) || r.length > 200 || path.normalize(r) !== r.replace(/\/+$/, '') || r === '/') {
-    throw bad('bad_root', 'The folder must be an absolute path such as /home/data/training (not /, no .. or //).');
+    throw bad('bad_root', 'The folder must be an absolute path such as /home/data/proc_1/training (not /, no .. or //).');
   }
   return r.replace(/\/+$/, '');
 }
@@ -509,12 +509,14 @@ async function summary(pool) {
   const byTask = new Map();
   for (const r of rows) {
     const k = `${r.area}/${r.task}`;
-    const t = byTask.get(k) || { area: r.area, task: r.task, total: 0, unchecked: 0, accepted: 0, rejected: 0, sessions: 0 };
+    const t = byTask.get(k) || { area: r.area, task: r.task, total: 0, unchecked: 0, uncheckedAuto: 0, accepted: 0, rejected: 0, sessions: 0 };
     t[r.status] = Number(r.n);
     t.total += Number(r.n);
     t.sessions = Math.max(t.sessions, Number(r.sessions));
     byTask.set(k, t);
   }
+  const autos = await pool.query(`SELECT area, task, COUNT(*) AS n FROM ai_tb_examples WHERE status = 'unchecked' AND labelled_by = 'auto' GROUP BY area, task`);
+  for (const a of autos) { const t = byTask.get(`${a.area}/${a.task}`); if (t) t.uncheckedAuto = Number(a.n); }
   const sessions = await pool.query('SELECT area, task, COUNT(DISTINCT session_code) AS s FROM ai_tb_examples GROUP BY area, task');
   for (const s of sessions) { const t = byTask.get(`${s.area}/${s.task}`); if (t) t.sessions = Number(s.s); }
   return { tasks: [...byTask.values()], sources: describe('module').sources, ...(await rootStatus(pool)) };
@@ -590,21 +592,26 @@ async function freezeTree(dir) {
 }
 
 async function listDatasets(pool) {
-  const rows = await pool.query('SELECT id, area, task, version, kind, format, examples, sessions, train, val, test, note, created_at FROM ai_tb_datasets ORDER BY created_at DESC');
-  return rows.map(r => ({ ...r, id: Number(r.id), version: Number(r.version), examples: Number(r.examples), sessions: Number(r.sessions), train: Number(r.train), val: Number(r.val), test: Number(r.test) }));
+  const rows = await pool.query('SELECT id, area, task, version, kind, format, examples, unreviewed_auto, sessions, train, val, test, note, created_at FROM ai_tb_datasets ORDER BY created_at DESC');
+  return rows.map(r => ({ ...r, id: Number(r.id), version: Number(r.version), examples: Number(r.examples), unreviewed_auto: Number(r.unreviewed_auto || 0), sessions: Number(r.sessions), train: Number(r.train), val: Number(r.val), test: Number(r.test) }));
 }
 
 async function makeDataset(pool, body, userId) {
   const b = body || {};
   if (!AREAS.includes(b.area) || typeof b.task !== 'string' || !/^[a-z0-9/-]{1,96}$/.test(b.task)) throw bad('bad_task', 'Choose the area and task.');
-  const rows = await pool.query(`SELECT id, session_code, label_kind, folder, raw_file, width, height FROM ai_tb_examples
-    WHERE area = ? AND task = ? AND status = 'accepted' ORDER BY created_at`, [b.area, b.task]);
-  if (!rows.length) throw bad('empty', 'There are no accepted examples for this task.');
+  // Accepted examples always; unreviewed automatic labels only when asked (off by default); rejected never.
+  const includeAuto = b.includeUnreviewedAuto === true;
+  const rows = await pool.query(`SELECT id, session_code, label_kind, labelled_by, status, folder, raw_file, width, height FROM ai_tb_examples
+    WHERE area = ? AND task = ? AND (status = 'accepted'${includeAuto ? " OR (status = 'unchecked' AND labelled_by = 'auto')" : ''}) ORDER BY created_at`, [b.area, b.task]);
+  if (!rows.length) throw bad('empty', includeAuto ? 'There are no accepted or unreviewed automatic examples for this task.' : 'There are no accepted examples for this task.');
   const kinds = [...new Set(rows.map(r => r.label_kind))];
   const kind = KINDS.includes(b.kind) ? b.kind : kinds.length === 1 ? kinds[0] : null;
   if (!kind) throw bad('mixed_kinds', `This task holds labels of several kinds (${kinds.join(', ')}): choose one.`);
   const use = rows.filter(r => r.label_kind === kind);
-  if (!use.length) throw bad('empty', `There are no accepted ${kind} examples for this task.`);
+  if (!use.length) throw bad('empty', `There are no ${includeAuto ? 'accepted or unreviewed automatic' : 'accepted'} ${kind} examples for this task.`);
+  const unreviewed = use.filter(e => e.status !== 'accepted').length;
+  // Each example's labelledBy and review status go with it in every format, so training can weight or filter them.
+  const tag = e => ({ labelledBy: e.labelled_by, review: e.status });
   const note = typeof b.note === 'string' && b.note.trim() ? b.note.trim().slice(0, 500) : null;
   const [{ v }] = await pool.query('SELECT COALESCE(MAX(version), 0) + 1 AS v FROM ai_tb_datasets WHERE area = ? AND task = ?', [b.area, b.task]);
   const version = Number(v);
@@ -633,7 +640,7 @@ async function makeDataset(pool, body, userId) {
         const images = [];
         const annotations = [];
         metas.filter(m => m.split === s).forEach((m, i) => {
-          images.push({ id: i + 1, file_name: m.file, width: m.meta.image.raw.width, height: m.meta.image.raw.height, example: m.e.id, session: m.e.session_code });
+          images.push({ id: i + 1, file_name: m.file, width: m.meta.image.raw.width, height: m.meta.image.raw.height, example: m.e.id, session: m.e.session_code, ...tag(m.e) });
           for (const p of m.meta.label.points || []) annotations.push({ id: annotations.length + 1, image_id: i + 1, category_id: cat[p.class || 'target'], keypoints: [p.x, p.y, 2], num_keypoints: 1, bbox: [p.x, p.y, 0, 0], area: 0, iscrowd: 0 });
           for (const x of m.meta.label.boxes || []) annotations.push({ id: annotations.length + 1, image_id: i + 1, category_id: cat[x.class || 'target'], bbox: [x.x, x.y, x.w, x.h], area: x.w * x.h, iscrowd: 0 });
         });
@@ -643,20 +650,23 @@ async function makeDataset(pool, body, userId) {
       for (const m of metas) for (const c of m.meta.label.classes) await linkOrCopy(path.join(m.e.folder, m.e.raw_file), path.join(dir, m.split, c.replace(/[^A-Za-z0-9_.+-]/g, '_'), `${m.e.id}${path.extname(m.e.raw_file)}`));
     } else {
       for (const s of Object.keys(splits)) {
-        await fsp.writeFile(path.join(dir, `${s}.jsonl`), metas.filter(m => m.split === s).map(m => JSON.stringify({ file: m.file, example: m.e.id, session: m.e.session_code, values: m.meta.label.values })).join('\n') + (splits[s].length ? '\n' : ''));
+        await fsp.writeFile(path.join(dir, `${s}.jsonl`), metas.filter(m => m.split === s).map(m => JSON.stringify({ file: m.file, example: m.e.id, session: m.e.session_code, ...tag(m.e), values: m.meta.label.values })).join('\n') + (splits[s].length ? '\n' : ''));
       }
     }
+    // One line per example in every format: its split, labelledBy and review status.
+    await fsp.writeFile(path.join(dir, 'examples.jsonl'), metas.map(m => JSON.stringify({ example: m.e.id, file: m.file, split: m.split, session: m.e.session_code, ...tag(m.e), ...(m.meta.label.classes ? { classes: m.meta.label.classes } : {}) })).join('\n') + '\n');
     const sessions = new Set(use.map(e => e.session_code)).size;
     const manifest = { schemaVersion: SCHEMA_VERSION, area: b.area, task: b.task, version, created: new Date().toISOString().slice(0, 10), kind, format,
       split: 'by session code: 80 % train, 10 % val, 10 % test', examples: use.length, sessions,
+      includeUnreviewedAuto: includeAuto, accepted: use.length - unreviewed, unreviewedAuto: unreviewed,
       counts: { train: splits.train.length, val: splits.val.length, test: splits.test.length }, splits, note };
     await fsp.writeFile(path.join(dir, 'manifest.json'), `${JSON.stringify(manifest, null, 2)}\n`);
-    const res = await pool.query(`INSERT INTO ai_tb_datasets (area, task, version, kind, format, examples, sessions, train, val, test, folder, note, created_by)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, [b.area, b.task, version, kind, format, use.length, sessions, splits.train.length, splits.val.length, splits.test.length, dir, note, userId]);
+    const res = await pool.query(`INSERT INTO ai_tb_datasets (area, task, version, kind, format, examples, unreviewed_auto, sessions, train, val, test, folder, note, created_by)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, [b.area, b.task, version, kind, format, use.length, unreviewed, sessions, splits.train.length, splits.val.length, splits.test.length, dir, note, userId]);
     const dsId = Number(res.insertId);
     for (const s of Object.keys(splits)) for (const id of splits[s]) await pool.query('INSERT INTO ai_tb_dataset_examples (dataset_id, example_id, split) VALUES (?, ?, ?)', [dsId, id, s]);
     await freezeTree(dir);
-    return { id: dsId, area: b.area, task: b.task, version, kind, format, examples: use.length, sessions, ...manifest.counts, folder: dir };
+    return { id: dsId, area: b.area, task: b.task, version, kind, format, examples: use.length, unreviewedAuto: unreviewed, sessions, ...manifest.counts, folder: dir };
   } catch (err) {
     await fsp.rm(dir, { recursive: true, force: true }).catch(() => {});
     throw err;

@@ -19,8 +19,8 @@ const SUBS = [
 ];
 const FILTER = { area: '', task: '', status: 'unchecked', source: '', labelledBy: '' };
 const validFilter = v => Boolean(v) && Object.keys(FILTER).every(k => typeof v[k] === 'string');
-const FORM = { pick: '', kind: '', note: '' };
-const validForm = v => Boolean(v) && Object.keys(FORM).every(k => typeof v[k] === 'string');
+const FORM = { pick: '', kind: '', note: '', includeAuto: false };
+const validForm = v => Boolean(v) && ['pick', 'kind', 'note'].every(k => typeof v[k] === 'string') && (v.includeAuto === undefined || typeof v.includeAuto === 'boolean');
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const STATUS_COLOUR = { unchecked: S.GREY, accepted: S.GREEN, rejected: S.RED };
 const LABELLED = { auto: 'automatic', person: 'a person', corrected: 'automatic, corrected by a person' };
@@ -272,13 +272,14 @@ function Datasets({ coreApi, summary }) {
   const [made, setMade] = useState(null);
   const load = useCallback(() => api.get('/ai/training/bank/datasets').then(r => setRows(r.data.datasets)).catch(e => setError(text(e))), [api]);
   useEffect(() => { load(); }, [load]);
-  const ready = summary ? summary.tasks.filter(t => t.accepted > 0) : [];
+  const includeAuto = form.includeAuto === true;
+  const ready = summary ? summary.tasks.filter(t => t.accepted > 0 || (includeAuto && t.uncheckedAuto > 0)) : [];
   const pick = ready.some(t => `${t.area}/${t.task}` === form.pick) ? form.pick : '';
   const make = () => {
     const i = pick.indexOf('/');
     setBusy(true);
     setMade(null);
-    api.post('/ai/training/bank/datasets', { area: pick.slice(0, i), task: pick.slice(i + 1), kind: form.kind || undefined, note: form.note })
+    api.post('/ai/training/bank/datasets', { area: pick.slice(0, i), task: pick.slice(i + 1), kind: form.kind || undefined, note: form.note, includeUnreviewedAuto: includeAuto })
       .then((r) => { setMade(r.data.dataset); setError(''); setForm(f => ({ ...f, note: '' })); load(); })
       .catch(e => setError(text(e)))
       .finally(() => setBusy(false));
@@ -287,24 +288,29 @@ function Datasets({ coreApi, summary }) {
   return (
     <div>
       <p style={S.paragraph}>
-        A dataset version is a frozen copy of the accepted examples of one task, numbered v1, v2, ..., split into training, validation and test sets by session
+        A dataset version is a frozen copy of the accepted examples of one task (and, if you tick the box, the automatic labels nobody has reviewed yet; rejected
+        examples never go in), numbered v1, v2, ..., split into training, validation and test sets by session
         (all examples of one session go to the same set). Points and boxes are written in COCO format, classes as one folder per class, values as JSON lines.
         A version never changes: make a new one when more examples are accepted.
       </p>
       <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px', alignItems: 'center', marginBottom: '10px' }}>
         <select style={S.field} aria-label="Task" value={pick} onChange={e => setForm(f => ({ ...f, pick: e.target.value }))}>
-          <option value="">Choose a task with accepted examples</option>
-          {ready.map(t => <option key={`${t.area}/${t.task}`} value={`${t.area}/${t.task}`}>{t.area}/{t.task} ({t.accepted} accepted)</option>)}
+          <option value="">{includeAuto ? 'Choose a task with accepted or unreviewed automatic examples' : 'Choose a task with accepted examples'}</option>
+          {ready.map(t => <option key={`${t.area}/${t.task}`} value={`${t.area}/${t.task}`}>{t.area}/{t.task} ({t.accepted} accepted{includeAuto ? `, ${t.uncheckedAuto || 0} unreviewed automatic` : ''})</option>)}
         </select>
         <select style={S.field} aria-label="Label kind" value={form.kind} onChange={e => setForm(f => ({ ...f, kind: e.target.value }))}>
           <option value="">Label kind: the task's own</option>
           {['points', 'boxes', 'classes', 'values'].map(k => <option key={k} value={k}>{k}</option>)}
         </select>
         <input style={{ ...S.field, flex: '1 1 200px' }} aria-label="Note" placeholder="Note (optional)" maxLength={500} value={form.note} onChange={e => setForm(f => ({ ...f, note: e.target.value }))} />
+        <label style={{ display: 'flex', alignItems: 'center', gap: '4px' }}>
+          <input type="checkbox" checked={includeAuto} onChange={e => setForm(f => ({ ...f, includeAuto: e.target.checked }))} />
+          Include unreviewed automatic labels
+        </label>
         <button type="button" disabled={!pick || busy} style={S.button(S.BLUE, !pick || busy)} onClick={make}>{busy ? 'Making...' : 'Make a new version'}</button>
       </div>
       {error && <div style={S.errorBanner}>{error}</div>}
-      {made && <div style={S.successBanner}>{made.area}/{made.task} v{made.version} made: {made.examples} examples ({made.train} training, {made.val} validation, {made.test} test), in <code>{made.folder}</code>.</div>}
+      {made && <div style={S.successBanner}>{made.area}/{made.task} v{made.version} made: {made.examples} examples{made.unreviewedAuto ? `, of which ${made.unreviewedAuto} unreviewed automatic` : ''} ({made.train} training, {made.val} validation, {made.test} test), in <code>{made.folder}</code>.</div>}
       {!rows ? <div style={S.loading}>Loading...</div> : rows.length ? (
         <SortedTable
           coreApi={coreApi}
@@ -313,14 +319,14 @@ function Datasets({ coreApi, summary }) {
           defaultSort={{ column: 'made', direction: 'desc' }}
           testId="bank-datasets"
           columns={{ made: { value: r => r.created_at, type: 'date' }, task: r => `${r.area}/${r.task}`, version: n('version'), kind: r => r.kind, format: r => r.format,
-            examples: n('examples'), sessions: n('sessions'), train: n('train'), val: n('val'), test: n('test'), note: r => r.note }}
+            examples: n('examples'), auto: n('unreviewed_auto'), sessions: n('sessions'), train: n('train'), val: n('val'), test: n('test'), note: r => r.note }}
           head={[{ key: 'made', label: 'Made' }, { key: 'task', label: 'Area / task' }, { key: 'version', label: 'Version' }, { key: 'kind', label: 'Label' }, { key: 'format', label: 'Format' },
-            { key: 'examples', label: 'Examples' }, { key: 'sessions', label: 'Sessions' }, { key: 'train', label: 'Training' }, { key: 'val', label: 'Validation' }, { key: 'test', label: 'Test' }, { key: 'note', label: 'Note' }]}
+            { key: 'examples', label: 'Examples' }, { key: 'auto', label: 'Unreviewed automatic' }, { key: 'sessions', label: 'Sessions' }, { key: 'train', label: 'Training' }, { key: 'val', label: 'Validation' }, { key: 'test', label: 'Test' }, { key: 'note', label: 'Note' }]}
           rowKey={r => r.id}
           renderRow={r => (
             <tr>
               <td style={S.td}>{formatDateTime(r.created_at)}</td><td style={S.td}>{r.area}/{r.task}</td><td style={S.td}>v{r.version}</td><td style={S.td}>{r.kind}</td>
-              <td style={S.td}>{r.format === 'coco' ? 'COCO' : r.format === 'classes' ? 'folder per class' : 'JSON lines'}</td><td style={S.td}>{r.examples}</td><td style={S.td}>{r.sessions}</td>
+              <td style={S.td}>{r.format === 'coco' ? 'COCO' : r.format === 'classes' ? 'folder per class' : 'JSON lines'}</td><td style={S.td}>{r.examples}</td><td style={S.td}>{r.unreviewed_auto || 0}</td><td style={S.td}>{r.sessions}</td>
               <td style={S.td}>{r.train}</td><td style={S.td}>{r.val}</td><td style={S.td}>{r.test}</td><td style={S.td}>{r.note || ''}</td>
             </tr>
           )}
