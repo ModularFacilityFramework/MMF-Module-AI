@@ -9,7 +9,7 @@ moves: beam_shift=centroid
 target: target
 image: 1024 jpeg 90
 measurements: picture_width, picture_height, centroid, radius, target, ellipse, diameter_fov, screen_current_na, camera_max, exposure_ms
-limits: max_step_px=300, max_steps=30, max_total_px=100000
+limits: max_step_px=300, max_steps=60, max_total_px=100000
 deadline_s: 20
 thinking: plan_and_check
 min_confidence: 0
@@ -39,4 +39,4 @@ Procedure:
 
 Stop for the operator (stop_reason "operator", action none, with advice) when there is no central beam, or the beam
 is not over an empty area (a pattern of spots or rings beyond the central beam). The module stops the session after
-30 actions. TemControl puts the microscope back in imaging when the run ends.
+60 actions. TemControl puts the microscope back in imaging when the run ends.
