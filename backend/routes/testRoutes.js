@@ -2,7 +2,11 @@
 // developer, through the normal chat path (the same model, tools, skills, Setup switches, safety
 // and per-person access as that person), answered with everything the answer used.
 //
-//   POST <api>/ai/test/ask  { question, asUser, think?, chatId? }
+//   POST <api>/ai/test/ask   { question, asUser, think?, chatId? }
+//   POST <api>/ai/test/live  { asUser, skill?, mode? }  opens a live session of that skill (default
+//                            trackball-calibration) as asUser, exactly as an instrument does, and closes it at once:
+//                            no turn, no frame, no instrument action. -> { ok, asUser, level, skill, model, ... } or
+//                            { ok: false, status, code, message } (the code the instrument would get).
 //
 // Core's access gate lets only a service token for the service "ai-test" through here (manifest
 // "serviceRoutes"); the token is issued with --from local, so only the server itself reaches it.
@@ -18,6 +22,7 @@ const gens = require('../lib/generations');
 const { startAnswer, requireReady } = require('../lib/answer');
 const { POLICY_ROLES } = require('../lib/permissions');
 const safety = require('../lib/safety');
+const live = require('../lib/live');
 
 const SERVICE = 'ai-test';
 const LOOPBACK = ['127.0.0.1', '::1', '::ffff:127.0.0.1'];
@@ -62,6 +67,31 @@ module.exports = function buildTestRouter(coreApi) {
   router.post('/test/ask', testOnly, (req, res) => {
     ask(req, req.body || {}).then(out => res.json(out)).catch(err => reply(res, err));
   });
+
+  // A live session opened and closed straight away, as the instrument would open it.
+  router.post('/test/live', testOnly, (req, res) => {
+    liveCheck(req, req.body || {}).then(out => res.json(out)).catch(err => reply(res, err));
+  });
+
+  async function liveCheck(req, b) {
+    if (typeof b.asUser !== 'string' || !/^[A-Za-z0-9._@-]{1,64}$/.test(b.asUser)) throw new TestError(400, 'bad_user', 'Give asUser, an MFF username.');
+    const skill = b.skill === undefined ? 'trackball-calibration' : String(b.skill);
+    const user = await coreApi.findServiceUser(req, { username: b.asUser });
+    const roles = user ? await coreApi.getUserRoles(user).catch(() => []) : [];
+    if (!user || !roles.some(r => POLICY_ROLES.includes(r))) throw new TestError(403, 'not_allowed', 'asUser must be an existing administrator or developer account.');
+    const level = await safety.levelFor(coreApi, user);
+    const base = { asUser: user.username, level, skill, mode: b.mode === undefined ? null : String(b.mode).slice(0, 40) };
+    const asInstrument = Object.assign(Object.create(req), { body: { skill, instrument: 'ai-test', requestedBy: user.username, operator: 'ai-test (open and close only)' } });
+    let opened;
+    try {
+      opened = await live.open(coreApi, asInstrument);
+    } catch (err) {
+      if (!err.status) throw err;
+      return { ok: false, ...base, status: err.status, code: err.code, message: err.message, ...(err.details && Object.keys(err.details).length ? { details: err.details } : {}) };
+    }
+    await live.close({ params: { id: opened.session }, service: req.service });
+    return { ok: true, ...base, model: opened.model, actions: opened.actions.length, deadline_s: opened.deadline_s, thinking: opened.thinking, opened_and_closed: true };
+  }
 
   async function ask(req, b) {
     const question = typeof b.question === 'string' ? b.question : '';

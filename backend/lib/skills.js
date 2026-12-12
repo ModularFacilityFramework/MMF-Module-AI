@@ -460,4 +460,27 @@ function ready() {
   });
 }
 
-module.exports = { MAX, TEMPLATE, parse, isLive, check, list, get, save, setEnabled, remove, forAnswer, ready, versions, version, restore, quick, byCommand, view, score, missingTools, toolsNeeded, SKILL_TOOLS, COMMAND_RE };
+// Ready-made instrument skills the instruments need without anyone clicking: added and switched on at start-up when
+// missing, at their own level (Advanced). A skill that is there is never touched (switched off stays off), and one
+// that was ever deleted (the skill audit says so) is not added again.
+const AUTO_READY = ['trackball-calibration', 'tem-control-reference', 'beam-centre'];
+async function addMissingReady(pool) {
+  const added = [];
+  for (const name of AUTO_READY) {
+    const r = ready().find(x => x.name === name);
+    if (!r) continue;
+    const [had] = await pool.query('SELECT id FROM ai_skills WHERE name = ?', [name]);
+    if (had) continue;
+    const [gone] = await pool.query("SELECT id FROM ai_skill_audit WHERE skill = ? AND action = 'delete' LIMIT 1", [name]);
+    if (gone) continue;
+    try {
+      await save(pool, 0, { content: r.content, files: r.files, tag: r.tag, audience: r.audience, enabled: true, versionNote: 'added automatically (ready-made instrument skill)' }, null);
+      added.push(name);
+    } catch (err) {
+      if (err.code !== 'name_taken') throw err; // added meanwhile by another start
+    }
+  }
+  return added;
+}
+
+module.exports = { AUTO_READY, addMissingReady, MAX, TEMPLATE, parse, isLive, check, list, get, save, setEnabled, remove, forAnswer, ready, versions, version, restore, quick, byCommand, view, score, missingTools, toolsNeeded, SKILL_TOOLS, COMMAND_RE };
