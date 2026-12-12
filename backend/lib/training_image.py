@@ -7,7 +7,10 @@
 #   Decodes the raw image, blanks the declared areas (burned-in text), and writes it again with
 #   no metadata at all: raw.png (8/16-bit grey or RGB/RGBA), raw.tif (any other pixel type,
 #   deflate, baseline tags only) or raw.jpg (a JPEG source: re-encoded at quality 95 only when
-#   something is blanked, else its pixels are copied without any APP/COM segment).
+#   something is blanked, else its pixels are copied without any APP/COM segment). A PNG source with
+#   nothing blanked, 8-bit grey/RGB/RGBA or 16-bit grey, is copied the same way: only its IHDR, PLTE,
+#   tRNS, IDAT and IEND chunks (CRCs checked), no metadata chunk, the pixel data byte for byte, so
+#   it is not compressed again (that took seconds for large images). Written PNGs use zlib level 1.
 #   marked.jpg: the source's marked image (blanked at the same places, scaled to its size), or,
 #   without one, drawn here from the label. Answers {raw: {file, type, width, height, channels,
 #   dtype, bitDepth}, marked: {file, width, height}}.
@@ -15,7 +18,9 @@
 import io
 import json
 import os
+import struct
 import sys
+import zlib
 
 import numpy as np
 from PIL import Image, ImageDraw
@@ -111,8 +116,10 @@ def to8(a):
     """8-bit view for people: 0.5-99.5 % contrast stretch of grey or colour."""
     if a.dtype == np.uint8:
         return a
-    f = a.astype(np.float64)
-    lo, hi = np.nanpercentile(f, 0.5), np.nanpercentile(f, 99.5)
+    f = a.astype(np.float32)
+    step = max(1, int(np.sqrt(f.shape[0] * f.shape[1] / 1_000_000)))  # the percentiles from at most ~1 M pixels
+    sample = f[::step, ::step]
+    lo, hi = np.nanpercentile(sample, 0.5), np.nanpercentile(sample, 99.5)
     if not np.isfinite(lo) or not np.isfinite(hi) or hi <= lo:
         lo, hi = np.nanmin(f), np.nanmax(f)
     if hi <= lo:
@@ -154,6 +161,45 @@ def strip_jpeg(src, dst):
         if keep:
             out += seg
         i += 2 + n
+    open(dst, 'wb').write(bytes(out))
+
+
+PNG_SIG = b'\x89PNG\r\n\x1a\n'
+PNG_KEEP = (b'IHDR', b'PLTE', b'tRNS', b'IDAT', b'IEND')
+
+
+def png_header(path):
+    """(bit depth, colour type) from the IHDR, or None when the file is not a plain PNG."""
+    with open(path, 'rb') as f:
+        h = f.read(33)
+    if len(h) < 33 or h[:8] != PNG_SIG or h[12:16] != b'IHDR':
+        return None
+    return h[24], h[25]
+
+
+def strip_png(src, dst):
+    """Copy a PNG with only its image chunks (IHDR, PLTE, tRNS, IDAT, IEND): every text, time, EXIF, colour
+    profile or other ancillary chunk is left out. The pixel data is not decoded or compressed again."""
+    d = open(src, 'rb').read()
+    if d[:8] != PNG_SIG:
+        fail('the PNG is not valid')
+    out = bytearray(PNG_SIG)
+    i = 8
+    while i + 12 <= len(d):
+        n = struct.unpack('>I', d[i:i + 4])[0]
+        kind = d[i + 4:i + 8]
+        end = i + 12 + n
+        if end > len(d):
+            fail('the PNG is shorter than its chunks say')
+        if kind in PNG_KEEP:
+            if zlib.crc32(d[i + 4:i + 8 + n]) & 0xFFFFFFFF != struct.unpack('>I', d[i + 8 + n:end])[0]:
+                fail('the PNG is damaged (a chunk checksum is wrong)')
+            out += d[i:end]
+        i = end
+        if kind == b'IEND':
+            break
+    if not out.endswith(b'IEND\xaeB`\x82'):
+        fail('the PNG has no end')
     open(dst, 'wb').write(bytes(out))
 
 
@@ -201,6 +247,11 @@ def draw(base, label):
     return im
 
 
+# A PNG is copied as it is only when its IHDR (bit depth, colour type) is what was decoded, so the file and
+# the recorded dtype and channels agree: 8-bit grey, RGB, RGBA (and grey+alpha read as RGBA is re-encoded).
+PNG_SAME = {('uint8', 1): ((8, 0),), ('uint8', 3): ((8, 2),), ('uint8', 4): ((8, 6),), ('uint16', 1): ((16, 0),)}
+
+
 def ingest(job):
     out = job['outDir']
     raw = read(job['raw'], job['rawType'])
@@ -222,11 +273,14 @@ def ingest(job):
         else:
             strip_jpeg(job['raw'], os.path.join(out, 'raw.jpg'))
         info.update(file='raw.jpg', type='image/jpeg')
+    elif job['rawType'] == 'image/png' and not areas and png_header(job['raw']) in PNG_SAME.get((str(a.dtype), ch), ()):
+        strip_png(job['raw'], os.path.join(out, 'raw.png'))
+        info.update(file='raw.png', type='image/png')
     elif a.dtype == np.uint8 and ch in (1, 3, 4):
-        Image.fromarray(a).save(os.path.join(out, 'raw.png'), 'PNG', optimize=False)
+        Image.fromarray(a).save(os.path.join(out, 'raw.png'), 'PNG', compress_level=1)
         info.update(file='raw.png', type='image/png')
     elif a.dtype == np.uint16 and ch == 1:
-        Image.fromarray(a.astype('<u2'), 'I;16').save(os.path.join(out, 'raw.png'), 'PNG')
+        Image.fromarray(a.astype('<u2'), 'I;16').save(os.path.join(out, 'raw.png'), 'PNG', compress_level=1)
         info.update(file='raw.png', type='image/png')
     else:
         write_tif(a, ch, os.path.join(out, 'raw.tif'))
