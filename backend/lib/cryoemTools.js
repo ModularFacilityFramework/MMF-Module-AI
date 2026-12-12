@@ -379,7 +379,7 @@ const TOOLS = [
           values: { type: 'object', description: 'Only values the person gave or confirmed: psize_A, accel_kv, cs_mm, total_dose_e_per_A2', properties: { psize_A: { type: 'number' }, accel_kv: { type: 'number' }, cs_mm: { type: 'number' }, total_dose_e_per_A2: { type: 'number' } } },
           pick_min_diameter_A: { type: 'number', description: 'Blob Picker in the export: smallest particle diameter in Å (with pick_max_diameter_A). The export then picks and extracts, so a 2D Classification can follow; without it the export makes no particles unless the dataset has an earlier diameter.' },
           pick_max_diameter_A: { type: 'number', description: 'Blob Picker in the export: largest particle diameter in Å' },
-          box_px: { type: 'integer', description: 'Only when the person chose another extraction box (px, even). Leave out: the module sets the box and Fourier crop of cryoem_box_plan for 2D (box about 2 x the largest diameter, crop to about 1.5 Å/px).' },
+          box_px: { type: 'integer', description: 'Only when the person chose another extraction box (px, even). Leave out: the module sets the box and Fourier crop of cryoem_box_plan for 2D (box about 2 x the largest diameter, crop to about 2.4 Å/px).' },
           crop_px: { type: 'integer', description: 'Only when the person chose another Fourier crop (px, even, at most the box; equal to the box = no crop). Leave out for the cryoem_box_plan value.' },
           carry_on: { type: 'boolean', description: CARRY_ON_PARAM }
         },
@@ -1138,15 +1138,18 @@ const even = x => Math.max(2, 2 * Math.round(x / 2));
 const r2 = x => (Math.abs(x) < 1 ? Math.round(x * 1000) / 1000 : Math.round(x * 100) / 100);
 // A micrograph pixel below this is taken for an upsampled (EER x2) or super-resolution pixel: never refined at.
 const UPSAMPLED_BELOW = 0.45;
-// One box (about 2x the diameter), Fourier crops that bin it: about 1.5 A/px for 2D and ab initio, and for refinement a
+// Particle pixel for 2D (cleaning) and ab initio: about 2.4 A/px, as cryoEM's export (user's decision via master, 12/12/2026).
+const CLEAN_PX_A = 2.4;
+// One box (about 2x the diameter), Fourier crops that bin it: about 2.4 A/px or finer for 2D (cleaning) and ab initio (the same as
+// cryoEM's export default), and for refinement a
 // pixel whose Nyquist is about 0.55x the resolution aimed for (0.5-0.7 is sensible). No refinement at an upsampled pixel.
 function boxTable(mpix, diameter, target) {
   const rows = [];
   const box = even(2 * diameter / mpix);
   const fov = Math.round(box * mpix * 10) / 10;
   const add = (crop, use) => { const px = crop ? box * mpix / crop : mpix; rows.push({ box, fov, crop, pixel: r2(px), nyquist: r2(2 * px), use }); };
-  const fast = even(box * mpix / 1.5);
-  if (fast < box) add(fast, '2D classification / ab initio (about 1.5 A/px)');
+  const fast = Math.max(16, 2 * Math.ceil(box * mpix / CLEAN_PX_A / 2)); // the smallest even crop giving 2.4 A/px or finer
+  if (fast < box) add(fast, `2D classification (cleaning) / ab initio (about ${CLEAN_PX_A} A/px)`);
   const upsampled = mpix < UPSAMPLED_BELOW;
   if (target) {
     const want = 0.55 * target / 2; // pixel giving Nyquist = 0.55 x target

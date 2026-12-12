@@ -48,7 +48,7 @@
   give that one box (not a list of factors), so the same question gets the same answer.
 - A Fourier crop bins (downsamples) the particles: the field of view stays, the pixel gets larger.
   New pixel = box x micrograph pixel / crop; Nyquist = 2 x new pixel. It never "upsamples".
-- 2D classification and ab initio: crop to about 1.5 A/px (fast, low memory).
+- 2D classification (cleaning) and ab initio: crop to about 2.4 A/px (fast, low memory; the same as the CryoEM module's export).
 - Refinement: crop to a pixel whose Nyquist is about 0.5 to 0.7 of the resolution aimed for. Aim at about 0.8 x the best
   resolution already reached in the workspace (from its refinements), not at a made-up target.
 - Never recommend refining at an upsampled (EER x2) or super-resolution pixel (for example 0.4 A from EER x2 of 0.8 A): the extra Nyquist is

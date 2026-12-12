@@ -36,7 +36,7 @@ You never create other job types, never change other settings, and never kill, c
 ## Defaults (change them here)
 - **Particle diameter:** the person's protein; apoferritin: min 120 Å, max 150 Å (nothing to calculate: use these).
 - **Box and Fourier crop:** from `cryoem_box_plan` (project and a job of the workspace, the particle diameter): one box of
-  about 2 x the diameter; a Fourier crop bins it to about 1.5 Å/px for picking checks, 2D and ab initio, and for refinement
+  about 2 x the diameter; a Fourier crop bins it to about 2.4 Å/px for picking checks, 2D (cleaning) and ab initio, and for refinement
   to a pixel whose Nyquist is 0.5 to 0.7 of the resolution aimed for. Never refine at an upsampled (EER x2) or
   super-resolution pixel (for example box 600 at 0.4 Å cropped to 300 gives 0.8 Å/px). Say the final pixel size and
   its Nyquist in the plan.

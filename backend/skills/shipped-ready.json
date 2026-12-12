@@ -119,7 +119,8 @@
   "6862fc7cc1a2b0ae912e10d99bfab356bd1c683b1b40b02db3b39322b690ce0f",
   "37d022cee391d9fa93d4c26020a6ffa87e1d85281ab38d49be0d40e4dec1d12a",
   "fce87e729503aa1fcc6473666ddee695a4a6c4a5bce0d9eab0e645dc01305fe4",
-  "f049ad82f704285d7952a1a289668cb1278a80717088fc842413622fe2c5d1e1"
+  "f049ad82f704285d7952a1a289668cb1278a80717088fc842413622fe2c5d1e1",
+  "7d35fb325d903234a1f3c910a5fb54bfb286452937e5be4b4f648c92c03635ee"
  ],
  "cryosparc-read-workspace": [
   "4b016b84c7afe9f1d5b9bbfe92381a1d17d512829d8fa9d34b9d3bf0fffcefb1",
@@ -163,5 +164,44 @@
   "1043d9454278746b3d8abd7b9124af4552de1796a25c5ddd9d003be2c9332a6d",
   "50b57050a0f62b48c07579ba6e73458e9e76081c86bcf3dc4674af2eb5c74bd7",
   "6d3604d945a5d5eef7c262cca9acc70d2df01d513d03ce57ddb3e45f0014da09"
+ ],
+ "cryosparc-job-nu-refine": [
+  "51e09feaa0c4313e392b9c615644a64d496714362ec74b0b84dcafd0336ad9dd"
+ ],
+ "cryosparc-job-hetero-refine": [
+  "d9d08ddae54a5bdaecec2dbf6c817fd9e71f76c4285c44860d4daf028b8aa7bc"
+ ],
+ "cryosparc-job-patch-ctf": [
+  "b2168b92ee0426a2a3f07047ee39664b818248dcd93ba2093dc541f927377f89"
+ ],
+ "cryosparc-job-extract": [
+  "9ecb7a2c36248b3e3845a75c0d29030039cdf8459e86dc9dfafa2a9e2bc11822"
+ ],
+ "cryosparc-job-patch-motion": [
+  "d0fd96ada54bbc0d425ea7b482b31991efb658bde628ba5c545cf8f52ab7d36a"
+ ],
+ "cryosparc-job-2d-classification": [
+  "7c5be50a4497cdedff902af666396aa37febb4a0fa814ee66dae72b14a00b666"
+ ],
+ "cryosparc-job-inspect-picks": [
+  "4774b0c906fd55b881b4e9a334c124d8ffb2ed680c887a394711b66d175308d0"
+ ],
+ "cryosparc-job-denoiser": [
+  "afbfb52a589843fbc2191d59dc3eec2589fc0d7791750ecb11a90a31f382bef3"
+ ],
+ "cryosparc-job-curate-exposures": [
+  "24d43fb965c49ac5b5465988574908793119bf93cb0369152be2fdf1af66ca0a"
+ ],
+ "cryosparc-job-ab-initio": [
+  "3a01f4eff734bfcffde221939a82a1c8bd66b744092c0261a313302b2eb414a3"
+ ],
+ "cryosparc-job-junk-detector": [
+  "86e97c41ec10215449c7c021ccfabae1bc29ed9322865d99d1cb89e4ae710e34"
+ ],
+ "cryosparc-job-blob-picker": [
+  "6b3244cb00382df7b583a2d87dcc88979066c5c747e6cf5f2b726826b3e2e9b7"
+ ],
+ "cryosparc-job-select-2d": [
+  "4e868d2ffb162db4b5a6883638d9139b26e643c2fee43b790dd8fe644c432c11"
  ]
 }
