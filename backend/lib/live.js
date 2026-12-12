@@ -87,6 +87,16 @@ const round = (v, n = 1) => Math.round(v * 10 ** n) / 10 ** n;
 //   done_check: beam_shift 2 30                          "done" is refused until that many moves of that action were
 //                                                        applied, two of them in directions at least that many
 //                                                        degrees apart (values: model)
+//   done_check: wobble intensity_change 0.015 2 c2_aperture_move
+//                                                        or: "done" is refused until, since the last move of anything
+//                                                        else (exposure aside), frames were measured with that
+//                                                        action's applied sum at +0.015 and at -0.015 whose beam
+//                                                        centres ("centroid") are within 2 % of the beam's width
+//                                                        (2 x "radius"), and the sum is back at 0. Each turn the
+//                                                        model gets these wobble results and the next step; with a
+//                                                        corrector, the move that should bring the centres together,
+//                                                        from the measured effect of earlier moves (two trial moves
+//                                                        first) (values: model)
 //   size_check: focused=radius, spread=spread_radius     a hard check: the module measures the bright area of the
 //   size_state: intensity_state                          newest frame and compares its radius with the measured one
 //                                                        (by state; "size_check: radius" without states). More than
@@ -194,10 +204,14 @@ function specOf(fields) {
   const integerActions = tem.filter(a => TEM_ACTIONS[a].integer);
   for (const a of xyActions) if (!actions.includes(a)) throw new Error(`xy_actions: "${a}" is not one of the actions.`);
   let doneCheck = null;
-  if (fields.done_check) {
+  const w = fields.done_check && /^\s*wobble\s+([a-z][a-z0-9_]*)\s+([0-9.]+)\s+([0-9.]+)(?:\s+([a-z][a-z0-9_]*))?\s*$/.exec(String(fields.done_check));
+  if (w) {
+    if (!actions.includes(w[1]) || xyActions.includes(w[1]) || !(Number(w[2]) > 0) || !(Number(w[3]) > 0 && Number(w[3]) <= 50) || (w[4] && (!actions.includes(w[4]) || !xyActions.includes(w[4])))) throw new Error('done_check: wobble, a one-number action, the amplitude, the percent of the beam width and optionally the xy action that corrects it, e.g. "wobble intensity_change 0.015 2 c2_aperture_move".');
+    doneCheck = { kind: 'wobble', action: w[1], amplitude: Number(w[2]), percent: Number(w[3]), corrector: w[4] || null };
+  } else if (fields.done_check) {
     const m = /^\s*([a-z][a-z0-9_]*)\s+([0-9]+)\s+([0-9.]+)\s*$/.exec(String(fields.done_check));
-    if (!m || !actions.includes(m[1]) || !xyActions.includes(m[1]) || !(Number(m[2]) >= 1) || !(Number(m[3]) >= 0 && Number(m[3]) <= 90)) throw new Error('done_check: an xy action, a count and an angle (0 to 90 degrees), e.g. "beam_shift 2 30".');
-    doneCheck = { action: m[1], moves: Number(m[2]), degrees: Number(m[3]) };
+    if (!m || !actions.includes(m[1]) || !xyActions.includes(m[1]) || !(Number(m[2]) >= 1) || !(Number(m[3]) >= 0 && Number(m[3]) <= 90)) throw new Error('done_check: an xy action, a count and an angle (0 to 90 degrees), e.g. "beam_shift 2 30"; or "wobble <action> <amplitude> <percent>".');
+    doneCheck = { kind: 'moves', action: m[1], moves: Number(m[2]), degrees: Number(m[3]) };
   }
   if (values === 'model' && replyForm === 'regex') throw new Error('values: model needs reply_form: schema.');
   const spec = { reply, reply_form: replyForm, values, units, action_limits: actionLimits, action_fields: actionFields, xy_actions: xyActions, risk_actions: riskActions, integer_actions: integerActions, temcontrol: tem.length > 0, done_check: doneCheck, size_check: sizeCheck, size_state: sizeCheck && !sizeCheck['*'] ? sizeState : null, actions, moves, target, image, limits, deadline_s: deadline, thinking, min_confidence: minConfidence, measurements };
@@ -503,7 +517,8 @@ whether your last action was applied or refused, with the reason.
 Rules:
 - Nobody else acts. Choose a real action from the allowed list every turn, with its numbers in "dx" and "dy" (0 when
   the action takes none; "dy" is used only by the actions in limits.xy_actions) and "field" ("" unless the action
-  needs one).
+  needs one). An action with one number puts it in "dx": intensity_change +0.015 is dx 0.015, dy 0; exposure 100 ms
+  is dx 100. A move of 0 does nothing and is refused.
 - Use the instrument's measurements when it gives them (offsets_px is the measured move to the target, in pixels of
   this frame); otherwise judge from the frame.
 - Keep within each action's limits (action_limits, max_step_px): an action outside them is refused and costs a turn.
@@ -544,6 +559,7 @@ function messagesFor(s, t, geo) {
       : { done_px: s.spec.limits.done_px, max_step_px: s.spec.limits.max_step_px, steps_left: Math.max(0, s.spec.limits.max_steps - s.steps) },
     allowed_actions: allowed,
     ...(valuesMode && s.refused ? { your_last_action_refused_by_the_ai_layer: s.refused } : {}),
+    ...(valuesMode && s.wobble ? { wobble: s.wobble } : {}),
     ...(t.text && !valuesMode ? { operator_note: t.text } : {})
   };
   const f = t.frames[t.frames.length - 1];
@@ -619,6 +635,132 @@ function widestAngle(moves) {
   return best;
 }
 
+// done_check wobble: what the applied actions add up to now (the wobble action's sum, and the count of other
+// moves, which start a new set of measurements), each turn's measured beam with it, and the results.
+function wobbleState(s) {
+  const c = s.spec.done_check;
+  let offset = 0;
+  const starts = [{ dx: 0, dy: 0 }]; // per set of measurements: the corrector move that started it
+  for (const a of s.applied || []) {
+    if (a.type === c.action) offset += a.dx;
+    else if (a.type !== 'exposure') starts.push(a.type === c.corrector ? { dx: a.dx, dy: a.dy } : { dx: 0, dy: 0 });
+  }
+  return { offset, epoch: starts.length - 1, starts };
+}
+function noteWobble(s, t) {
+  const c = s.spec.done_check;
+  if (!c || c.kind !== 'wobble') return;
+  const { offset, epoch } = wobbleState(s);
+  const p = point(t.measurements.centroid);
+  const radius = num(t.measurements.radius);
+  s.obs = s.obs || [];
+  s.obs.push({ turn: t.turn, offset, epoch, centre: p, radius: radius > 0 ? radius : null });
+  if (s.obs.length > 200) s.obs.shift();
+  s.wobble = wobbleSummary(s);
+}
+// The wobble's result in each set of measurements (newest last): the beam centres at +amplitude and -amplitude.
+function wobbleResults(s) {
+  const c = s.spec.done_check;
+  const tol = c.amplitude * 0.3;
+  const out = [];
+  for (const epoch of [...new Set((s.obs || []).map(o => o.epoch))]) {
+    const obs = s.obs.filter(o => o.epoch === epoch && o.centre && o.radius);
+    const plus = obs.filter(o => Math.abs(o.offset - c.amplitude) <= tol).pop();
+    const minus = obs.filter(o => Math.abs(o.offset + c.amplitude) <= tol).pop();
+    if (!plus && !minus) continue;
+    if (!plus || !minus) { out.push({ epoch, partial: plus ? 'plus' : 'minus' }); continue; }
+    const dx = plus.centre.x - minus.centre.x;
+    const dy = plus.centre.y - minus.centre.y;
+    const width = plus.radius + minus.radius; // the mean diameter
+    out.push({ epoch, dx, dy, plus_minus_dx_px: round(dx), plus_minus_dy_px: round(dy), distance_px: round(Math.hypot(dx, dy)), beam_width_px: round(width), percent_of_width: round(100 * Math.hypot(dx, dy) / width, 2) });
+  }
+  return out;
+}
+// How the corrector moves the wobble's centre difference (px per unit, a 2 x 2 matrix), from the measured
+// differences before and after each corrector move; null until two moves in different directions are measured.
+function correctorMap(starts, full) {
+  let sxx = 0; let sxy = 0; let syy = 0; let ax = 0; let ay = 0; let bx = 0; let by = 0;
+  for (let i = 1; i < full.length; i++) {
+    const m = { dx: 0, dy: 0 };
+    for (let e = full[i - 1].epoch + 1; e <= full[i].epoch; e++) { m.dx += starts[e].dx; m.dy += starts[e].dy; }
+    if (!m.dx && !m.dy) continue;
+    const ddx = full[i].dx - full[i - 1].dx;
+    const ddy = full[i].dy - full[i - 1].dy;
+    sxx += m.dx * m.dx; sxy += m.dx * m.dy; syy += m.dy * m.dy;
+    ax += ddx * m.dx; ay += ddx * m.dy; bx += ddy * m.dx; by += ddy * m.dy;
+  }
+  const det = sxx * syy - sxy * sxy;
+  if (!(det > 0.05 * (sxx + syy) ** 2)) return null;
+  // J = [[ax, ay], [bx, by]] * inverse([[sxx, sxy], [sxy, syy]])
+  const i11 = syy / det; const i12 = -sxy / det; const i22 = sxx / det;
+  return [[ax * i11 + ay * i12, ax * i12 + ay * i22], [bx * i11 + by * i12, bx * i12 + by * i22]];
+}
+function wobbleSummary(s) {
+  const c = s.spec.done_check;
+  const { offset, epoch, starts } = wobbleState(s);
+  const results = wobbleResults(s);
+  const full = results.filter(x => !x.partial);
+  const cur = results.find(x => x.epoch === epoch) || null;
+  const now = cur && !cur.partial ? cur : null;
+  const within = now ? now.percent_of_width <= c.percent : false;
+  const back = Math.abs(offset) <= c.amplitude * 0.3;
+  const step = (to) => round(Math.max(-c.amplitude, Math.min(c.amplitude, to - offset)), 4);
+  const show = x => ({ plus_minus_dx_px: x.plus_minus_dx_px, plus_minus_dy_px: x.plus_minus_dy_px, distance_px: x.distance_px, beam_width_px: x.beam_width_px, percent_of_width: x.percent_of_width });
+  let next;
+  const act = (type, dx, dy, why) => ({ action: { type, dx, dy }, why });
+  if (now && within) {
+    next = back ? { action: 'done', why: 'the centres are within the limit and the intensity is back at its start' } : act(c.action, step(0), 0, 'back to the start; then done');
+  } else if (now && c.corrector) {
+    const J = correctorMap(starts, full);
+    const tem = TEM_ACTIONS[c.corrector] || {};
+    let m;
+    let how;
+    if (J) {
+      const det = J[0][0] * J[1][1] - J[0][1] * J[1][0];
+      m = { dx: -(J[1][1] * now.dx - J[0][1] * now.dy) / det, dy: -(-J[1][0] * now.dx + J[0][0] * now.dy) / det };
+      how = 'from the measured effect of your earlier moves';
+    } else {
+      const tried = full.length > 1 ? starts.slice(full[0].epoch + 1).filter(x => x.dx || x.dy) : [];
+      const t1 = tried[0];
+      m = !t1 ? { dx: 2, dy: 0 } : (Math.abs(t1.dx) >= Math.abs(t1.dy) ? { dx: 0, dy: 2 } : { dx: 2, dy: 0 });
+      how = 'a trial move: the direction is learnt from two trial moves in different directions';
+    }
+    const len = Math.hypot(m.dx, m.dy);
+    // within the step and session limits, a little short of them so that rounding never passes them
+    const maxLen = 0.98 * Math.min(tem.step || Infinity, tem.session ? tem.session - (s.applied || []).filter(a => a.type === c.corrector).reduce((n, a) => n + Math.hypot(a.dx, a.dy), 0) : Infinity);
+    if (len > maxLen) { m.dx *= maxLen / len; m.dy *= maxLen / len; }
+    next = act(c.corrector, round(m.dx, 2), round(m.dy, 2), how);
+  } else if (!now) {
+    const need = !cur ? (offset >= 0 ? c.amplitude : -c.amplitude) : (cur.partial === 'plus' ? -c.amplitude : c.amplitude);
+    next = act(c.action, step(need), 0, `towards ${need > 0 ? '+' : ''}${need}, the end not measured yet since your last move`);
+  } else {
+    next = { action: null, why: 'a move that brings the two centres together' };
+  }
+  const measured = !cur ? 'neither end measured since your last move' : (cur.partial ? `only the ${cur.partial === 'plus' ? `+${c.amplitude}` : `-${c.amplitude}`} end measured since your last move` : null);
+  return {
+    next,
+    [`${c.action}_sum_now`]: round(offset, 4),
+    back_at_start: back,
+    since_your_last_move: now ? { ...show(now), within } : measured,
+    earlier: full.filter(x => x.epoch !== epoch).slice(-3).map(show),
+    done_needs: `a wobble since your last move with the centres within ${c.percent} % of the width, and ${c.action} back at its start`
+  };
+}
+
+// A wobble step that leaves the wobble's range, or heads for an end already measured since the last move while the
+// other end is not: the reason it is refused, or null.
+function wobbleStepRefused(s, type, dx) {
+  const c = s.spec.done_check;
+  if (!c || c.kind !== 'wobble' || type !== c.action) return null;
+  const { offset, epoch } = wobbleState(s);
+  const tol = c.amplitude * 0.3;
+  const to = offset + dx;
+  if (Math.abs(to) > c.amplitude + tol) return `${type} dx ${dx} would take the wobble to ${round(to, 4)}; it stays between -${c.amplitude} and +${c.amplitude}. Do wobble.next.action.`;
+  const cur = wobbleResults(s).find(x => x.epoch === epoch);
+  if (cur && cur.partial && (cur.partial === 'plus' ? dx > 0 : dx < 0)) return `the ${cur.partial === 'plus' ? '+' : '-'}${c.amplitude} end is already measured since your last move; go towards the other end (${type} dx ${cur.partial === 'plus' ? '-' : '+'}${c.amplitude}). Do wobble.next.action.`;
+  return null;
+}
+
 function finishValues(s, r, type, out, t) {
   s.refused = null;
   s.applied = s.applied || [];
@@ -636,7 +778,13 @@ function finishValues(s, r, type, out, t) {
   };
   if (r.done === true || r.stop_reason === 'done') {
     const c = s.spec.done_check;
-    if (c) {
+    if (c && c.kind === 'wobble') {
+      const w = wobbleSummary(s);
+      const now = typeof w.since_your_last_move === 'object' ? w.since_your_last_move : null;
+      if (!now) return refuse(`not done yet: no wobble measured since your last move (frames at +${c.amplitude} and -${c.amplitude} with the beam's centroid and radius).`);
+      if (!now.within) return refuse(`not done yet: the centres are ${now.percent_of_width} % of the width apart (at most ${c.percent} %).`);
+      if (!w.back_at_start) return refuse(`not done yet: ${c.action} is ${w[`${c.action}_sum_now`]} from its start; bring it back first.`);
+    } else if (c) {
       const moves = s.applied.filter(a => a.type === c.action && (a.dx || a.dy));
       const angle = widestAngle(moves);
       if (moves.length < c.moves || angle < c.degrees) {
@@ -667,14 +815,23 @@ function finishValues(s, r, type, out, t) {
   const xy = s.spec.xy_actions.includes(type);
   if (dx === null || dy === null) return refuse(`${type} needs numbers in dx and dy.`);
   if (s.spec.integer_actions.includes(type) && !Number.isInteger(dx)) return refuse(`${type} takes whole steps only (dx ${dx}).`);
+  if (unit && dx === 0 && dy === 0 && !/_set$/.test(type)) return refuse(`${type} with dx 0${xy ? ' and dy 0' : ''} does nothing: put the change in dx${xy ? ' and dy' : ''}.`);
   const lim = s.spec.action_limits[type];
   if (lim) {
     for (const [k, v] of xy ? [['dx', dx], ['dy', dy]] : [['dx', dx]]) {
       if (v < lim.min || v > lim.max) return refuse(`${type} ${k} ${v} is outside ${lim.min} to ${lim.max}${unit ? ` ${unit}` : ''}.`);
     }
   }
+  const badWobble = wobbleStepRefused(s, type, dx);
+  if (badWobble) return refuse(badWobble);
   // A px move longer than max_step_px is shortened to it, in the same direction (the measured offset is often longer).
   let shortened = null;
+  const tem = TEM_ACTIONS[type];
+  if (tem && tem.step && Math.hypot(dx, dy) > tem.step + 1e-9) return refuse(`${type} of ${round(Math.hypot(dx, dy), 2)} ${unit} is more than ${tem.step} ${unit} in one move.`);
+  if (tem && tem.session) {
+    const used = (s.applied || []).filter(a => a.type === type).reduce((sum, a) => sum + Math.hypot(a.dx, a.dy), 0);
+    if (used + Math.hypot(dx, dy) > tem.session + 1e-9) return refuse(`${type}: ${round(used, 2)} ${unit} were moved in this session already; this move would pass the session's limit of ${tem.session} ${unit}.`);
+  }
   if (unit === 'px' && Math.hypot(dx, dy) > L.max_step_px) {
     const k = L.max_step_px / Math.hypot(dx, dy);
     shortened = { dx, dy };
@@ -689,7 +846,7 @@ function finishValues(s, r, type, out, t) {
     out.observation = `${out.observation ? `${out.observation} ` : ''}Shortened to ${L.max_step_px} px (asked ${round(Math.hypot(shortened.dx, shortened.dy))} px).`.slice(0, 400);
   }
   s.applied.push({ type, dx, dy });
-  if (s.applied.length > 100) s.applied.shift();
+  if (s.applied.length > 1000) s.applied.shift();
   return out;
 }
 
@@ -737,6 +894,7 @@ async function runTurn(coreApi, s, input) {
       if (s.spec.values === 'model' && s.applied && s.applied.length) s.applied.pop();
     }
     s.pending = null;
+    noteWobble(s, t);
     const geo = offsetsOf(t, s.spec);
     const { msgs, facts } = messagesFor(s, t, geo);
     const body = {
@@ -826,4 +984,4 @@ async function benchSession(coreApi, user, level, skillName) {
   };
 }
 
-module.exports = { open, turn, runTurn, benchSession, liveSkill, get, close, specOf, replySchema, replyPattern, messagesFor, sizeCheckOf, finish, offsetsOf, logRow, setPool: (p) => { poolRef = p; }, STOP_REASONS, IMAGE_RE, REF_RE, USERNAME_RE, THINK_DEADLINE_S, _sessions: sessions };
+module.exports = { open, turn, runTurn, noteWobble, benchSession, liveSkill, get, close, specOf, replySchema, replyPattern, messagesFor, sizeCheckOf, finish, offsetsOf, logRow, setPool: (p) => { poolRef = p; }, STOP_REASONS, IMAGE_RE, REF_RE, USERNAME_RE, THINK_DEADLINE_S, _sessions: sessions };

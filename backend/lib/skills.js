@@ -444,10 +444,10 @@ async function forAnswer(pool, level = 'standard') {
 // administrator adds one on Setup -> Skills; after that it is an ordinary skill.
 const READY_DIR = require('path').join(__dirname, '..', 'skills');
 // A folder of the skill's name (backend/skills/<name>/) holds its reference files.
-const READY_TAGS = { 'pdb-structure-gif': 'mx', 'cryosparc-standard-pipeline': 'cryoem', 'cryosparc-picking-2d': 'cryoem', 'cryosparc-ab-initio-refine': 'cryoem', 'cryosparc-validation': 'cryoem', 'cryoem-microscope': 'cryoem', 'cryoem-camera': 'cryoem', 'cryosparc-troubleshoot': 'cryoem', 'cryosparc-parameters': 'cryoem', 'cryosparc-assess': 'cryoem', 'cryoem-methods': 'cryoem', 'structure-literature-check': 'literature', 'mff-database': 'database', 'structural-biology-writing': 'writing', 'beam-centre': 'live', 'c2-centre': 'live', 'loop-locate': 'live', 'abcfold-debug': 'abcfold', 'cryosparc-read-workspace': 'cryoem', 'trackball-calibration': 'live', 'tem-control-reference': 'live' };
+const READY_TAGS = { 'pdb-structure-gif': 'mx', 'cryosparc-standard-pipeline': 'cryoem', 'cryosparc-picking-2d': 'cryoem', 'cryosparc-ab-initio-refine': 'cryoem', 'cryosparc-validation': 'cryoem', 'cryoem-microscope': 'cryoem', 'cryoem-camera': 'cryoem', 'cryosparc-troubleshoot': 'cryoem', 'cryosparc-parameters': 'cryoem', 'cryosparc-assess': 'cryoem', 'cryoem-methods': 'cryoem', 'structure-literature-check': 'literature', 'mff-database': 'database', 'structural-biology-writing': 'writing', 'beam-centre': 'live', 'c2-centre': 'live', 'loop-locate': 'live', 'abcfold-debug': 'abcfold', 'cryosparc-read-workspace': 'cryoem', 'trackball-calibration': 'live', 'tem-control-reference': 'live', 'c2-centring': 'live' };
 // Database knowledge is for developers and administrators only (the user's rule).
 // Live camera skills run as an instrument's AI user (lib/live.js), never in a person's chat.
-const READY_AUDIENCE = { 'mff-database': 'advanced', 'beam-centre': 'advanced', 'c2-centre': 'advanced', 'loop-locate': 'advanced', 'trackball-calibration': 'advanced', 'tem-control-reference': 'advanced' };
+const READY_AUDIENCE = { 'mff-database': 'advanced', 'beam-centre': 'advanced', 'c2-centre': 'advanced', 'loop-locate': 'advanced', 'trackball-calibration': 'advanced', 'tem-control-reference': 'advanced', 'c2-centring': 'advanced' };
 function ready() {
   const fs = require('fs');
   const path = require('path');
@@ -463,7 +463,7 @@ function ready() {
 // Ready-made instrument skills the instruments need without anyone clicking: added and switched on at start-up when
 // missing, at their own level (Advanced). A skill that is there is never touched (switched off stays off), and one
 // that was ever deleted (the skill audit says so) is not added again.
-const AUTO_READY = ['trackball-calibration', 'tem-control-reference', 'beam-centre'];
+const AUTO_READY = ['trackball-calibration', 'tem-control-reference', 'beam-centre', 'c2-centring'];
 async function addMissingReady(pool) {
   const added = [];
   for (const name of AUTO_READY) {

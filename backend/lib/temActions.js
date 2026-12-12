@@ -3,6 +3,8 @@
 // takes no numbers), whether it takes two (xy), the field it needs, whole steps only (integer), and its hard limit.
 // The limits are safety rails: a skill may narrow them, never widen them, and TemControl checks its own as well.
 // risk: the reply must name the action's risk (a reply without it is refused).
+// step: the most one move may be (the length of dx, dy); session: the most all its moves together may be in
+// one session (the sum of their lengths); beyond either it is refused with the reason.
 // needs 'vacuum': refused when the turn says the column vacuum is not ready (state or measurements
 // column_vacuum_ready: false, or the readings text says the vacuum is not ready), whatever the model thinks.
 // What each action does, when to use it, what to check, its risks and how to undo it: the ready-made skill
@@ -20,6 +22,7 @@ const TEM_ACTIONS = {
   magnification_step: { unit: 'steps', integer: true, limit: { min: -3, max: 3 } },
   stigmator_change: { unit: 'fraction', xy: true, limit: { min: -0.05, max: 0.05 }, fields: ['Condenser', 'Objective', 'Diffraction'] },
   stage_move: { unit: 'm', xy: true, limit: { min: -2e-5, max: 2e-5 }, risk: true },
+  c2_aperture_move: { unit: 'um', xy: true, limit: { min: -5, max: 5 }, step: 5, session: 100 },
   open_column_valves: { risk: true, needs: 'vacuum' },                                    // refused when the vacuum is not ready
   close_column_valves: { risk: true },
   blank_beam: {},
