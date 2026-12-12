@@ -177,6 +177,71 @@ function exposureKnown(s, t) {
 }
 
 // ---- observations ------------------------------------------------------------------------------------
+// ---- TemControl's BEAM MAP ------------------------------------------------------------------------------
+// Measured by TemControl at the step's settings and sent in the turn text (or as the first lesson), e.g.
+//   BEAM MAP measured here by TemControl: crossover 0.4797; slope below crossover -0.0396 FoV per +0.001; slope above
+//   +0.042 FoV per +0.001; intensity for 0.3 FoV 0.4864; beam shift +100 nm in x moves the beam (-8.5, -4.1) px,
+//   +100 nm in y moves it (-3.4, +8.9) px
+// or as measurements.beam_map {crossover, slope_below, slope_above (FoV a unit of intensity), intensity_for_target,
+// shift_x_px_per_nm {x, y}, shift_y_px_per_nm {x, y}}. Returns {xo, kb, ka (per unit of intensity), it, M (px a metre:
+// xx, yx = the move for +x; xy, yy = for +y)} or null.
+const NUM = '([-+]?\\d*\\.?\\d+(?:e[-+]?\\d+)?)';
+function beamMapOf(t) {
+  const m = t.measurements || {};
+  const b = m.beam_map && typeof m.beam_map === 'object' ? m.beam_map : null;
+  if (b) {
+    const n = k => num(b[k]);
+    const sx = point(b.shift_x_px_per_nm); const sy = point(b.shift_y_px_per_nm);
+    const mp = { xo: n('crossover'), kb: n('slope_below') === null ? null : -Math.abs(n('slope_below')), ka: n('slope_above') === null ? null : Math.abs(n('slope_above')), it: n('intensity_for_target'), M: sx && sy ? { xx: sx.x * 1e9, yx: sx.y * 1e9, xy: sy.x * 1e9, yy: sy.y * 1e9 } : null };
+    return mp.ka && mp.kb ? mp : null;
+  }
+  const texts = [t.text, ...(Array.isArray(t.lessons) ? t.lessons : (t.lessons && typeof t.lessons === 'object' ? Object.values(t.lessons) : []))].filter(x => typeof x === 'string');
+  const src = texts.find(x => /beam\s*map/i.test(x));
+  if (!src) return null;
+  const txt = src.slice(src.search(/beam\s*map/i)).replace(/[−–]/g, '-').replace(/µ/g, 'u').toLowerCase();
+  const get = re => { const r = re.exec(txt); return r ? Number(r[1]) : null; };
+  const slope = side => {
+    const r = new RegExp(`${side}[^;\\n]*?${NUM}\\s*(?:fov)?\\s*(?:per|/|a)\\s*\\+?${NUM}?\\s*(?:of\\s*)?(?:intensity|unit)?`).exec(txt.replace(/crossover\s*\(?(?:at\s*|[:=]\s*)?\d*\.\d+\)?/g, 'crossover'));
+    if (!r) return null;
+    const v = Math.abs(Number(r[1])); const per = r[2] ? Number(r[2]) : (v < 1 ? 0.001 : 1);
+    return per > 0 ? v / per : null;
+  };
+  const shift = ax => {
+    const r = new RegExp(`\\+?${NUM}\\s*(nm|um|m)\\s*(?:in\\s*)?${ax}\\b[^(\\n]*\\(\\s*${NUM}\\s*,\\s*${NUM}\\s*\\)`).exec(txt);
+    if (!r) return null;
+    const metres = Number(r[1]) * { nm: 1e-9, um: 1e-6, m: 1 }[r[2]];
+    return metres > 0 ? { x: Number(r[3]) / metres, y: Number(r[4]) / metres } : null;
+  };
+  const xo = get(new RegExp(`crossover\\s*(?:is\\s*)?(?:at\\s*)?(?:intensity\\s*)?[:=]?\\s*${NUM}`));
+  const kb = slope('below'); const ka = slope('above');
+  const it = get(new RegExp(`(?:intensity[_ ]for[_ ](?:the[_ ])?(?:target|0\\.3(?:\\s*fov)?)|0\\.3\\s*fov\\s*(?:is\\s*)?at(?:\\s*intensity)?)\\s*[:=]?\\s*${NUM}`));
+  const sx = shift('x'); const sy = shift('y');
+  if (!ka || !kb) return null;
+  return { xo, kb: -kb, ka, it, M: sx && sy ? { xx: sx.x, yx: sx.y, xy: sy.x, yy: sy.y } : null };
+}
+// TemControl's rule 2: compare what the last worked-out move did with what was expected; more than 30 % off: say so and
+// recompute (an intensity move the wrong way means the beam is on the other side of crossover; a slope 30 % off is
+// replaced by the measured one).
+function checkExpect(s, o, applied) {
+  const e = s._expect; s._check = null;
+  const la = applied[applied.length - 1];
+  if (!e || !la || la.type !== e.action.type || Math.abs(la.dx - e.action.dx) > 1e-12 || !e.from.beam || !o.beam) return;
+  if (e.dd !== undefined) {
+    const meas = o.d - e.from.d;
+    if (Math.abs(e.dd) < 0.02) return;
+    const off = Math.abs(meas - e.dd) / Math.abs(e.dd);
+    let note = 'as expected';
+    if (meas * e.dd < 0 && Math.abs(meas) > 0.02) { s._side = e.side === 'above' ? 'below' : 'above'; note = `the other way: the beam is ${s._side} crossover; recomputed`; } else if (off > 0.3 && e.side === 'above' && Math.abs(la.dx) > 0) {
+      s._kEff = { ...(s._kEff || {}), above: meas / la.dx }; note = `more than 30 % off: recomputed with the measured slope ${round(meas / la.dx, 2)} a unit`;
+    }
+    s._check = { action: `intensity_change ${la.dx}`, expected_diameter_change: round(e.dd, 3), measured: round(meas, 3), off_pct: round(100 * off), note };
+  } else if (e.px) {
+    const meas = { x: o.c.x - e.from.c.x, y: o.c.y - e.from.c.y };
+    const off = Math.hypot(meas.x - e.px.x, meas.y - e.px.y) / Math.max(1e-9, Math.hypot(e.px.x, e.px.y));
+    s._check = { action: `${la.type} ${la.dx}, ${la.dy}`, expected_px: { x: round(e.px.x), y: round(e.px.y) }, measured_px: { x: round(meas.x), y: round(meas.y) }, off_pct: round(100 * off), note: off > 0.3 ? 'more than 30 % off: the next move is recomputed from the new offset' : 'as expected' };
+  }
+}
+
 function observe(s, t) {
   const c = s.spec.done_check;
   if (!handles(c)) return;
@@ -184,8 +249,6 @@ function observe(s, t) {
   const m = t.measurements || {};
   const W = num(m.picture_width) > 0 ? m.picture_width : f.width;
   const H = num(m.picture_height) > 0 ? m.picture_height : f.height;
-  const centre = point(m.centroid);
-  const radius = num(m.radius);
   const tgt = point(m.target) || point(m.screen_centre);
   const frac = tgt && tgt.x >= 0 && tgt.x <= 1 && tgt.y >= 0 && tgt.y <= 1;
   const target = tgt ? { x: frac ? tgt.x * W : tgt.x, y: frac ? tgt.y * H : tgt.y } : { x: W / 2, y: H / 2 };
@@ -198,7 +261,13 @@ function observe(s, t) {
   // conditions: everything but the gun tilt (a new set of brightness readings after any other change)
   const conditions = applied.filter(a => !['gun_tilt_change', 'none', 'stop'].includes(a.type)).length;
   const tilt = netOf(applied, 'gun_tilt_change');
-  const o = { cur: num(m.screen_current_na), turn: t.turn, n: applied.length, int: sumOf(applied, 'intensity_change'), focus: sumOf(applied, 'focus_change'), mode: projectorMode(applied), spot: spotNow(s, t), conditions, tilt, w: W, h: H, max: num(m.camera_max), beam: !!(centre && radius > 0) };
+  const mp = beamMapOf(t);
+  if (mp) s.map = mp;
+  // off the picture: TemControl's offset_fov (beyond +-0.5) and diameter_fov (above 1 for arcs) place the beam
+  const offF = point(m.offset_fov);
+  let centre = point(m.centroid); let radius = num(m.radius);
+  if (!(centre && radius > 0) && offF && num(m.diameter_fov) > 0) { centre = { x: target.x + offF.x * W, y: target.y + offF.y * H }; radius = m.diameter_fov * W / 2; }
+  const o = { I: num(m.intensity) !== null ? num(m.intensity) : num((t.state || {}).intensity), stable: m.stable === undefined || m.stable === null ? true : m.stable === true || m.stable === 'true', cur: num(m.screen_current_na), turn: t.turn, n: applied.length, int: sumOf(applied, 'intensity_change'), focus: sumOf(applied, 'focus_change'), mode: projectorMode(applied), spot: spotNow(s, t), conditions, tilt, w: W, h: H, max: num(m.camera_max), beam: !!(centre && radius > 0) };
   const sh = point(m.aperture_shadow);
   if (sh) { o.shadow = { x: sh.x, y: sh.y, r: num(m.aperture_shadow.radius), cb: point(m.aperture_shadow.central_beam) }; o.meas = true; }
   const ap = c.insert ? c : null;
@@ -235,12 +304,14 @@ function observe(s, t) {
   const la = applied[applied.length - 1];
   s._computedLast = !!(s._lastPlan && la && la.type === 'intensity_change' && Math.abs(la.dx - s._lastPlan.dx) < 1e-9);
   s.obs = s.obs || [];
+  checkExpect(s, o, applied);
   s.obs.push(o);
   if (s.obs.length > 300) s.obs.shift();
   s.track = facts(s, o);
   const nx = s.track && s.track.next;
   s._lastPlan = nx && nx.computed && nx.action && typeof nx.action === 'object' ? nx.action : null;
-  if (nx) delete nx.computed;
+  s._expect = s._lastPlan && nx.expect ? { ...nx.expect, action: nx.action, from: o } : null;
+  if (nx) { delete nx.computed; delete nx.expect; }
 }
 
 // Pairs of observations with only corrector moves between them, both of the same kind (sameKind), for the
@@ -318,7 +389,7 @@ function c2State(s) {
   if (F) {
     for (const o of round_) {
       if (o.n <= F.n || !inBand(o)) continue;
-      if (s.applied.slice(F.n, o.n).some(a => a.type === 'beam_shift')) continue;
+      if (s.applied.slice(F.n, o.n).some(a => SHIFTS.includes(a.type))) continue;
       S = o;
     }
   }
@@ -378,15 +449,15 @@ function c2Next(s, cur) {
     // find the focus (smallest beam), then centre it
     if (st.isFocused(cur)) {
       return cur.offPct > c.percent
-        ? { action: { type: 'beam_shift', dx: round(-cur.off.x, 1), dy: round(-cur.off.y, 1) }, why: 'centre the focused beam' }
-        : intensityStep(st.dir * 0.02, 'the focused beam is centred: spread it (always the same way)');
+        ? shiftTo(cur, 'centre the focused beam', s)
+        : intensityStep(st.dir * (s.map ? (c.spread / 100) / s.map.ka : 0.02), `the focused beam is centred: spread it (always the same way${s.map ? ', worked out from the BEAM MAP' : ''})`);
     }
     // far from focus: a move worked out from the measured diameters, to just short of focus (a twelfth of the spread)
     if (cur.diam > c.spread / 4 && !st.bracketed) {
       const f = intensityPlan(s, cur, c.spread / 1200, 0, 'towards focus');
       if (f) return f;
     }
-    const size = 0.005;
+    const size = s.map ? 0.001 : 0.005; // with the BEAM MAP's slopes (about 0.04 of the field per 0.001), small steps
     if (st.bracketed && Math.abs(st.best.int - cur.int) > 1e-9) return intensityStep(clamp(st.best.int - cur.int, -0.02, 0.02), 'back to the smallest beam (focus)');
     if (st.bracketed) {
       // on the smallest beam, but it is not small: crossover lies between this and its neighbours on the V
@@ -451,7 +522,7 @@ function stigNext(s, cur) {
   const st = stigState(s);
   if (!cur.beam) return { action: null, why: 'no beam measured: fix the exposure, or stop for the operator' };
   if (!cur.ratio) return { action: null, why: 'TemControl sent no major_axis and minor_axis for this frame' };
-  if (cur.offPct > 25) return { action: { type: 'beam_shift', dx: round(-cur.off.x, 1), dy: round(-cur.off.y, 1) }, why: 'centre the beam' };
+  if (cur.offPct > 25) return shiftTo(cur, 'centre the beam', s);
   if (st.focus === null) {
     // go through focus: towards the smaller beam, past it, and back
     const prev = [...st.all].reverse().find(o => o !== cur && o.int !== cur.int);
@@ -481,7 +552,26 @@ function stigNext(s, cur) {
 }
 
 // ---- beam-centre: the whole beam on the picture, centred -----------------------------------------------
-const shiftTo = (cur, why) => ({ action: { type: 'beam_shift', dx: round(-cur.off.x, 1), dy: round(-cur.off.y, 1) }, why });
+// The full offset in one move. With the BEAM MAP's beam-shift matrix (px of the picture per metre of beam shift) and
+// beam_shift_m among the skill's actions: metres = inverse matrix x (-offset px), within the skill's beam_shift_m
+// limit (same direction, shorter); otherwise beam_shift in px (TemControl converts).
+function shiftTo(cur, why, s) {
+  const M = s && s.map && s.map.M;
+  if (M && (s.spec.actions || []).includes('beam_shift_m')) {
+    const det = M.xx * M.yy - M.xy * M.yx;
+    if (Math.abs(det) > 0) {
+      const px = { x: -cur.off.x, y: -cur.off.y };
+      let v = { x: (M.yy * px.x - M.xy * px.y) / det, y: (-M.yx * px.x + M.xx * px.y) / det };
+      const lim = ((s.spec.action_limits || {}).beam_shift_m || TEM_ACTIONS.beam_shift_m.limit).max;
+      const big = Math.max(Math.abs(v.x), Math.abs(v.y));
+      const cut = big > lim ? lim / big : 1;
+      v = { x: v.x * cut, y: v.y * cut };
+      return { action: { type: 'beam_shift_m', dx: Number(v.x.toPrecision(4)), dy: Number(v.y.toPrecision(4)) }, why: `${why} (BEAM MAP matrix${cut < 1 ? `, shortened to the ${lim} m limit` : ''})`, computed: true, expect: { px: { x: px.x * cut, y: px.y * cut } } };
+    }
+  }
+  return { action: { type: 'beam_shift', dx: round(-cur.off.x, 1), dy: round(-cur.off.y, 1) }, why };
+}
+const SHIFTS = ['beam_shift', 'beam_shift_m'];
 // Intensity moves worked out from the measured diameters (MiCo's FocusBeam): the diameter is linear in the intensity on
 // one side of crossover, so the two latest points give the intensity for the target (secant). The first move is a
 // trial of a quarter of the intensity limit; when the diameter did not change, the step is halved in the same
@@ -495,10 +585,24 @@ function sinceBreak(s) {
 function intensityPlan(s, cur, target, tol, why) {
   if (Math.abs(cur.d - target) <= tol) return null;
   const cap = ((s.spec.action_limits || {}).intensity_change || { max: 0.02 }).max;
+  if (s.map && s.map.ka && s.map.kb) {
+    // BEAM MAP: diameter = slope x (intensity - crossover) on each side; the target is reached on the side above
+    // crossover. The side: from the absolute intensity when TemControl sends it, else from what the moves did.
+    const mp = s.map;
+    const side = cur.I !== null && cur.I !== undefined ? (cur.I < mp.xo ? 'below' : 'above') : (s._side || 'above');
+    const k = (s._kEff && s._kEff[side]) || (side === 'above' ? mp.ka : mp.kb);
+    let dx; let how;
+    if (side === 'above') { dx = (target - cur.d) / k; how = `on the side above crossover: (${target} - ${round(cur.d, 3)}) / ${round(k, 2)} a unit of intensity`; } else {
+      dx = cur.d / Math.abs(k) + target / mp.ka; how = `below crossover: through crossover (${round(cur.d / Math.abs(k), 4)}) and up to ${target} on the side above`;
+    }
+    dx = clamp(dx, -cap, cap);
+    if (Math.abs(dx) < 0.00005) return null;
+    return { action: { type: 'intensity_change', dx: Number(dx.toPrecision(3)), dy: 0 }, why: `${why}: from the BEAM MAP, ${how}`, computed: true, expect: { dd: side === 'above' ? dx * k : target - cur.d, side } };
+  }
   const pts = sinceBreak(s);
   const prev = [...pts].reverse().find(o => o.n < cur.n && Math.abs(o.int - cur.int) > 1e-9);
   let dx; let how;
-  if (!prev) { dx = cap / 4; how = 'a trial step (the slope is learnt from it)'; } else {
+  if (!prev) { dx = Math.min(0.002, cap / 4); how = 'a small trial step (the slope is learnt from it)'; } else {
     const dI = cur.int - prev.int; const dd = cur.d - prev.d;
     if (Math.abs(dd) < 0.01) { dx = dI / 2; how = 'nothing changed: half the step, the same way'; } else if (Math.abs(cur.d - target) > Math.abs(prev.d - target) + 0.02 && s._computedLast) {
       dx = -dI / 2; how = 'further from the target than before (crossover passed): half of the last move back';
@@ -508,32 +612,45 @@ function intensityPlan(s, cur, target, tol, why) {
   if (Math.abs(dx) < 0.0005) dx = Math.sign(dx || 1) * 0.0005;
   return { action: { type: 'intensity_change', dx: round(dx, 4), dy: 0 }, why: `${why}: ${how}`, computed: !!prev };
 }
-// No beam fitted: a beam size or position problem, never exposure. Intensity to +0.05, -0.05, +0.1, -0.1, +0.2, -0.2
-// from where the search began (within the skill's limit), then the operator.
+// No beam fitted: a beam size or position problem, never exposure. Without a BEAM MAP: intensity to +-0.02, +-0.04,
+// +-0.06, +-0.1, +-0.2 from where the search began (moves within the skill's limit), then the operator.
 function findBeam(s, cur) {
   const cap = ((s.spec.action_limits || {}).intensity_change || { max: 0.02 }).max;
   const applied = s.applied || [];
+  if (s.map && s.map.it !== null && (s.spec.actions || []).includes('intensity_set')) {
+    // no edge visible: no scan; the BEAM MAP's intensity for 0.3 of the field, once, then the operator
+    const seenAt = [...(s.obs || [])].reverse().find(o => o.beam);
+    const done = applied.slice(seenAt ? seenAt.n : 0).some(a => a.type === 'intensity_set' && Math.abs(a.dx - s.map.it) < 0.0005);
+    if (done) return { action: null, why: `no beam at the BEAM MAP's intensity ${s.map.it} either: stop for the operator (valves, screen, blanker, magnification?)` };
+    return { action: { type: 'intensity_set', dx: s.map.it, dy: 0 }, why: `nothing seen: the BEAM MAP's intensity for 0.3 of the field (${s.map.it}); no scan` };
+  }
   const seen = [...(s.obs || [])].reverse().find(o => o.beam);
   const from = seen ? seen.n : 0;
-  const tries = applied.slice(from).filter(a => a.type === 'intensity_change');
-  const offs = [0.05, -0.05, 0.1, -0.1, 0.2, -0.2].filter(v => Math.abs(v) <= 10 * cap);
-  if (tries.length >= offs.length) return { action: null, why: 'no beam found at any intensity tried: stop for the operator (valves, screen, blanker?)' };
-  const now = tries.reduce((n, a) => n + a.dx, 0);
-  return { action: { type: 'intensity_change', dx: round(clamp(offs[tries.length] - now, -cap, cap), 4), dy: 0 }, why: `no beam fitted: a beam size or position problem: intensity ${offs[tries.length] > 0 ? '+' : ''}${offs[tries.length]} from the start of the search` };
+  // the search points reached so far (a move longer than the limit is made in parts and counts once reached)
+  const moves = applied.slice(from).filter(a => a.type === 'intensity_change');
+  const reached = [0]; let now = 0;
+  for (const a of moves) { now += a.dx; reached.push(now); }
+  const offs = [0.02, -0.02, 0.04, -0.04, 0.06, -0.06, 0.1, -0.1, 0.2, -0.2].filter(v => Math.abs(v) <= 10 * cap);
+  const next = offs.find(v => !reached.some(r => Math.abs(r - v) < 1e-4));
+  if (next === undefined) return { action: null, why: 'no beam found at any intensity tried: stop for the operator (valves, screen, blanker?)' };
+  return { action: { type: 'intensity_change', dx: round(clamp(next - now, -cap, cap), 4), dy: 0 }, why: `no beam fitted: a beam size or position problem: intensity ${next > 0 ? '+' : ''}${next} from the start of the search` };
 }
 // MiCo's Smart Alignments: FindBeam (visible: the centre in the middle 0.4 of the field), FocusBeam (intensity to
 // the diameter target, at most a few computed moves), CenterBeam (one beam_shift for the full offset, then a check).
 function centreNext(s, cur) {
   const c = s.spec.done_check;
   if (!cur.beam) return findBeam(s, cur);
-  if (!cur.visible) return shiftTo(cur, 'FindBeam: the beam centre is outside the middle 0.4 of the field: shift it to the centre');
+  // big or off the picture: centre with beam shift first, then set the size (TemControl's rule)
+  if (cur.d > 1 || Math.abs(cur.off.x) > 0.5 * cur.w || Math.abs(cur.off.y) > 0.5 * cur.h) return shiftTo(cur, `the beam is ${cur.d > 1 ? 'larger than the field' : 'off the picture'}: centre it with beam shift first, then set the size`, s);
+  if (!cur.visible) return shiftTo(cur, 'FindBeam: the beam centre is outside the middle 0.4 of the field: shift it to the centre', s);
   const focusMoves = (s.applied || []).filter(a => a.type === 'intensity_change').length;
   if (c.size && focusMoves < 6) {
     const f = intensityPlan(s, cur, c.size, c.sizeTol, `FocusBeam: the diameter to ${c.size} of the field`);
     if (f) return f;
   }
-  if (!cur.whole) return intensityPlan(s, cur, 0.3, 0.05, 'part of the beam is off the picture: make it smaller') || shiftTo(cur, 'bring the whole beam in');
-  if (cur.offPct > c.percent) return shiftTo(cur, 'CenterBeam: one beam shift for the full offset, then a check picture');
+  if (!cur.whole) return intensityPlan(s, cur, 0.3, 0.05, 'part of the beam is off the picture: make it smaller') || shiftTo(cur, 'bring the whole beam in', s);
+  if (cur.offPct > c.percent) return shiftTo(cur, 'CenterBeam: one beam shift for the full offset, then a check picture', s);
+  if (!cur.stable) return { action: { type: 'none', dx: 0, dy: 0 }, why: 'the measurement is not stable yet: a new frame' };
   return { action: 'done', why: 'checked: the whole beam is on the picture and centred' };
 }
 
@@ -559,7 +676,7 @@ function tiltNext(s, cur, t) {
   const c = s.spec.done_check;
   if (!cur.beam) return findBeam(s, cur);
   if (Math.abs(cur.diam - c.size) > 15) return intensityPlan(s, cur, c.size / 100, 0.15, `bring the beam to about ${c.size} % of the width`);
-  if (cur.offPct > 5) return shiftTo(cur, 'centre the beam');
+  if (cur.offPct > 5) return shiftTo(cur, 'centre the beam', s);
   const st = tiltState(s, cur);
   if (!st.best) return { action: null, why: 'no brightness reading (camera_max)' };
   if (!st.at(cur.tilt, st.best.tilt)) {
@@ -639,7 +756,7 @@ function edgeState(s) {
 function edgeNext(s, cur) {
   const c = s.spec.done_check;
   if (cur.cur === null) return { action: null, why: 'TemControl sends no screen_current_na: the gun tilt is aligned on the screen current; stop for the operator' };
-  if (cur.beam && cur.offPct > 15) return shiftTo(cur, 'the gun tilt moved the beam: shift it back to the centre (nullify the shift)');
+  if (cur.beam && cur.offPct > 15) return shiftTo(cur, 'the gun tilt moved the beam: shift it back to the centre (nullify the shift)', s);
   const st = edgeState(s);
   if (st.done) return { action: 'done', why: `misalignment ${round(st.last.res.x.um, 1)} um in x and ${round(st.last.res.y.um, 1)} um in y, below ${c.um} um, the tilt at the middles` };
   const p = st.pass; const a = p.axis; const b = a === 'x' ? 'y' : 'x';
@@ -678,7 +795,7 @@ function shiftState(s) {
   if (R) {
     for (const o of round_) {
       if (o.n <= R.n || o.spot !== c.test) continue;
-      if (s.applied.slice(R.n, o.n).some(a => a.type === 'beam_shift')) continue;
+      if (s.applied.slice(R.n, o.n).some(a => SHIFTS.includes(a.type))) continue;
       T = o;
     }
   }
@@ -701,7 +818,7 @@ function shiftNext(s, cur, t) {
     if (f) return f;
   }
   if (cur.spot === c.ref) {
-    if (cur.offPct > c.percent) return shiftTo(cur, `centre the beam at spot ${c.ref} with beam shift`);
+    if (cur.offPct > c.percent) return shiftTo(cur, `centre the beam at spot ${c.ref} with beam shift`, s);
     return { action: { type: 'spot_size_set', dx: c.test, dy: 0 }, why: `centred at spot ${c.ref}: now spot ${c.test}` };
   }
   // at the test spot: if a centred reference is in this round, correct the move with the gun shift, else back to it
@@ -849,8 +966,14 @@ function facts(s, cur) {
     ? { diameter_pct_of_width: round(cur.diam, 1), centre_off_pct_of_width: round(cur.offPct, 2), centre_off_px: { dx: round(cur.off.x), dy: round(cur.off.y) }, ...(cur.ratio ? { long_short_axis_ratio: round(cur.ratio, 3), axis_angle_deg: cur.ang === null ? null : round(cur.ang) } : {}) }
     : 'no beam measured on this frame';
   const out = { intensity_sum_now: round(cur.int, 4), beam };
-  if (cur.max !== null) out.camera_max = cur.max;
-  if (cur.beam) out.beam.whole_beam_on_picture = cur.whole;
+  const mapped = ['centred_whole', 'spread_centred', 'gun_tilt_edges', 'gun_shift_stable'].includes(c.kind);
+  if (cur.max !== null && !mapped) out.camera_max = cur.max;  // (in these skills the camera saturates on any small beam)
+  if (cur.beam) { out.beam.whole_beam_on_picture = cur.whole; out.beam.diameter_fov = round(cur.d, 3); out.beam.offset_fov = { x: round(cur.off.x / cur.w, 3), y: round(cur.off.y / cur.h, 3) }; }
+  if (mapped) {
+    out.beam_map = s.map ? { crossover: s.map.xo, slope_below_per_unit: round(s.map.kb, 2), slope_above_per_unit: round(s.map.ka, 2), intensity_for_0_3: s.map.it, shift_matrix: s.map.M ? 'read' : 'not sent', side_now: cur.I !== null ? (cur.I < s.map.xo ? 'below' : 'above') : (s._side || 'above (assumed: TemControl set the map intensity)') } : 'no BEAM MAP: moves worked out from two measured diameters';
+    if (s._check) out.last_move_check = s._check;
+    out.stable = cur.stable;
+  }
   if (c.kind === 'gun_tilt_edges') {
     const st = edgeState(s);
     const r6 = v => (v === null || v === undefined ? null : round(v, 6));
@@ -973,6 +1096,8 @@ function notDone(s) {
     if (!cur.beam) return 'not done yet: no beam fitted on this frame.';
     if (!cur.whole) return 'not done yet: part of the beam is off the picture (its edge must be inside).';
     if (cur.offPct > c.percent) return `not done yet: the beam is ${round(cur.offPct, 2)} % of the width off the target (at most ${c.percent} %).`;
+    if (c.size && Math.abs(cur.d - c.size) > c.sizeTol) return `not done yet: the beam is ${round(cur.d, 3)} of the field across (${c.size} +- ${c.sizeTol} needed).`;
+    if (!cur.stable) return 'not done yet: the measurement is not stable (TemControl\'s stable: false).';
     return null;
   }
   if (c.kind === 'gun_tilt_best') {
@@ -1031,8 +1156,13 @@ function stepRefused(s, type, dx, field, t, dy = 0) {
     if (Math.abs(n.x + dx) > tem.net + 1e-12 || Math.abs(n.y + dy) > tem.net + 1e-12) return `${type} would take it more than ${tem.net} from the start (now ${round(n.x, 6)}, ${round(n.y, 6)}); ${tem.restore || 'gun_restore'} goes back to the start.`;
   }
   const c = s.spec.done_check;
-  if (c && c.kind === 'gun_shift_stable' && type === 'beam_shift' && spotNow(s, t) === c.test) return `beam_shift is not used at spot size ${c.test}: centre with gun_shift_change here, or go back to spot ${c.ref}.`;
+  if (c && c.kind === 'gun_shift_stable' && SHIFTS.includes(type) && spotNow(s, t) === c.test) return `${type} is not used at spot size ${c.test}: centre with gun_shift_change here, or go back to spot ${c.ref}.`;
   if (c && c.kind === 'round_through_focus' && type === c.corrector && c.field && field !== c.field) return `${type} only with field ${c.field} in this skill.`;
+  if (type === 'intensity_set' && c && ['centred_whole', 'spread_centred', 'gun_tilt_edges', 'gun_shift_stable'].includes(c.kind)) {
+    // an absolute jump only to the BEAM MAP's intensity for 0.3 of the field
+    if (!s.map || s.map.it === null || s.map.it === undefined) return 'intensity_set only to the BEAM MAP\'s intensity for 0.3 of the field, and no BEAM MAP was sent: use intensity_change.';
+    if (Math.abs(dx - s.map.it) > 0.002) return `intensity_set only to the BEAM MAP's intensity for 0.3 of the field (${s.map.it}).`;
+  }
   if (c && c.kind === 'gun_tilt_edges' && type === 'gun_tilt_change') {
     // MiCo's scan: every point is fixed by the measurements (coarse, bisection, middle); any other tilt spoils it
     const obs = s.obs || [];

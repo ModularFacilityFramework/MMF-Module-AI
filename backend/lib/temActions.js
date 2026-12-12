@@ -16,7 +16,7 @@
 // tem-control-reference (backend/skills/tem-control-reference.md), given to every session of a TemControl skill.
 const TEM_ACTIONS = {
   beam_shift: { unit: 'px', xy: true },                                                  // and max_step_px
-  beam_shift_m: { unit: 'm', xy: true, limit: { min: -2e-6, max: 2e-6 } },
+  beam_shift_m: { unit: 'm', xy: true, limit: { min: -2e-6, max: 2e-6 }, wide: { min: -1e-5, max: 1e-5 } }, // wide: a skill's action_limits may allow up to 10 um (the full offset off the picture)
   beam_shift_set: { unit: 'm', xy: true, limit: { min: -1e-5, max: 1e-5 } },
   exposure: { unit: 'ms', limit: { min: 0.1, max: 400 } },
   intensity_change: { unit: 'fraction', limit: { min: -0.02, max: 0.02 }, wide: { min: -0.2, max: 0.2 } }, // wide: see below

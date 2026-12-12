@@ -47,7 +47,7 @@ you stop and tell the operator: never force an action.
   saturated picture (camera max 4095). Double or halve, not more.
 - Undo: set the previous value.
 
-## intensity_change (0.02 either way; 0.2 in the alignments) / intensity_set (0 to 1)
+## intensity_change (0.02 either way; 0.05 in the alignments) / intensity_set (0 to 1)
 - Does: the condenser excitation: spreads or concentrates the beam. Near crossover the beam is small and very
   intense; far from it, large and dim.
 - Use: after exposure, to make the beam visible or fit the screen.
@@ -81,7 +81,7 @@ you stop and tell the operator: never force an action.
 - Risk: small; wrong values are slow to find again.
 - Undo: the opposite change.
 
-## beam_shift (px) / beam_shift_m (metres, at most 2 µm) / beam_shift_set (metres, absolute)
+## beam_shift (px) / beam_shift_m (metres, 2 µm; 10 µm in the alignments) / beam_shift_set (metres, absolute)
 - Does: moves the beam with the deflectors, not the sample.
 - Use: beam_shift to centre the beam and for calibration moves; beam_shift_set 0,0 to return to the range's middle.
 - Check first: the beam is measured. Large shifts tilt the beam.

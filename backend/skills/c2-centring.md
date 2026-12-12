@@ -3,13 +3,13 @@ name: c2-centring
 description: Live camera skill for TemControl. The AI centres the C2 (condenser) aperture as the TUI help's "Aperture centering" says: focus the beam and centre it with beam shift, spread it to 40 % of the frame width, move the aperture until the spread beam is centred, and repeat until the beam stays centred.
 live: true
 values: model
-actions: c2_aperture_move, intensity_change, beam_shift
-action_limits: intensity_change=0.2
+actions: c2_aperture_move, intensity_change, beam_shift, beam_shift_m, intensity_set
+action_limits: intensity_change=0.05, beam_shift_m=1e-5
 done_check: spread_centred 40 2 c2_aperture_move 0.4
 moves: beam_shift=centroid
 target: target
 image: 1024 jpeg 90
-measurements: picture_width, picture_height, centroid, radius, target, ellipse, diameter_fov, screen_current_na, camera_max, exposure_ms
+measurements: picture_width, picture_height, centroid, radius, target, ellipse, diameter_fov, offset_fov, stable, screen_current_na, camera_max, exposure_ms, intensity
 limits: max_step_px=2000, max_steps=40, max_total_px=100000
 deadline_s: 20
 thinking: plan_and_check
@@ -41,6 +41,9 @@ Procedure (a round):
 TemControl exposes every picture itself: no exposure action; a missing beam means beam size or position. Intensity
 moves (up to 0.2 here) are worked out from the measured diameters; c2_aperture_move is at most 3 µm a move, and once
 the aperture's effect is measured the aperture must be within 0.4 µm (150 µm aperture, MiCo).
+With TemControl's BEAM MAP the module works out the intensity moves from its slopes (about 0.04 of the field per
+0.001: small steps near focus) and beam shifts from its matrix (beam_shift_m); nothing seen: the map's intensity.
+
 Stop for the operator (stop_reason "operator", action none, with advice) when there is no beam on the frame and
 intensity does not bring it back, or when the aperture move is refused or does not move the beam. The module stops
 the session after 40 actions.

@@ -3,13 +3,13 @@ name: beam-centre
 description: Live camera skill for TemControl, MiCo's Smart Alignments way: FindBeam (the beam's centre in the middle 0.4 of the field), FocusBeam (intensity moves worked out from two measured diameters, to 0.3 of the field) and CenterBeam (one beam shift for the full offset, then a check picture). Done only when the whole beam is on the picture and centred within 2 % of the width.
 live: true
 values: model
-actions: beam_shift, intensity_change
-action_limits: intensity_change=0.2
+actions: beam_shift, beam_shift_m, intensity_change, intensity_set
+action_limits: intensity_change=0.05, beam_shift_m=1e-5
 done_check: centred_whole 2 0.3 0.05
 moves: beam_shift=centroid
 target: target
 image: 1024 jpeg 90
-measurements: picture_width, picture_height, centroid, radius, target, ellipse, diameter_fov, screen_current_na, camera_max, exposure_ms
+measurements: picture_width, picture_height, centroid, radius, target, ellipse, diameter_fov, offset_fov, stable, screen_current_na, camera_max, exposure_ms, intensity
 limits: max_step_px=2000, max_steps=30, max_total_px=100000
 deadline_s: 20
 thinking: plan_and_check
@@ -27,14 +27,19 @@ screen_current_na) and "next": the action the module works out from them, with w
 type, dx, dy and field) unless the picture shows something wrong; when next.action is "done", answer done. When
 next.action is null, follow its why. The module refuses done until the measurements show the goal.
 
-Procedure (MiCo's):
-1. FindBeam: the beam is visible when its fitted centre is in the middle 0.4 of the field. If not, one beam_shift for
-   the full offset. No beam fitted: intensity_change to +0.05, -0.05, +0.1, ... from the start (beam size).
-2. FocusBeam: intensity only. The diameter is linear in the intensity on one side of crossover: a first step, then
-   the intensity for 0.3 of the field worked out from the two diameters; if nothing changed, half the step the same
-   way. Never search in fixed steps. Intensity moves up to 0.2 in this skill.
-3. CenterBeam: one beam_shift (px of the picture) for the full offset from the target, then a check picture.
-4. done after the check shows the whole beam on the picture, centred within 2 % of the width.
+Procedure (MiCo's, with TemControl's BEAM MAP when the turn text has one: crossover, the slope on each side, the
+intensity for 0.3 of the field and the beam-shift matrix, measured at these settings):
+1. One change a turn. The module works out every move from the BEAM MAP (without one, from two measured diameters).
+2. Nothing seen: intensity_set to the map's intensity for 0.3 of the field, once; no scan.
+3. Beam larger than the field (diameter_fov above 1) or off the picture (offset_fov beyond 0.5): beam shift first, in
+   one move (beam_shift_m, metres = inverse matrix x offset), then the size.
+4. FocusBeam: intensity_change = (0.3 - diameter_fov) / the slope of the side the beam is on, staying above crossover
+   (about 0.04 of the field per 0.001 of intensity: moves are small).
+5. CenterBeam: one beam shift for the full offset, then a check picture.
+6. done when the diameter is 0.3 (+-0.05) of the field and the centre within 0.02 of the field, on a stable
+   measurement.
+Each turn last_move_check compares what the last move did with what was expected; more than 30 % off, the module
+says so and recomputes. Never exposure: camera_max 4095 is normal here.
 
 Stop for the operator (stop_reason "operator", action none, with advice) when no beam is found at any intensity
 tried. The module stops the session after 30 actions.

@@ -3,14 +3,14 @@ name: gun-tilt
 description: Live skill for TemControl, MiCo's AlignGunTilt: for x, then y, the gun tilt is scanned on the screen current, coarse then by bisection, to the two edges of the extractor aperture (half of the highest current), and set to their middle; the beam shift the tilt causes is shifted back. Done only after a pass whose misalignment is below 20 um in x and in y.
 live: true
 values: model
-actions: gun_tilt_change, gun_restore, beam_shift, intensity_change
-action_limits: intensity_change=0.2
+actions: gun_tilt_change, gun_restore, beam_shift, beam_shift_m, intensity_change, intensity_set
+action_limits: intensity_change=0.05, beam_shift_m=1e-5
 done_check: gun_tilt_edges 0.005 0.5 20 0.05196 0.000625
 moves: beam_shift=centroid
 target: target
 image: 1024 jpeg 90
-measurements: picture_width, picture_height, centroid, radius, target, ellipse, diameter_fov, screen_current_na, camera_max, exposure_ms
-limits: max_step_px=2000, max_steps=90, max_total_px=100000
+measurements: picture_width, picture_height, centroid, radius, target, ellipse, diameter_fov, offset_fov, stable, screen_current_na, camera_max, exposure_ms, intensity
+limits: max_step_px=2000, max_steps=120, max_total_px=100000
 deadline_s: 20
 thinking: plan_and_check
 min_confidence: 0
@@ -39,5 +39,6 @@ Procedure (MiCo's; a pass is x, then y):
 5. When the tilt moves the beam far off the centre, beam_shift it back (the module says so). A screen current below
    0.2 nA: the module searches for the aperture; below 0.015 nA there is no beam.
 The scan goes back and forth on purpose (bisection): these are planned moves, not a flip-flop.
+With TemControl's BEAM MAP, the beam shift back is worked out from its matrix (beam_shift_m).
 gun_tilt_change is at most 0.005 a step and 0.05 from the start. If an edge is not found within 0.05, or the result is
-worse: gun_restore (back to the start), then stop for the operator. The module stops the session after 90 actions.
+worse: gun_restore (back to the start), then stop for the operator. The module stops the session after 120 actions.
