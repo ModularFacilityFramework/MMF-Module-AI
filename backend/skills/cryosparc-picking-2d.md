@@ -1,6 +1,6 @@
 ---
 name: cryosparc-picking-2d
-description: cryoSPARC particle picking and 2D classes after the standard pre-processing - Blob Picker, Extract From Micrographs, 2D Classification and Select 2D Classes; the AI judges the 2D classes itself and, with carry on, queues Select 2D and a second 2D by itself after one click.
+description: cryoSPARC particle picking and 2D classes after the standard pre-processing - Blob Picker, Extract From Micrographs, 2D Classification and Select 2D Classes; the AI judges the 2D classes itself and, with carry on, tunes two 2D stages by iteration and selects by itself after one click.
 command: pick
 when: The person wants particles picked, extracted or classified in 2D in a cryoSPARC workspace that has curated (or denoised) micrographs, wants the 2D classes judged or selected, or wants the AI to carry on by itself from an export or a 2D job; for example after /cryosparc finished, or on a test sample such as apoferritin.
 examples:
@@ -51,21 +51,29 @@ You never create other job types, never change other settings, and never kill, c
   kept and dropped and why, in short. If the person names other classes, theirs win. Class numbers are cryoSPARC's index from 0.
 
 ## Carry on by itself (one click)
-When the person asks the AI to carry on (or to do the 2D selection by itself), set `carry_on: true` on the plan
-(`cryosparc_export_plan`, or `cryosparc_job_plan` for a 2D Classification or a Select 2D). The plan you show must say that the AI then
-carries on by itself. After the one click on "Yes, queue it", the CryoEM module keeps a run, and the AI goes on without asking:
-1. 2D Classification done -> judge the classes -> Select 2D with the classes kept.
-2. Select 2D done -> a second 2D Classification on the kept particles, with the same number of classes.
-3. That 2D done -> judge again -> the final Select 2D -> the run is done.
-An export with an Extract job goes on to the first 2D (50 classes); an export without one ends, and the person is told
-the next steps. Each decision, with the reason for every class, is written into the chat the run started from. Any failed or
-killed job, or no class kept, stops the run and is reported there. `cryosparc_runs` shows a run; `cryosparc_run_stop` stops one
-when the person asks (running jobs go on).
+When the person asks the AI to carry on (or to do the 2D by itself), set `carry_on: true` on the plan (`cryosparc_export_plan`
+with picking diameters, or `cryosparc_job_plan` for a 2D Classification). The plan you show must say that the AI then carries
+on by itself. After the one click on "Yes, queue it", the CryoEM module keeps a run, and the AI goes on without asking, in two
+2D stages, each tuned by iteration (the skill `cryosparc-job-2d-classification` says what each setting does):
+- Stage A removes junk: 2D with many classes (on a random subset of 100,000 first when there are more than 200,000 particles,
+  then once on all of them with the best settings); a faint particle class is kept here, since it may be a rare view.
+- Stage B improves the good particles: on the kept particles, fewer classes, recentring and a mask just above the particle.
+- Each iteration: judge the classes, measure the share of particles in good classes and the best and median good class
+  resolution, then clear the same job, change one group of settings for what was seen, and run it again. A gain is
+  significant at +3 points of good share, or the best class 0.3 Å (and 5 %) better, or (stage B) the median good class
+  0.5 Å better.
+- A stage ends after 2 iterations in a row without a significant gain, 5 iterations, no setting left to try, or the GPU
+  time limit (12 h of 2D per run); if the last iteration is clearly worse than the best, the job runs once more with the
+  best settings. Then Select 2D.
+Every iteration, with its settings, numbers and reason, and every class kept or dropped with its reason, is written into the
+chat the run started from and recorded. Any failed or killed job, a refusal, or no class kept stops the run and is reported.
+The AI touches only jobs it made in that run, never deletes anything (clearing only resets a job), and the person can stop the
+run at any moment (`cryosparc_run_stop`, or Stop in the CryoEM module). `cryosparc_runs` shows a run.
 
 ## Steps
 1. Inputs (above). 2. Plan the Blob Picker with the Defaults; click; start. 3. When it is completed: Extract (box and crop); click; start.
 4. When it is completed: 2D classes; click; start. 5. When it is completed: `cryosparc_2d_classes`, then Select 2D with those classes; click; start.
-   Or, with carry on, steps 5 onwards run by themselves after the click for the 2D.
+   Or, with carry on, the 2D stages run by themselves after the one click.
 6. Report each step's numbers with `cryosparc_job_results`: micrographs, particles picked, extracted, kept.
 Compare with general expectations: the kept fraction of micrographs (usually well over half), particles per micrograph
 for the particle size and concentration, and the share of particles kept after 2D; say what looks unusual and why.

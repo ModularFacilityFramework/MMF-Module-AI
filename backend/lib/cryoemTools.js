@@ -79,7 +79,7 @@ async function rawCall(ctx, method, path, opts = {}) {
   throw err;
 }
 
-const line = (...parts) => parts.filter(x => x !== undefined && x !== null && x !== '').join(' · ');
+const line = (...parts) => parts.filter(x => x !== undefined && x !== null && x !== '' && x !== false).join(' · ');
 const placeOf = p => (typeof p === 'string' ? p : p && (p.path || p.folder || p.dir)) || null;
 const placeText = p => (typeof p === 'string' ? p : line(placeOf(p), p && (p.groupName || p.group) && `group ${p.groupName || p.group}`));
 const list = (rows, fmt, max = 60) => (rows.length ? rows.slice(0, max).map(fmt).join('\n') + (rows.length > max ? `\n… and ${rows.length - max} more` : '') : '(none)');
@@ -145,10 +145,12 @@ const ro = { kind: 'service', risk: 'reads only', status: 'tested' };
 // judges the classes itself, queues Select 2D, then a second 2D on the kept particles, judges those and queues the
 // final Select 2D, without asking again; it stops and reports on any failure. The click is recorded (lib/clicks.js)
 // so that the CryoEM module checks it before it starts the run.
-const CARRY_ON_PARAM = 'true when the person asked the AI to carry on by itself after this (choose the 2D classes, queue Select 2D and a second 2D, without asking again). The confirmation then says so.';
-const CARRY_ON_TEXT = 'AFTER THIS THE AI CARRIES ON BY ITSELF: when the 2D Classification is done it judges each class (the class image and its numbers), queues Select 2D with the classes it keeps, '
-  + 'then a second 2D Classification on the kept particles, judges again and queues the final Select 2D, without asking. It writes each decision, with the reason for every class, into this chat, '
-  + 'and stops on any failure. Say this in the plan you show.';
+const CARRY_ON_PARAM = 'true when the person asked the AI to carry on by itself after this (tune the 2D by iteration, choose the classes, Select 2D, the second 2D stage and the final selection, without asking again). The confirmation then says so.';
+const CARRY_ON_TEXT = 'AFTER THIS THE AI CARRIES ON BY ITSELF, without asking: two 2D stages, each tuned by iteration. Stage A removes junk: the AI runs 2D (on a random subset first '
+  + 'when there are many particles), judges every class (its image and numbers), then clears the same job, changes its settings and runs it again while that improves '
+  + 'significantly (at most 5 times, stopping after 2 without a gain, within a GPU time limit); then Select 2D. Stage B does the same on the kept particles with a tighter '
+  + 'mask and recentring, then the final Select 2D. Every iteration, with its settings, numbers and reason, and every class kept or dropped, is written into this chat; '
+  + 'it stops on any failure, and the person can stop it at any moment. Say this in the plan you show.';
 async function runStartFields(ctx, planId, said, askedAt) {
   const pool = ctx.coreApi && ctx.coreApi.pool;
   if (!pool) throw new Error('the click cannot be recorded here, so the CryoEM module could not check it');
@@ -442,7 +444,7 @@ const TOOLS = [
       };
       const d = await call(ctx, 'POST', `/external/rawdata/datasets/${id}/export-plans`, { body });
       if (!d.planId) throw new Error('the CryoEM module did not return a plan');
-      plans.set(String(d.planId), { kind: 'export', userId: ctx.userId, chatId: ctx.chatId, at: Date.now(), used: false, carryOn: args.carry_on === true, datasetId: id });
+      plans.set(String(d.planId), { kind: 'export', userId: ctx.userId, chatId: ctx.chatId, at: Date.now(), used: false, carryOn: args.carry_on === true, datasetId: id, diameter: dmax });
       return [
         `PLAN ${d.planId} (checked by the CryoEM module; nothing is made yet, it expires in 15 minutes):`,
         summaryText(d.summary),
@@ -492,7 +494,7 @@ const TOOLS = [
         throw err;
       }
       const e = d.export || {};
-      const runText = await runStarted(ctx, d, { datasetId: e.datasetId || p.datasetId, project: e.projectUid, workspace: e.workspaceUid });
+      const runText = await runStarted(ctx, d, { datasetId: e.datasetId || p.datasetId, project: e.projectUid, workspace: e.workspaceUid, diameter: p.diameter || null });
       return `QUEUED: export ${e.id || '?'} of dataset ${e.datasetId || '?'} — ${line(e.state && e.state.label, e.projectUid, e.workspaceUid)}. ${runText}`
         + (e.projectUid && e.workspaceUid && page(ctx, '/') ? `cryoSPARC link of the workspace (give it exactly like this): ${page(ctx, `/browse/${e.projectUid}-${e.workspaceUid}-J*`)}. ` : '')
         + 'Progress: cryosparc_export_progress, the CryoEM module\'s Raw data tab (the dataset\'s export history), and the e-mails cryoem sends.';
@@ -1283,12 +1285,12 @@ const RUN_TOOLS = [
     ...ro,
     key: 'cryosparc_runs',
     name: 'cryoSPARC: the AI\'s runs',
-    what: 'Shows the runs the AI carries on by itself in cryoSPARC (started with one click): their steps, the jobs queued, the classes kept with the reasons, and whether they are running, stopped or done.',
+    what: 'Shows the runs the AI carries on by itself in cryoSPARC (started with one click): their steps, every 2D iteration with its settings, numbers and reason, the classes kept with the reasons, and whether they are running, stopped or done.',
     example: 'How is the AI run on my data going?',
     sees: 'Only this person\'s runs.',
     definition: {
       name: 'cryosparc_runs',
-      description: 'The person\'s AI runs in cryoSPARC (newest first), or one run in detail: status, project, workspace, each step (export, 2D Classification, Select 2D) with its job, status, kept classes and why.',
+      description: 'The person\'s AI runs in cryoSPARC (newest first), or one run in detail: status, project, workspace, each step (export, subset, 2D Classification, Select 2D) with its job, status, kept classes and why, and each 2D iteration (stage, settings, good share, best resolution, gain, decision and reason).',
       parameters: { type: 'object', properties: { run: { type: 'string', description: 'A run id for its details; leave out for the list' } } }
     },
     labelFor: a => (a.run ? `AI run ${a.run}` : 'The AI\'s cryoSPARC runs'),
@@ -1299,8 +1301,17 @@ const RUN_TOOLS = [
         const d = await call(ctx, 'GET', `/external/cryosparc/runs/${encodeURIComponent(String(args.run))}`);
         const r = d.run || d;
         const mine = await require('./cryoRuns').runOf(ctx.coreApi.pool, r.id || args.run).catch(() => null);
-        return [line(`Run ${r.id || args.run}`, r.status, r.project, r.workspace, r.datasetId && `dataset ${r.datasetId}`, mine && mine.note && `AI: ${mine.note}`),
-          ...(r.steps || []).map(stepLine)].join('\n');
+        let its = [];
+        if (mine && Number(mine.user_id) === Number(ctx.userId)) {
+          const q = await ctx.coreApi.pool.query('SELECT stage, iteration, job, params, metrics, gain, decision, reason FROM ai_cryo_iterations WHERE run_id = ? ORDER BY id', [mine.run_id]);
+          its = (Array.isArray(q[0]) ? q[0] : q).map((x) => {
+            const m = (() => { try { return JSON.parse(x.metrics || '{}'); } catch (err) { return {}; } })();
+            return `  ${line(`2D ${x.stage}${x.iteration}`, x.job, `settings: ${x.params}`, Number.isFinite(m.goodShare) && `good ${Math.round(m.goodShare * 1000) / 10} % of ${m.particles}`, m.bestResolutionA && `best ${m.bestResolutionA} Å`, x.gain ? `gain: ${x.gain}` : 'no significant gain', `${x.decision}: ${String(x.reason || '').slice(0, 200)}`)}`;
+          });
+        }
+        const lim = r.limits ? line('limits', r.limits.maxIterationsPerStage && `${r.limits.maxIterationsPerStage} iterations a stage (cryoEM)`, r.limits.maxGpuHours && `${r.limits.maxGpuHours} GPU hours (cryoEM)`, Number.isFinite(Number(r.limits.gpuHoursUsed)) && `${Math.round(Number(r.limits.gpuHoursUsed) * 10) / 10} h used`) : '';
+        return [line(`Run ${r.id || args.run}`, r.status, r.project, r.workspace, r.datasetId && `dataset ${r.datasetId}`, mine && mine.note && `AI: ${mine.note}`), lim,
+          ...(r.steps || []).map(stepLine), ...(its.length ? ['2D iterations:', ...its] : [])].filter(Boolean).join('\n');
       }
       const d = await call(ctx, 'GET', '/external/cryosparc/runs');
       return `AI runs:\n${list(d.runs || [], r => [line(`run ${r.id}`, r.status, r.project, r.workspace, r.datasetId && `dataset ${r.datasetId}`), ...(r.steps || []).slice(-3).map(stepLine)].join('\n'), 10)}`;

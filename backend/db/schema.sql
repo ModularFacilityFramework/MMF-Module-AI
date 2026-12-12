@@ -492,6 +492,8 @@ CREATE TABLE IF NOT EXISTS ai_cryo_runs (
   round INT NOT NULL DEFAULT 0,
   classes_count INT NULL,
   note VARCHAR(255) NULL,
+  diameter_a DECIMAL(7,1) NULL,
+  plan MEDIUMTEXT NULL,
   created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
   updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
   KEY idx_ai_cryo_runs_user (user_id, created_at)
@@ -532,4 +534,23 @@ CREATE TABLE IF NOT EXISTS ai_cryo_class_decisions (
   decided_at DATETIME NOT NULL,
   KEY idx_ai_cryo_class_decisions_job (project, job),
   KEY idx_ai_cryo_class_decisions_run (run_id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+-- Every 2D iteration of an AI run: the settings it ran with, its numbers, whether it was a significant gain, and what
+-- the AI decided next and why (the user's design: two 2D stages, each tuned by iteration, with limits).
+CREATE TABLE IF NOT EXISTS ai_cryo_iterations (
+  id BIGINT AUTO_INCREMENT PRIMARY KEY,
+  run_id VARCHAR(64) NOT NULL,
+  stage CHAR(1) NOT NULL,
+  iteration INT NOT NULL,
+  job VARCHAR(16) NOT NULL,
+  params TEXT NULL,
+  metrics TEXT NULL,
+  gain VARCHAR(500) NULL,
+  decision VARCHAR(16) NOT NULL,
+  reason VARCHAR(2000) NULL,
+  gpu_seconds INT NULL,
+  created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+  KEY idx_ai_cryo_iterations_run (run_id, id),
+  UNIQUE KEY uq_ai_cryo_iterations (run_id, stage, iteration, job)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;

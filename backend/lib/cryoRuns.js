@@ -11,8 +11,6 @@ const vllm = require('./vllm');
 const storage = require('./storage');
 const { readConfig } = require('./config');
 
-const ROUNDS = 2;                       // 2D rounds in a run: the first 2D, then one 2D on the kept set
-const DEFAULT_CLASSES = 50;             // the first 2D after an export
 const BATCH = 10;                       // class images per vision request
 const MIN_PARTICLES = 50;               // a class with fewer particles is never kept
 const SHARE_OF_MEDIAN = 0.2;            // ... nor one below this share of the median of the particle classes
@@ -49,7 +47,8 @@ const JUDGE_RULES = 'You look at 2D class averages from cryo-EM (cryoSPARC 2D Cl
   + 'clarity: 0 nothing; 1 faint or blurred, the shape hard to make out; 2 a distinct shape with visible features (a ring, lobes, domains, '
   + 'an outline with density inside); 3 sharp with fine detail. A particle class seen from an unusual view (a side view, two lobes) is still '
   + 'a particle. Judge each image on its own: never compare it with the other images, and a class that looks like another one gets the same '
-  + 'verdict and clarity. Do not guess from the class number. note: at most 12 words on what you see.';
+  + 'verdict and clarity. Do not guess from the class number. note: at most 12 words on what you see. '
+  + 'centred: false only when the shape sits clearly off the middle of the box or is cut by its edge.';
 
 function judgeSchema(numbers) {
   return {
@@ -63,9 +62,10 @@ function judgeSchema(numbers) {
             number: { type: 'integer', enum: numbers },
             verdict: { type: 'string', enum: VERDICTS },
             clarity: { type: 'integer', minimum: 0, maximum: 3 },
-            note: { type: 'string', maxLength: 120 }
+            note: { type: 'string', maxLength: 120 },
+            centred: { type: 'boolean' }
           },
-          required: ['number', 'verdict', 'clarity', 'note']
+          required: ['number', 'verdict', 'clarity', 'note', 'centred']
         }
       }
     },
@@ -113,7 +113,7 @@ async function seeBatch(o, batch) {
   for (const x of parsed.classes || []) {
     const n = Number(x.number);
     if (!batch.some(c => c.number === n) || got.has(n)) continue;
-    got.set(n, { verdict: VERDICTS.includes(x.verdict) ? x.verdict : 'unclear', clarity: Math.max(0, Math.min(3, Number(x.clarity) || 0)), note: String(x.note || '').slice(0, 120) });
+    got.set(n, { verdict: VERDICTS.includes(x.verdict) ? x.verdict : 'unclear', clarity: Math.max(0, Math.min(3, Number(x.clarity) || 0)), centred: x.centred !== false, note: String(x.note || '').slice(0, 120) });
   }
   return got;
 }
@@ -121,7 +121,7 @@ async function seeBatch(o, batch) {
 // The decision rule (the user's): keep a class that shows a real particle (clear structure; not ice, carbon edge,
 // aggregate or noise) with a reasonable resolution and particle count. Pure: classes [{number, particles,
 // resolutionA, vision: {verdict, clarity, note}}] -> [{number, kept, reason, ...}] and the limits used.
-function decide(classes) {
+function decide(classes, { lenient = false } = {}) {
   const isParticle = c => c.vision && c.vision.verdict === 'particle' && c.vision.clarity >= MIN_CLARITY;
   const good = classes.filter(isParticle);
   const res = good.map(c => nnum(c.resolutionA)).filter(x => x !== null && x > 0);
@@ -141,19 +141,19 @@ function decide(classes) {
     let why = null;
     if (v.verdict !== 'particle') why = `not a particle (${v.verdict})`;
     else if (v.clarity < 1) why = 'no structure seen (clarity 0 of 3)';
-    else if (v.clarity < MIN_CLARITY && (r === null || faintLimit === null || r > faintLimit)) why = `structure faint (clarity ${v.clarity} of 3) and the numbers not strong enough to keep it (resolution ${r === null ? '?' : `${r.toFixed(1)} Å`}, needs ${faintLimit === null ? 'a known resolution' : `${limits.faintResolutionA} Å or better`})`;
+    else if (v.clarity < MIN_CLARITY && !lenient && (r === null || faintLimit === null || r > faintLimit)) why = `structure faint (clarity ${v.clarity} of 3) and the numbers not strong enough to keep it (resolution ${r === null ? '?' : `${r.toFixed(1)} Å`}, needs ${faintLimit === null ? 'a known resolution' : `${limits.faintResolutionA} Å or better`})`;
     else if (p !== null && p < minParticles) why = `too few particles (${fmtInt(p)}, at least ${fmtInt(minParticles)})`;
     else if (r !== null && r > resLimit) why = `resolution ${r.toFixed(1)} Å worse than the limit ${limits.resolutionA} Å`;
     const kept = !why;
-    const how = v.clarity < MIN_CLARITY ? 'a particle seen faintly, kept on its strong numbers' : 'real particle';
-    return { number: c.number, particles: p, resolutionA: r, verdict: v.verdict, clarity: v.clarity, note: v.note, kept, reason: kept ? `kept: ${how}, ${nums}; ${seen}` : `dropped: ${why}; ${nums}; ${seen}` };
+    const how = v.clarity < MIN_CLARITY ? (lenient ? 'a particle seen faintly, kept while junk is removed (it may be a rare view)' : 'a particle seen faintly, kept on its strong numbers') : 'real particle';
+    return { number: c.number, particles: p, resolutionA: r, verdict: v.verdict, clarity: v.clarity, centred: v.centred !== false, note: v.note, kept, reason: kept ? `kept: ${how}, ${nums}; ${seen}` : `dropped: ${why}; ${nums}; ${seen}` };
   });
   return { decisions: out, limits };
 }
 
 // Reads a completed 2D Classification's classes (with their images) as the person, shows each image to the vision
 // model, and decides. Throws (with err.code) when the classes or the vision model cannot be had.
-async function judge(coreApi, userId, project, job) {
+async function judge(coreApi, userId, project, job, { lenient = false } = {}) {
   const d = await cryoCall(coreApi, userId, 'GET', `/external/cryosparc/projects/${encodeURIComponent(project)}/jobs/${encodeURIComponent(job)}/classes`);
   const classes = (d.classes || []).map(c => ({ number: Number(c.number), particles: c.particles, resolutionA: c.resolutionA, png: c.png })).filter(c => Number.isInteger(c.number));
   if (!classes.length) throw Object.assign(new Error(`${project} ${job}: no 2D classes were returned (is it a completed 2D Classification?)`), { code: 'no_classes' });
@@ -171,7 +171,7 @@ async function judge(coreApi, userId, project, job) {
     }
     for (const [n, v] of got) seen.set(n, v);
   }
-  const { decisions, limits } = decide(classes.map(c => ({ ...c, vision: seen.get(c.number) || (c.png ? { verdict: 'unclear', clarity: 0, note: 'the vision model gave no answer' } : { verdict: 'unclear', clarity: 0, note: 'no image' }) })));
+  const { decisions, limits } = decide(classes.map(c => ({ ...c, vision: seen.get(c.number) || (c.png ? { verdict: 'unclear', clarity: 0, note: 'the vision model gave no answer' } : { verdict: 'unclear', clarity: 0, note: 'no image' }) })), { lenient });
   return { project: d.project || project, job: d.uid || job, workspace: d.workspace || null, decisions, limits, model: o.keyword };
 }
 
@@ -204,10 +204,10 @@ function whyText(j) {
 
 // --- runs and their events ---------------------------------------------------------------------------------
 
-async function remember(pool, { runId, userId, chatId, project, workspace, datasetId, origin }) {
-  await pool.query('INSERT INTO ai_cryo_runs (run_id, user_id, chat_id, project, workspace, dataset_id, origin, state) VALUES (?, ?, ?, ?, ?, ?, ?, ?) '
-    + 'ON DUPLICATE KEY UPDATE chat_id = COALESCE(VALUES(chat_id), chat_id)',
-  [String(runId).slice(0, 64), userId, chatId || null, project || null, workspace || null, datasetId || null, origin || 'chat', 'running']);
+async function remember(pool, { runId, userId, chatId, project, workspace, datasetId, origin, diameter }) {
+  await pool.query('INSERT INTO ai_cryo_runs (run_id, user_id, chat_id, project, workspace, dataset_id, origin, state, diameter_a) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?) '
+    + 'ON DUPLICATE KEY UPDATE chat_id = COALESCE(VALUES(chat_id), chat_id), diameter_a = COALESCE(VALUES(diameter_a), diameter_a)',
+  [String(runId).slice(0, 64), userId, chatId || null, project || null, workspace || null, datasetId || null, origin || 'chat', 'running', diameter || null]);
 }
 
 async function runOf(pool, runId) {
@@ -241,7 +241,7 @@ async function receive(coreApi, user, body) {
   let run = await runOf(pool, b.runId);
   if (run && Number(run.user_id) !== Number(user.id)) throw Object.assign(new Error('this run belongs to another person'), { status: 403 });
   if (!run) { await remember(pool, { runId: b.runId, userId: user.id, project: b.project, workspace: b.workspace, datasetId: b.datasetId, origin: 'cryoem' }); run = await runOf(pool, b.runId); }
-  const key = `${b.runId}:${Number(step.n)}:${step.status}`;
+  const key = `${b.runId}:${Number(step.n)}:${Number(step.iteration) || 0}:${step.status}`;
   const res = await pool.query('INSERT IGNORE INTO ai_cryo_run_events (event_key, run_id, user_id, body, state) VALUES (?, ?, ?, ?, ?)', [key.slice(0, 128), String(b.runId), user.id, JSON.stringify(b).slice(0, 60000), 'pending']);
   const fresh = (Array.isArray(res) ? res[0] && res[0].affectedRows : res && res.affectedRows) === 1;
   if (fresh) setImmediate(() => work(coreApi).catch(err => console.error(`[ai] cryoSPARC run events: ${err.message}`)));
@@ -257,6 +257,151 @@ async function setRun(pool, runId, change) {
   await pool.query(`UPDATE ai_cryo_runs SET ${keys.map(k => `${k} = ?`).join(', ')}, updated_at = NOW() WHERE run_id = ?`, [...keys.map(k => change[k]), runId]);
 }
 
+// --- the iterative 2D (the user's design, 12/12/2026) -------------------------------------------------------
+// Two 2D stages, each tuned by iteration: A removes junk, B improves the good particles (tighter mask, recentring).
+// In a stage: run 2D (on a random subset first when there are many particles), judge the classes, then clear the same
+// job with changed settings and run it again, while an iteration improves significantly. Then (stage A on a subset:
+// the full set with the best settings) Select 2D, and stage B on the kept particles; after B, the final Select 2D.
+const MAX_ITER = 5;                     // iterations per stage (cryoEM allows 8)
+const NO_GAIN_STOP = 2;                 // stop after this many iterations in a row without a significant gain
+const MAX_GPU_HOURS = 12;               // 2D GPU time per run (cryoEM allows 24)
+const SUBSET_OVER = 200000;             // more particles than this: stage A is tuned on a random subset ...
+const SUBSET_COUNT = 100000;            // ... of this many
+const GAIN_SHARE = 0.03;                // significant: +3 points of the particles in good classes ...
+const GAIN_RES_A = 0.3;                 // ... or the best good class better by 0.3 Å (and 5 %) ...
+const GAIN_RES_SHARE = 0.05;
+const GAIN_MEDIAN_A = 0.5;              // ... or (stage B) the median good class better by 0.5 Å
+const LOSS_SHARE = 0.02;                // never a gain when the good share drops by more than this
+
+const clampN = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
+function initialParams(stage, nParticles, diameter) {
+  // From the cryoSPARC guide and forum (skill cryosparc-job-2d-classification): stage A sorts junk with many classes
+  // (100 to 200), cryoSPARC's defaults otherwise, and a loose mask; stage B, on the kept particles, has fewer classes
+  // (30 to 100), a somewhat higher initial uncertainty, recentring on and a mask just above the particle.
+  if (stage === 'A') {
+    return { classes: clampN(Math.round((nParticles || 150000) / 1500), 100, 200), ...(diameter ? { maskDiameterA: Math.round(diameter * 1.3) } : {}) };
+  }
+  return { classes: clampN(Math.round((nParticles || 60000) / 2000), 30, 100), uncertaintyFactor: 3, recentre: true, ...(diameter ? { maskDiameterA: Math.round(diameter * 1.15) } : {}) };
+}
+
+// What the classes show, for the measure and the next move.
+function measure(j) {
+  const total = j.decisions.reduce((n, x) => n + (x.particles || 0), 0) || null;
+  const good = j.decisions.filter(x => x.kept);
+  const goodN = good.reduce((n, x) => n + (x.particles || 0), 0);
+  const res = good.map(x => x.resolutionA).filter(x => x !== null).sort((a, b) => a - b);
+  const share = n => (total ? n / total : 0);
+  const junkN = j.decisions.filter(x => x.verdict !== 'particle').reduce((n, x) => n + (x.particles || 0), 0);
+  const faintN = j.decisions.filter(x => x.verdict === 'particle' && x.clarity < MIN_CLARITY).reduce((n, x) => n + (x.particles || 0), 0);
+  const offN = j.decisions.filter(x => x.verdict === 'particle' && x.centred === false).reduce((n, x) => n + (x.particles || 0), 0);
+  const particleN = j.decisions.filter(x => x.verdict === 'particle').reduce((n, x) => n + (x.particles || 0), 0) || 0;
+  const small = j.decisions.filter(x => (x.particles || 0) < j.limits.minParticles).length;
+  return {
+    classes: j.decisions.length, particles: total, goodClasses: good.length, goodParticles: goodN,
+    goodShare: Math.round(share(goodN) * 1000) / 1000,
+    bestResolutionA: res.length ? res[0] : null, medianResolutionA: res.length ? res[Math.floor(res.length / 2)] : null,
+    junkShare: Math.round(share(junkN) * 1000) / 1000,
+    faintShare: particleN ? Math.round((faintN / particleN) * 1000) / 1000 : 0,
+    offCentreShare: particleN ? Math.round((offN / particleN) * 1000) / 1000 : 0,
+    smallClassShare: j.decisions.length ? Math.round((small / j.decisions.length) * 1000) / 1000 : 0
+  };
+}
+
+// Is m significantly better than best? Returns the reason, or null.
+function gainOf(stage, m, best) {
+  if (!best) return 'first result';
+  if (m.goodShare < best.goodShare - LOSS_SHARE) return null;
+  const parts = [];
+  if (m.goodShare - best.goodShare >= GAIN_SHARE) parts.push(`good share ${pct(best.goodShare)} -> ${pct(m.goodShare)}`);
+  if (m.bestResolutionA !== null && best.bestResolutionA !== null && best.bestResolutionA - m.bestResolutionA >= Math.max(GAIN_RES_A, GAIN_RES_SHARE * best.bestResolutionA)) parts.push(`best class ${best.bestResolutionA.toFixed(1)} -> ${m.bestResolutionA.toFixed(1)} Å`);
+  if (stage === 'B' && m.medianResolutionA !== null && best.medianResolutionA !== null && best.medianResolutionA - m.medianResolutionA >= GAIN_MEDIAN_A) parts.push(`median good class ${best.medianResolutionA.toFixed(1)} -> ${m.medianResolutionA.toFixed(1)} Å`);
+  return parts.length ? parts.join(', ') : null;
+}
+const pct = x => `${Math.round(x * 1000) / 10} %`;
+// m significantly worse than best (the reverse of a gain)
+const worseThan = (m, best) => best.goodShare - m.goodShare >= GAIN_SHARE
+  || (m.bestResolutionA !== null && best.bestResolutionA !== null && m.bestResolutionA - best.bestResolutionA >= Math.max(GAIN_RES_A, GAIN_RES_SHARE * best.bestResolutionA));
+
+// The settings changes, in order; each is tried at most once in a stage, from the best settings so far, when its
+// symptom is seen. Each returns {params, why} or null. Names are cryoEM's (it maps them to cryoSPARC's own).
+const MOVES = {
+  A: [
+    { key: 'more_classes', when: (m, p) => m.junkShare > 0.25 && (p.classes || 50) < 200, make: p => ({ params: { classes: clampN(Math.round((p.classes || 50) * 1.5), 2, 200) }, why: 'many particles sit in junk classes: more classes give the junk classes of its own' }) },
+    { key: 'lock_early', when: m => m.bestResolutionA !== null && m.medianResolutionA !== null && m.medianResolutionA - m.bestResolutionA > 3, make: () => ({ params: { uncertaintyFactor: 1, maxAlignResolutionA: 12 }, why: 'junk seems to hide in good classes (their resolution spreads widely): a low initial uncertainty lets classes settle early, and aligning only to 12 Å keeps high-contrast junk out of the good classes' }) },
+    { key: 'slow_em', when: m => m.faintShare > 0.3 || m.goodShare < 0.3, make: () => ({ params: { forceMax: false, onlineEmIterations: 40, batchPerClass: 200 }, why: 'the particle classes are faint or few: without forced max over poses/shifts, with more online-EM iterations and a larger batch per class, weak particles align better (slower)' }) },
+    { key: 'more_views', when: m => m.goodClasses < 6, make: () => ({ params: { uncertaintyFactor: 4 }, why: 'few distinct good classes: a higher initial uncertainty keeps particles from settling into too few views early' }) }
+  ],
+  B: [
+    { key: 'recentre', when: m => m.offCentreShare > 0.15, make: () => ({ params: { recentre: true, recentreBinaryMask: true }, why: 'some particle classes are off-centre: recentring on a binary mask of each class (for rings and cages too)' }) },
+    { key: 'slow_em', when: m => m.faintShare > 0.2, make: () => ({ params: { forceMax: false, onlineEmIterations: 40, batchPerClass: 200 }, why: 'some particle classes are faint: no forced max over poses/shifts, more online-EM iterations and a larger batch per class' }) },
+    { key: 'fewer_classes', when: (m, p) => m.smallClassShare > 0.3 && (p.classes || 50) > 30, make: p => ({ params: { classes: clampN(Math.round((p.classes || 50) * 0.7), 20, 200) }, why: 'many classes hold few particles: fewer classes give each class more particles and a better average' }) },
+    { key: 'more_views', when: m => m.goodClasses < 6, make: () => ({ params: { uncertaintyFactor: 6 }, why: 'few distinct views: a higher initial uncertainty spreads the particles over more views' }) },
+    { key: 'full_iter', when: () => true, make: () => ({ params: { fullIterations: 3 }, why: 'last step: more final full iterations, on all particles, sharpen the good classes' }) }
+  ]
+};
+function nextMove(stage, m, params, tried) {
+  for (const mv of MOVES[stage]) {
+    if (tried.includes(mv.key) || !mv.when(m, params)) continue;
+    const out = mv.make(params);
+    const changes = Object.entries(out.params).filter(([k, v]) => params[k] !== v);
+    if (!changes.length) continue;
+    return { key: mv.key, params: { ...params, ...out.params }, change: Object.fromEntries(changes), why: out.why };
+  }
+  return null;
+}
+const paramsText = p => Object.entries(p || {}).map(([k, v]) => `${k} ${v}`).join(', ') || 'defaults';
+const mText = m => `${pct(m.goodShare)} of ${fmtInt(m.particles)} particles in ${m.goodClasses} good classes of ${m.classes}, best ${m.bestResolutionA === null ? '?' : `${m.bestResolutionA.toFixed(1)} Å`}, median good ${m.medianResolutionA === null ? '?' : `${m.medianResolutionA.toFixed(1)} Å`}, junk ${pct(m.junkShare)}`;
+
+const planOf = run => { try { return run.plan ? JSON.parse(run.plan) : {}; } catch (err) { return {}; } };
+async function savePlan(pool, run, plan, extra = {}) {
+  run.plan = JSON.stringify(plan);
+  await setRun(pool, run.run_id, { plan: run.plan, ...extra });
+}
+async function logIteration(pool, run, x) {
+  await pool.query('INSERT IGNORE INTO ai_cryo_iterations (run_id, stage, iteration, job, params, metrics, gain, decision, reason, gpu_seconds) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+    [run.run_id, x.stage, x.iteration, x.job, JSON.stringify(x.params || {}), JSON.stringify(x.metrics || {}), x.gain || null, x.decision, String(x.reason || '').slice(0, 2000), x.gpuSeconds || null]);
+}
+// cryoEM's 502 not_queued: the job was cleared but not queued; the event is tried again later (it may be iterated again).
+const iterate = (coreApi, uid, runId, n, body) => cryoCall(coreApi, uid, 'POST', `/external/cryosparc/runs/${encodeURIComponent(runId)}/steps/${encodeURIComponent(n)}/iterate`, { body })
+  .catch((err) => { if (err.status === 502 && err.code === 'not_queued') err.retry = true; throw err; });
+const runInfo = (coreApi, uid, runId) => cryoCall(coreApi, uid, 'GET', `/external/cryosparc/runs/${encodeURIComponent(runId)}`).then(d => d.run || d).catch(() => null);
+
+async function stopWith(coreApi, run, text, note) {
+  await setRun(coreApi.pool, run.run_id, { state: 'stopped', note: String(note).slice(0, 250) });
+  await stopRun(coreApi, Number(run.user_id), run.run_id);
+  await tell(coreApi, run, text);
+}
+
+// A new 2D of a stage (iteration 1).
+async function startStage(coreApi, run, plan, stage, particlesJob, nParticles, onSubset) {
+  const params = initialParams(stage, nParticles, plan.diameter);
+  plan.stage = stage;
+  plan[stage] = { iteration: 0, best: null, bestParams: null, params, tried: [], noGain: 0, onSubset: !!onSubset, particlesJob, restoring: false };
+  const reason = `Stage ${stage} (${stage === 'A' ? 'remove junk' : 'improve the good particles'}), iteration 1${onSubset ? `, on a random subset of ${fmtInt(SUBSET_COUNT)}` : ''}: ${paramsText(params)}.`;
+  const d = await queue(coreApi, Number(run.user_id), run.run_id, { type: 'class2d', inputs: { particles: particlesJob }, params, stage, reason });
+  await savePlan(coreApi.pool, run, plan);
+  await tell(coreApi, run, `**2D stage ${stage} started:** ${d.job && d.job.uid ? d.job.uid : ''} on the particles of ${particlesJob}${onSubset ? ` (a random subset of ${fmtInt(SUBSET_COUNT)})` : ''}; settings: ${paramsText(params)}. I will look at the classes when it is done.`);
+}
+
+// From a particle job (an Extract, or a Select 2D for stage B): start stage A (with a subset when large) or B.
+async function fromParticles(coreApi, run, plan, stage, job, n) {
+  if (stage === 'A' && n && n > SUBSET_OVER) {
+    plan.stage = 'A'; plan.fullParticlesJob = job; plan.fullParticles = n;
+    const d = await queue(coreApi, Number(run.user_id), run.run_id, { type: 'subset', inputs: { particles: job }, params: { count: SUBSET_COUNT } });
+    await savePlan(coreApi.pool, run, plan);
+    await tell(coreApi, run, `**Random subset queued:** ${d.job && d.job.uid ? d.job.uid : ''}, ${fmtInt(SUBSET_COUNT)} of the ${fmtInt(n)} particles of ${job}, to tune the first 2D quickly.`);
+    return 'subset queued';
+  }
+  await startStage(coreApi, run, plan, stage, job, n, false);
+  return `stage ${stage} started`;
+}
+const countOf = async (coreApi, uid, project, job) => {
+  const r = await cryoCall(coreApi, uid, 'GET', `/external/cryosparc/projects/${project}/jobs/${job}/results`).catch(() => null);
+  const c = r && (r.results || r).counts;
+  const n = c && (c.particlesSelected ?? c.particlesExtracted ?? c.particles);
+  return Number.isFinite(Number(n)) ? Number(n) : null;
+};
+
 // One event: what the AI does next. Returns a short note for the log.
 async function handle(coreApi, run, ev) {
   const pool = coreApi.pool;
@@ -265,62 +410,116 @@ async function handle(coreApi, run, ev) {
   const project = ev.project || run.project;
   const workspace = ev.workspace || run.workspace;
   if (run.state !== 'running') return `run is ${run.state}: nothing done`;
-  if (project && project !== run.project) await setRun(pool, run.run_id, { project, workspace });
+  if (project && project !== run.project) { await setRun(pool, run.run_id, { project, workspace }); run.project = project; run.workspace = workspace; }
+  const plan = planOf(run);
+  if (run.diameter_a && !plan.diameter) plan.diameter = Number(run.diameter_a);
   const label = `${s.kind}${s.job ? ` ${s.job}` : ''}`;
   if (s.status === 'waiting') return 'waiting: nothing to do';
   if (s.status === 'failed' || s.status === 'killed') {
-    await setRun(pool, run.run_id, { state: 'stopped', note: `${label} ${s.status}` });
-    await stopRun(coreApi, uid, run.run_id);
-    await tell(coreApi, run, `**cryoSPARC run stopped:** ${label} in ${project} ${workspace || ''} ${s.status}${s.error ? `: ${s.error}` : ''}. Nothing more was queued; look at the job in cryoSPARC, and ask me if you want help with it.`);
+    await stopWith(coreApi, run, `**cryoSPARC run stopped:** ${label} in ${project} ${workspace || ''} ${s.status}${s.error ? `: ${s.error}` : ''}. Nothing more was queued; look at the job in cryoSPARC, and ask me if you want help with it.`, `${label} ${s.status}`);
     return 'stopped on failure';
   }
-  // completed
+  if (Number.isFinite(Number(s.gpuSeconds))) plan.gpuSeconds = (plan.gpuSeconds || 0) + Number(s.gpuSeconds);
+
   if (s.kind === 'export') {
-    // The export's chain ended. With an Extract job in it (cryoEM's export can pick and extract), the first 2D
-    // Classification goes on its particles; otherwise the run ends here and the person is told the next steps.
     const ex = (Array.isArray(s.jobs) ? s.jobs : []).filter(x => x && /extract/i.test(String(x.key || '')) && x.status === 'completed' && x.uid).pop();
-    if (ex) {
-      const params = { classes: Number(run.classes_count) || DEFAULT_CLASSES };
-      const d = await queue(coreApi, uid, run.run_id, { type: 'class2d', inputs: { particles: ex.uid }, params });
-      await tell(coreApi, run, `**cryoSPARC export finished** (${project} ${workspace || ''}). 2D Classification ${d.job && d.job.uid ? d.job.uid : ''} is queued on the particles of ${ex.uid}, ${params.classes} classes. I will judge its classes when it is done.`);
-      return 'class2d queued after the export';
+    if (!ex) {
+      await setRun(pool, run.run_id, { state: 'done', note: 'export completed, no particles' });
+      await doneRun(coreApi, uid, run.run_id, 'export completed');
+      await tell(coreApi, run, `**cryoSPARC export finished** (${project} ${workspace || ''}). It made no particles (picking was not on), so there is nothing for 2D yet. Ask me to plan picking and extraction.`);
+      return 'export done, no particles';
     }
-    await setRun(pool, run.run_id, { state: 'done', note: 'export completed' });
-    await doneRun(coreApi, uid, run.run_id, 'export completed');
-    await tell(coreApi, run, `**cryoSPARC export finished** (${project} ${workspace || ''}). The micrographs are ready; the next steps are particle picking and extraction, then 2D classes. Ask me to plan them.`);
-    return 'export done';
+    await tell(coreApi, run, `**cryoSPARC export finished** (${project} ${workspace || ''}); its particles are in ${ex.uid}.`);
+    return fromParticles(coreApi, run, plan, 'A', ex.uid, await countOf(coreApi, uid, project, ex.uid));
   }
-  if (s.kind === 'class2d') {
-    const round = Number(run.round || 0) + 1;
-    const j = await judge(coreApi, uid, project, s.job);
-    await saveDecisions(pool, uid, run.run_id, j);
-    const keep = j.decisions.filter(x => x.kept).map(x => x.number);
-    if (!keep.length) {
-      await setRun(pool, run.run_id, { state: 'stopped', round, note: `no class kept in ${s.job}` });
-      await stopRun(coreApi, uid, run.run_id);
-      await tell(coreApi, run, `**cryoSPARC run stopped:** I kept none of the 2D classes of ${s.job}, so nothing more was queued.\n\n${decisionsText(j)}`);
-      return 'stopped: no class kept';
-    }
-    const d = await queue(coreApi, uid, run.run_id, { type: 'select2d', inputs: { classes: s.job }, params: { keep }, why: whyText(j) });
-    await setRun(pool, run.run_id, { round, classes_count: j.decisions.length });
-    await tell(coreApi, run, `**2D classes of ${s.job} judged (round ${round} of ${ROUNDS}):** Select 2D ${d.job && d.job.uid ? d.job.uid : ''} is queued with classes ${keep.join(', ')}.\n\n${decisionsText(j)}`);
-    return `select2d queued (${keep.length} classes)`;
+  if (s.kind === 'subset') {
+    await startStage(coreApi, run, plan, 'A', s.job, SUBSET_COUNT, true);
+    return 'stage A started on the subset';
   }
   if (s.kind === 'select2d') {
-    if (Number(run.round || 0) >= ROUNDS) {
-      await setRun(pool, run.run_id, { state: 'done', note: `final selection ${s.job}` });
-      await doneRun(coreApi, uid, run.run_id, `final selection ${s.job}`);
-      const sel = await cryoCall(coreApi, uid, 'GET', `/external/cryosparc/projects/${project}/jobs/${s.job}/results`).catch(() => null);
-      const n = sel && (sel.results || sel).counts ? ((sel.results || sel).counts.particlesSelected ?? (sel.results || sel).counts.particles) : null;
-      await tell(coreApi, run, `**cryoSPARC run finished:** the final particle set is Select 2D ${s.job} in ${project} ${workspace || ''}${n !== null && n !== undefined ? ` (${fmtInt(Number(n))} particles)` : ''}. Next would be ab initio; ask me if you want it.`);
-      return 'done';
-    }
-    const params = run.classes_count ? { classes: Number(run.classes_count) } : {};
-    const d = await queue(coreApi, uid, run.run_id, { type: 'class2d', inputs: { particles: s.job }, params });
-    await tell(coreApi, run, `**Second 2D Classification queued:** ${d.job && d.job.uid ? d.job.uid : ''} on the particles kept in ${s.job}${params.classes ? `, ${params.classes} classes` : ''}. I will judge its classes when it is done.`);
-    return 'class2d queued';
+    if (plan.stage === 'A') return fromParticles(coreApi, run, plan, 'B', s.job, await countOf(coreApi, uid, project, s.job));
+    await setRun(pool, run.run_id, { state: 'done', note: `final selection ${s.job}` });
+    await doneRun(coreApi, uid, run.run_id, `final selection ${s.job}`);
+    const n = await countOf(coreApi, uid, project, s.job);
+    await tell(coreApi, run, `**cryoSPARC run finished:** the final particle set is Select 2D ${s.job} in ${project} ${workspace || ''}${n !== null ? ` (${fmtInt(n)} particles)` : ''}. Next would be ab initio; ask me if you want it.`);
+    return 'done';
   }
-  return `nothing to do for ${s.kind}`;
+  if (s.kind !== 'class2d') return `nothing to do for ${s.kind}`;
+
+  // A 2D ended: a run that began with the person's own 2D job starts stage A on it.
+  const stage = s.stage === 'B' || s.stage === 'A' ? s.stage : (plan.stage || 'A');
+  if (!plan[stage]) { plan.stage = stage; plan[stage] = { iteration: 0, best: null, bestParams: null, params: s.params || {}, tried: [], noGain: 0, onSubset: false, particlesJob: null, restoring: false }; }
+  const st = plan[stage];
+  // a wake-up for a stage that has ended, or for an iteration already handled, changes nothing
+  const itNo = Number.isFinite(Number(s.iteration)) ? Number(s.iteration) : null;
+  if (st.job === s.job && st.closed) return `stage ${stage} of ${s.job} has ended: nothing done`;
+  if (st.job === s.job && itNo !== null && st.lastIteration && itNo <= st.lastIteration) return `iteration ${itNo} of ${s.job} was handled: nothing done`;
+  st.iteration += 1;
+  st.job = s.job; st.n = s.n; st.lastIteration = itNo;
+  // stage A removes junk only: a faint particle class may be a rare view and is kept (the guide's advice for curation)
+  const j = await judge(coreApi, uid, project, s.job, { lenient: stage === 'A' });
+  await saveDecisions(pool, uid, run.run_id, j);
+  const m = measure(j);
+  const gain = gainOf(stage, m, st.best);
+  const ranWith = s.params && typeof s.params === 'object' ? s.params : st.params;
+  if (gain) { st.best = m; st.bestParams = ranWith; st.bestKeep = j.decisions.filter(x => x.kept).map(x => x.number); st.bestWhy = whyText(j); st.noGain = 0; } else st.noGain += 1;
+
+  // Stop the stage? (restoring: this was the rerun with the best settings)
+  const info = await runInfo(coreApi, uid, run.run_id);
+  if (info && info.status && info.status !== 'running') {
+    await setRun(pool, run.run_id, { state: info.status === 'done' ? 'done' : 'stopped', note: `run ${info.status} in cryoEM` });
+    return `run ${info.status} in cryoEM: nothing queued`;
+  }
+  const usedH = info && info.limits && Number.isFinite(Number(info.limits.gpuHoursUsed)) ? Number(info.limits.gpuHoursUsed) : (plan.gpuSeconds || 0) / 3600;
+  const maxH = Math.min(MAX_GPU_HOURS, info && info.limits && Number(info.limits.maxGpuHours) > 0 ? Number(info.limits.maxGpuHours) : MAX_GPU_HOURS);
+  const move = st.restoring ? null : nextMove(stage, st.best || m, st.bestParams || ranWith, st.tried);
+  let stopWhy = null;
+  if (st.restoring) stopWhy = 'the best settings are back';
+  else if (st.noGain >= NO_GAIN_STOP) stopWhy = `${NO_GAIN_STOP} iterations in a row without a significant gain`;
+  else if (st.iteration >= MAX_ITER) stopWhy = `the limit of ${MAX_ITER} iterations`;
+  else if (usedH >= maxH) stopWhy = `the GPU time limit (${maxH} h; ${usedH.toFixed(1)} h used)`;
+  else if (!move) stopWhy = 'no setting left to try';
+  const head = `**2D stage ${stage}, iteration ${st.iteration} (${s.job}):** ${mText(m)}. ${gain ? `Better: ${gain}.` : 'No significant gain.'}`;
+  await logIteration(pool, run, { stage, iteration: st.iteration, job: s.job, params: ranWith, metrics: m, gain, decision: stopWhy ? 'stop' : 'iterate', reason: stopWhy || (move && move.why), gpuSeconds: s.gpuSeconds });
+
+  if (!stopWhy) {
+    st.tried.push(move.key);
+    st.params = move.params;
+    const reason = `Stage ${stage}, iteration ${st.iteration + 1}: ${mText(m)}. Change: ${paramsText(move.change)}, because ${move.why}.`;
+    await iterate(coreApi, uid, run.run_id, s.n, { params: move.change, reason: reason.slice(0, 2000), stage });
+    await savePlan(pool, run, plan);
+    await tell(coreApi, run, `${head}\nNext: the same job again with ${paramsText(move.change)}, because ${move.why}.`);
+    return `iterate ${stage}${st.iteration + 1}`;
+  }
+  // The stage ends. The job holds the last iteration: when that is significantly worse than the best, it runs once
+  // more with the best settings (a last result within the noise of the best is kept as it is).
+  if (!st.restoring && st.best && st.best !== m && st.bestParams && worseThan(m, st.best)) {
+    const back = Object.fromEntries(Object.keys({ ...ranWith, ...st.bestParams }).map(k => [k, st.bestParams[k] === undefined ? null : st.bestParams[k]]));
+    st.restoring = true; st.params = st.bestParams;
+    await iterate(coreApi, uid, run.run_id, s.n, { params: back, reason: `Stage ${stage} ends (${stopWhy}); the job runs once more with the best settings found: ${paramsText(st.bestParams)}.`, stage });
+    await savePlan(pool, run, plan);
+    await tell(coreApi, run, `${head}\nStage ${stage} ends (${stopWhy}). The best result was an earlier iteration, so the job runs once more with those settings: ${paramsText(st.bestParams)}.`);
+    return `restore best ${stage}`;
+  }
+  // Stage A tuned on a subset: the full particle set with the best settings, as a new job of stage A.
+  if (stage === 'A' && st.onSubset && plan.fullParticlesJob) {
+    const params = st.bestParams || ranWith;
+    plan.A = { iteration: 0, best: null, bestParams: null, params, tried: MOVES.A.map(x => x.key), noGain: 0, onSubset: false, particlesJob: plan.fullParticlesJob, restoring: true, tuned: true };
+    const d = await queue(coreApi, uid, run.run_id, { type: 'class2d', inputs: { particles: plan.fullParticlesJob }, params, stage: 'A', reason: `Stage A tuned on a subset (${stopWhy}); now all ${fmtInt(plan.fullParticles)} particles with the best settings: ${paramsText(params)}.` });
+    await savePlan(pool, run, plan);
+    await tell(coreApi, run, `${head}\nStage A tuning ends (${stopWhy}). ${d.job && d.job.uid ? d.job.uid : 'A 2D job'} now runs on all ${fmtInt(plan.fullParticles)} particles of ${plan.fullParticlesJob} with the best settings: ${paramsText(params)}.`);
+    return 'stage A on the full set';
+  }
+  const keep = j.decisions.filter(x => x.kept).map(x => x.number);
+  st.closed = true;
+  if (!keep.length) {
+    await stopWith(coreApi, run, `${head}\n**cryoSPARC run stopped:** I kept none of the 2D classes of ${s.job}, so nothing more was queued.\n\n${decisionsText(j)}`, `no class kept in ${s.job}`);
+    return 'stopped: no class kept';
+  }
+  const d = await queue(coreApi, uid, run.run_id, { type: 'select2d', inputs: { classes: s.job }, params: { keep }, why: whyText(j) });
+  await savePlan(pool, run, plan);
+  await tell(coreApi, run, `${head}\nStage ${stage} ends (${stopWhy}). Select 2D ${d.job && d.job.uid ? d.job.uid : ''} is queued with classes ${keep.join(', ')}${stage === 'A' ? '; stage B follows on the kept particles' : '; it is the final selection'}.\n\n${decisionsText(j)}`);
+  return `select2d ${stage}`;
 }
 
 let working = false;
@@ -361,4 +560,4 @@ function schedule(coreApi) {
   setTimeout(() => work(coreApi).catch(() => {}), 20000).unref();
 }
 
-module.exports = { judge, decide, decisionsText, whyText, saveDecisions, remember, receive, handle, work, schedule, runOf, ROUNDS, JUDGE_RULES };
+module.exports = { judge, decide, decisionsText, whyText, saveDecisions, remember, receive, handle, work, schedule, runOf, measure, gainOf, nextMove, initialParams, MOVES, MAX_ITER, JUDGE_RULES };

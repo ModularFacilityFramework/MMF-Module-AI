@@ -456,7 +456,7 @@ function ready() {
     const p = parse(content);
     const dir = path.join(READY_DIR, f.slice(0, -3));
     const files = fs.existsSync(dir) ? fs.readdirSync(dir).filter(x => FILE_RE.test(x)).sort().map(x => ({ name: x, content: fs.readFileSync(path.join(dir, x), 'utf8') })) : [];
-    return { name: p.name, description: p.description, content, files, tag: READY_TAGS[p.name] || null, audience: READY_AUDIENCE[p.name] || 'standard' };
+    return { name: p.name, description: p.description, content, files, tag: READY_TAGS[p.name] || (/^cryosparc-job-/.test(p.name) ? 'cryoem' : null), audience: READY_AUDIENCE[p.name] || 'standard' };
   });
 }
 
@@ -472,11 +472,17 @@ function shippedBefore(name, content) {
   return list.includes(require('crypto').createHash('sha256').update(String(content), 'utf8').digest('hex'));
 }
 const AUTO_READY = ['trackball-calibration', 'tem-control-reference', 'beam-centre', 'c2-centring', 'condenser-stigmation', 'parallel-illumination', 'gun-tilt', 'gun-shift', 'objective-aperture', 'vacuum-alignments', 'fine-alignment-carbon'];
+// The ready-made cryoSPARC and cryo-EM skills (tag cryoem) are also kept up to date at start-up while nobody edited
+// them (0.1.193); the cryoSPARC job skills (cryosparc-job-*) are also added when missing, since the AI's runs rely on them.
+const updateOnly = () => ready().filter(r => r.tag === 'cryoem' && !AUTO_READY.includes(r.name) && !/^cryosparc-job-/.test(r.name)).map(r => r.name);
+const autoAdded = () => [...AUTO_READY, ...ready().filter(r => /^cryosparc-job-/.test(r.name)).map(r => r.name)];
 async function addMissingReady(pool) {
   const added = [];
   const updated = [];
-  for (const name of AUTO_READY) {
-    const r = ready().find(x => x.name === name);
+  const only = updateOnly();
+  const all = ready();
+  for (const name of [...autoAdded(), ...only]) {
+    const r = all.find(x => x.name === name);
     if (!r) continue;
     const [had] = await pool.query('SELECT id, content, enabled FROM ai_skills WHERE name = ?', [name]);
     if (had) {
@@ -488,17 +494,21 @@ async function addMissingReady(pool) {
       const ours = auto || shippedBefore(name, had.content);
       // a newer reference file alone also updates an automatic copy (never a copy a person saved)
       const key = list => JSON.stringify([...(list || [])].map(f => [f.name, f.content]).sort((p, q) => (p[0] < q[0] ? -1 : 1)));
-      const filesDiffer = auto && key(await pool.query('SELECT name, content FROM ai_skill_files WHERE skill_id = ?', [had.id])) !== key(r.files);
+      // (also a copy a person added from the list word for word and never saved since: its only version is that "create")
+      const [n] = await pool.query('SELECT COUNT(*) AS n FROM ai_skill_versions WHERE skill_id = ?', [had.id]);
+      const untouched = auto || (ours && last && last.action === 'create' && Number(n.n) === 1);
+      const filesDiffer = untouched && key(await pool.query('SELECT name, content FROM ai_skill_files WHERE skill_id = ?', [had.id])) !== key(r.files);
       if ((ours && had.content !== r.content) || filesDiffer) {
         await save(pool, had.id, { content: r.content, files: r.files, tag: r.tag, audience: r.audience, enabled: Boolean(had.enabled), versionNote: 'updated automatically (newer ready-made version)' }, null);
         updated.push(name);
       }
       continue;
     }
+    if (only.includes(name)) continue; // never added by itself: an administrator adds it on Setup -> Skills
     const [gone] = await pool.query("SELECT id FROM ai_skill_audit WHERE skill = ? AND action = 'delete' LIMIT 1", [name]);
     if (gone) continue;
     try {
-      await save(pool, 0, { content: r.content, files: r.files, tag: r.tag, audience: r.audience, enabled: true, versionNote: 'added automatically (ready-made instrument skill)' }, null);
+      await save(pool, 0, { content: r.content, files: r.files, tag: r.tag, audience: r.audience, enabled: true, versionNote: `added automatically (ready-made ${/^cryosparc-job-/.test(name) ? 'cryoSPARC job' : 'instrument'} skill)` }, null);
       added.push(name);
     } catch (err) {
       if (err.code !== 'name_taken') throw err; // added meanwhile by another start

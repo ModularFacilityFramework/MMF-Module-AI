@@ -136,7 +136,8 @@ module.exports = function buildTestRouter(coreApi) {
     const rows = r => (Array.isArray(r) && Array.isArray(r[0]) ? r[0] : r);
     const events = rows(await coreApi.pool.query('SELECT event_key, state, tries, note, received_at, handled_at FROM ai_cryo_run_events WHERE run_id = ? ORDER BY id', [run.run_id]));
     const decisions = rows(await coreApi.pool.query('SELECT project, job, class_number, kept, verdict, clarity, particles, resolution_a, reason FROM ai_cryo_class_decisions WHERE run_id = ? ORDER BY id', [run.run_id]));
-    return { asUser: user.username, run, events, decisions };
+    const iterations = rows(await coreApi.pool.query('SELECT stage, iteration, job, params, metrics, gain, decision, reason, gpu_seconds, created_at FROM ai_cryo_iterations WHERE run_id = ? ORDER BY id', [run.run_id]));
+    return { asUser: user.username, run, events, iterations, decisions };
   })().then(out => res.json(out)).catch(err => reply(res, err)));
 
   async function ask(req, b) {
