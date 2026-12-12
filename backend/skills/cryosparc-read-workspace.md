@@ -43,7 +43,8 @@ examples:
    proposed starting point, as cryoSPARC may lack those fields. Say also that a cleared early job (import, motion) means later jobs must be rebuilt from the movies if
    their own outputs go too.
 5. **Answer** in this order, short:
-   - **Where**: project, owner, folder, datasets (name and movies);
+   - **Where**: project, its MFF project (number and title), MFF owner (say when it is only proposed, and whether the
+     classification is validated), folder, datasets (name and movies);
    - **What was done**: the main chain in one or two lines with the counts (exposures -> picks -> particles);
    - **Best map**: job, resolution (loose and no mask), Nyquist, cFAR and what it says;
    - **Problems**: orientation, a resolution stuck at Nyquist, few particles kept, failed jobs that matter;

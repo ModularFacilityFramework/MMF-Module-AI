@@ -1154,7 +1154,7 @@ TOOLS.push(MICROSCOPE_TOOL, CAMERA_TOOL, BOX_TOOL);
 TOOLS.push(...JOB_TOOLS);
 
 // --- One project and one workspace in one go (CryoEM 0.1.135) ----------------------------------
-// GET /external/cryosparc/classification?project=  (datasets, people, proposed owner) and
+// GET /external/cryosparc/classification?project=  (datasets, people, MFF owner, validated, MFF project) and
 // GET /external/cryosparc/projects/:p/workspaces/:w/summary  (every job: inputs, changed settings,
 // counts, FSC, cFAR, files on disk). CryoEM decides what the person may see: a project not shared
 // with them answers 404.
@@ -1233,15 +1233,45 @@ function summaryHead(s, cleared) {
     (s.problems || []).length ? `Problems: ${s.problems.join('; ')}` : ''
   ].filter(Boolean).join('\n');
 }
-function classificationText(c) {
+// The MFF side of a project (CryoEM 0.1.137 / 0.1.146): the owner set by hand or proposed, the
+// validated mark, and the linked MFF project, read with core's membership check for this person.
+const mffProjectIdOf = c => c.mffProjectId ?? (c.mffProject && c.mffProject.id) ?? null;
+async function mffSide(c, ctx) {
+  const api = ctx.coreApi || {};
+  const out = { ownerLabel: null, project: undefined };
+  const u = c.owner && c.owner.mffUsername;
+  if (u) {
+    const users = typeof api.listUsers === 'function' ? await api.listUsers().catch(() => []) : [];
+    const x = (users || []).find(y => String(y.username).toLowerCase() === String(u).toLowerCase());
+    const name = x ? [x.first_name, x.last_name].filter(Boolean).join(' ') : '';
+    out.ownerLabel = name ? `${name} (${x.username})` : u;
+  }
+  const id = mffProjectIdOf(c);
+  if (id !== null && id !== undefined && api.projects && typeof api.projects.get === 'function') {
+    out.project = await api.projects.get(ctx.userId, id).catch(() => null);
+  }
+  return out;
+}
+function mffProjectText(c, m) {
+  if (!('mffProjectId' in c) && !('mffProject' in c)) return ''; // CryoEM before 0.1.146
+  const id = mffProjectIdOf(c);
+  if (id === null || id === undefined) return 'MFF project: not linked';
+  if (m.project === undefined) return `MFF project: id ${id} (its number and title cannot be read here)`;
+  if (!m.project) return 'MFF project: linked to one you are not a member of (its number and title are not shown)';
+  return `MFF project: ${m.project.number ?? m.project.id}${m.project.title ? ` "${m.project.title}"` : ''}${m.project.archived ? ' (archived)' : ''}`;
+}
+function classificationText(c, m = {}) {
   const who = x => (x.login || x.name ? `${x.name || x.login}${x.login && x.name ? ` (${x.login})` : ''}` : 'name not available');
   const people = (c.people || []).map(x => L(who(x), x.level, x.mffUsername ? `MFF ${x.mffUsername}` : 'no MFF account matched')).join('; ');
   const owner = (c.people || []).find(x => x.level === 'owner');
   return [
     `Project ${c.uid}${c.title ? ` "${c.title}"` : ''}: ${L(c.state, c.createdAt && `made ${formatDate(c.createdAt)}`, `classification ${c.classification}`)}`,
     c.folderId !== null && c.folderId !== undefined ? `Folder: cryoSPARC tab folder ${c.folderId} (the path is not shown)` : 'Folder: not recorded',
-    `Owner in cryoSPARC: ${owner ? `${who(owner)}${owner.mffUsername ? ` (MFF ${owner.mffUsername})` : ''}` : 'not recorded'}`
-      + (c.proposedOwner ? `; proposed MFF owner: ${c.proposedOwner.mffUsername || c.proposedOwner.login}${c.ownerWhy ? ` (${c.ownerWhy})` : ''}` : ''),
+    mffProjectText(c, m),
+    'owner' in c || 'validated' in c
+      ? `MFF owner: ${c.owner && c.owner.mffUsername ? `${m.ownerLabel || c.owner.mffUsername} (${c.owner.how === 'set by hand' ? 'set by hand' : 'proposed, not confirmed'})` : 'not set'}; ${c.validated ? 'classification validated' : 'classification not validated yet'}`
+      : (c.proposedOwner ? `Proposed MFF owner: ${c.proposedOwner.mffUsername || c.proposedOwner.login}${c.ownerWhy ? ` (${c.ownerWhy})` : ''}` : ''),
+    `Owner in cryoSPARC: ${owner ? `${who(owner)}${owner.mffUsername ? ` (MFF ${owner.mffUsername})` : ''}` : 'not recorded'}`,
     people ? `People: ${people}` : '',
     `Datasets: ${(c.datasets || []).length ? c.datasets.map(d => `id ${d.id} ${d.name}${d.match === 'proposal' ? ' (proposed match)' : ''}`).join('; ') : 'none matched'}`,
     (c.imports || []).length ? `Imports: ${c.imports.map(i => L(`${i.job} (${(i.workspaces || []).join(', ')})`, i.folderName && `folder ${i.folderName}`,
@@ -1253,12 +1283,12 @@ TOOLS.push({
   ...ro,
   key: 'cryosparc_project_summary',
   name: 'cryoSPARC: project and workspace summary',
-  what: 'Reads where a cryoSPARC project is (owner, people, folder, the raw data datasets it came from) and, for one workspace, every job in one go: inputs, changed settings, counts, map resolution (loose and no mask), Nyquist, cFAR and whether its files are still on disk. Through the CryoEM module, with the person\'s own rights.',
+  what: 'Reads where a cryoSPARC project is (its MFF project, MFF owner and whether that is validated, people, folder, the raw data datasets it came from) and, for one workspace, every job in one go: inputs, changed settings, counts, map resolution (loose and no mask), Nyquist, cFAR and whether its files are still on disk. Through the CryoEM module, with the person\'s own rights.',
   example: 'Where is P12 and what was done in W3?',
   sees: 'Only projects cryoSPARC shares with this person (administrators and developers see all).',
   definition: {
     name: 'cryosparc_project_summary',
-    description: 'One cryoSPARC project: owner and people, folder, the raw data datasets (id, name) and import jobs it came from; with a workspace, every job of it: '
+    description: 'One cryoSPARC project: its linked MFF project (number, title), MFF owner (set by hand or proposed) and whether the classification is validated, cryoSPARC owner and people, folder, the raw data datasets (id, name) and import jobs it came from; with a workspace, every job of it: '
       + 'type, status, inputs (job.output), settings changed from the default, counts per output, GSFSC 0.143 loose and no mask, Nyquist, cFAR, and whether its output files are still on disk. '
       + 'Starts with the best map, low cFAR and the jobs whose outputs are gone or present. Use it first for "where is P.. / what was done in W..". Reading files can take up to 2 minutes on a big workspace.',
     parameters: {
@@ -1281,7 +1311,7 @@ TOOLS.push({
     const cls = await call(ctx, 'GET', '/external/cryosparc/classification', { params: { project: p } });
     const c = (cls.projects || []).find(x => String(x.uid).toUpperCase() === p);
     if (!c) return `${p}: not found, or not shared with this person in cryoSPARC.${cls.why ? ` (${cls.why})` : ''}`;
-    const out = [classificationText(c)];
+    const out = [classificationText(c, await mffSide(c, ctx))];
     // Each dataset's size from the Raw data list (the movies when the list gives them).
     const sizes = await Promise.all((c.datasets || []).slice(0, 3).map(d => call(ctx, 'GET', '/external/rawdata/datasets', { params: { search: String(d.name || '').slice(0, 100), limit: 10 } })
       .then(r => (r.datasets || []).find(x => Number(x.id) === Number(d.id))).catch(() => null)));
