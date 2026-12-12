@@ -637,6 +637,48 @@ function leakedLists(text, sources) {
   });
   return out.filter(p => p.trim()).join('\n\n');
 }
+// "Outputs present: J6 through J123" or "the whole chain" when the cryoSPARC summary lists jobs whose outputs are
+// gone: a range over a gone job gets the exception named after it, and a "whole chain / everything else" claim about
+// present files is replaced by the summary's own list of the best map's usable jobs.
+const JOB_LIST = s => (String(s || '').match(/\bJ\d+\b/g) || []);
+function goneOf(sources) {
+  const gone = new Set();
+  let usable = null;
+  for (const src of sources) {
+    const t = String(src);
+    for (const m of t.matchAll(/(?:cleared \(ran, results gone\)|Completed with outputs gone|outputs gone or cleared):\s*([^.\n]*)/g)) JOB_LIST(m[1]).forEach(j => gone.add(j));
+    const u = /usable as inputs \(outputs present\):\s*([^;.\n]*)/.exec(t);
+    if (u && JOB_LIST(u[1]).length) usable = JOB_LIST(u[1]);
+  }
+  return { gone, usable };
+}
+const PRESENT = /\b(?:present|usable|intact|available|on disk|still there|can be used|reusable)\b/i;
+const WHOLE = /\b(?:(?:the )?(?:whole|entire|full|complete) (?:main )?(?:chain|pipeline|workspace)|everything else|all (?:the )?(?:other|remaining|rest)(?: jobs)?|all the rest|the rest of the (?:jobs|chain))\b/i;
+const RANGE = /\bJ(\d+)\s*(?:through|thru|to|up to|until|till|–|—|-|\.\.\.?|…)\s*J(\d+)\b/gi;
+function goneRanges(text, sources) {
+  const { gone, usable } = goneOf(sources);
+  if (!gone.size) return String(text);
+  const goneNums = [...gone].map(j => Number(j.slice(1))).sort((x, y) => x - y);
+  return String(text).split('\n').map((line) => {
+    const lead = (/^\s*(?:[-*]|\d+[.)])?\s*(?:\*\*[^*\n]+\*\*:?\s*)?/.exec(line) || [''])[0];
+    const head = lead.replace(/[*_]/g, '');
+    const parts = line.slice(lead.length).split(/(?<=[.!?])(?<!\b(?:e\.g|i\.e|etc|vs|cf|approx)\.)\s+(?=[A-Z*(])/);
+    const fixed = parts.map((x) => {
+      if (!PRESENT.test(`${head} ${x}`)) return x;
+      if (WHOLE.test(x) && usable) {
+        return head.trim() ? `on the best map's chain, ${usable.join(', ')} (outputs gone: ${[...gone].join(', ')}).`
+          : `Usable as inputs on the best map's chain (outputs present): ${usable.join(', ')}; outputs gone: ${[...gone].join(', ')}.`;
+      }
+      return x.replace(RANGE, (m, a, b2) => {
+        const lo = Math.min(Number(a), Number(b2));
+        const hi = Math.max(Number(a), Number(b2));
+        const inside = goneNums.filter(n => n >= lo && n <= hi).map(n => `J${n}`).filter(j => !new RegExp(`\\b${j}\\b`).test(x));
+        return inside.length ? `${m} (except ${inside.join(', ')}, whose outputs are gone)` : m;
+      });
+    });
+    return lead + fixed.join(' ');
+  }).join('\n');
+}
 // "from J52 or J51" when the person named J52: the named job.
 function namedJob(text, question) {
   const named = new Set(String(question || '').toUpperCase().match(/\bJ\d+\b/g) || []);
@@ -1406,6 +1448,7 @@ function startAnswer(coreApi, { user, root, chatId, think, limits, draft = false
         if (level !== 'advanced') t = adminFixesOut(t);
         t = namedJob(t, question);
         if (toolTexts.length) t = leakedLists(t, toolTexts);
+        if (toolTexts.length) t = goneRanges(t, toolTexts);
         if (toolTexts.length) {
           const hay = srcs.join('\n').toLowerCase();
           // A species before "apoferritin" with no record named in the sentence: the word goes ("E. coli apoferritin").
@@ -1571,4 +1614,4 @@ function startAnswer(coreApi, { user, root, chatId, think, limits, draft = false
   return created;
 }
 
-module.exports = { startAnswer, requireReady, DEFAULT_SYSTEM, dateLine, askOf, endsWithQuestion, scopesVerified, scopesUnverified, numberProblems, knownPixels, dropChatter, unknownLinks, stripLinks, unreadQuotes, fixResolutionWords, hideToolNames, unsourcedClaims, noCropClaims, dropToolEcho, adminFixesOut, leakedLists, namedJob, renumber };
+module.exports = { goneRanges, startAnswer, requireReady, DEFAULT_SYSTEM, dateLine, askOf, endsWithQuestion, scopesVerified, scopesUnverified, numberProblems, knownPixels, dropChatter, unknownLinks, stripLinks, unreadQuotes, fixResolutionWords, hideToolNames, unsourcedClaims, noCropClaims, dropToolEcho, adminFixesOut, leakedLists, namedJob, renumber };

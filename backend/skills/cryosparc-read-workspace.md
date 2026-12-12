@@ -52,9 +52,9 @@ examples:
      particle set);
    - **Best map**: job, resolution (loose and no mask), Nyquist, cFAR and what it says;
    - **Problems**: orientation, a resolution stuck at Nyquist, few particles kept, failed jobs that matter;
-   - **Files**: name the jobs that are cleared or whose outputs are gone, then the jobs of the main chain that are
-     present and usable as inputs. Never describe present jobs as a range ("J6 to J123") or as "everything else":
-     gone jobs fall inside such ranges.
+   - **Files**: name the jobs that are cleared or whose outputs are gone, then copy the summary's "Best map's chain,
+     files" list of the jobs usable as inputs, job by job. Never describe present jobs as a range ("J6 to J123"), as
+     "everything else" or as "the whole chain": gone jobs fall inside such ranges.
    One question at the end at most (for example whether to plan a next job). Never plan a job here.
 
 ## Rules
