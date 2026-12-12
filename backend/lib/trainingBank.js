@@ -439,6 +439,23 @@ async function addExample(coreApi, via, caller, body, parts = {}) {
   const inputSha = crypto.createHash('sha256').update(raw.bytes).update(JSON.stringify([clean.label, clean.autoLabel])).digest('hex');
   const [dup] = await pool.query('SELECT id, session_code FROM ai_tb_examples WHERE caller = ? AND area = ? AND task = ? AND input_sha256 = ?', [caller, clean.area, clean.task, inputSha]);
   if (dup && (!given || dup.id === given)) return { status: 200, body: { id: dup.id, area: clean.area, task: clean.task, session: dup.session_code, duplicate: true, stripped } };
+  // A correction: the same image and label, sent before without the program's own answer, now as "corrected" with it.
+  // The example keeps its id, files, label and review; its labelledBy and autoLabel are set in meta.json and the index.
+  if (!dup && clean.labelledBy === 'corrected' && clean.autoLabel) {
+    const bareSha = crypto.createHash('sha256').update(raw.bytes).update(JSON.stringify([clean.label, undefined])).digest('hex');
+    const [old] = await pool.query('SELECT id, session_code, folder, labelled_by FROM ai_tb_examples WHERE caller = ? AND area = ? AND task = ? AND input_sha256 = ?', [caller, clean.area, clean.task, bareSha]);
+    if (old) {
+      const was = old.labelled_by;
+      const file = path.join(old.folder, 'meta.json');
+      const meta = JSON.parse(await fsp.readFile(file, 'utf8'));
+      meta.labelledBy = 'corrected';
+      meta.autoLabel = clean.autoLabel;
+      await fsp.writeFile(`${file}.new`, `${JSON.stringify(meta, null, 2)}\n`, { mode: 0o640 });
+      await fsp.rename(`${file}.new`, file);
+      await pool.query('UPDATE ai_tb_examples SET labelled_by = ?, input_sha256 = ? WHERE id = ?', ['corrected', inputSha, old.id]);
+      return { status: 200, body: { id: old.id, area: clean.area, task: clean.task, session: old.session_code, corrected: true, was, stripped } };
+    }
+  }
   if (given) {
     const [same] = await pool.query('SELECT id FROM ai_tb_examples WHERE id = ?', [given]);
     if (same || dup) throw new BankError(409, 'conflict', dup ? 'This image and label are already in the bank under another id.' : 'An example with this id and other content is already in the bank.');
