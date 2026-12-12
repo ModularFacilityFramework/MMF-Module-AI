@@ -60,7 +60,7 @@ const LIMITS = {
 };
 
 class BankError extends Error {
-  constructor(status, code, message) { super(message); this.status = status; this.code = code; }
+  constructor(status, code, message, retryAfter) { super(message); this.status = status; this.code = code; if (retryAfter) this.retryAfter = retryAfter; }
 }
 const bad = (code, message) => new BankError(400, code, message);
 
@@ -380,23 +380,27 @@ async function fileOf(pool, via, caller, f, where, part) {
 // --- the image helper ----------------------------------------------------------------------------
 
 const SCRIPT = path.join(__dirname, 'training_image.py');
-// Examples are written one at a time, at low CPU priority, whatever the senders do, so a backfill
-// never loads the MFF server; a long wait answers 503 (the senders retry). Previews for the page
-// are not queued behind it.
-const INGEST = { running: 0, waiting: [], max: 1, maxWaiting: 8 };
+// Examples are written at most INGEST.max at a time (one CPU core each for about 0.2 s), at low CPU
+// priority, whatever the senders do, so a backfill never loads the MFF server (96 cores); more wait
+// their turn, and past maxWaiting the answer is 503 busy with Retry-After (the senders pause).
+// Previews for the page are not queued behind it.
+const INGEST = { running: 0, waiting: [], max: 4, maxWaiting: 16, retryAfterS: 5 };
 function ingestSlot() {
   if (INGEST.running < INGEST.max) { INGEST.running += 1; return Promise.resolve(); }
-  if (INGEST.waiting.length >= INGEST.maxWaiting) return Promise.reject(new BankError(503, 'busy', 'The bank is busy writing other examples: retry in a minute.'));
+  if (INGEST.waiting.length >= INGEST.maxWaiting) return Promise.reject(new BankError(503, 'busy', `The bank is busy writing other examples: retry in ${INGEST.retryAfterS} s.`, INGEST.retryAfterS));
   return new Promise(resolve => INGEST.waiting.push(resolve));
 }
 function ingestDone() {
   const next = INGEST.waiting.shift();
   if (next) next(); else INGEST.running -= 1;
 }
+// The image step; ingest jobs wait for a slot first (the wait is given back as waitMs).
 async function py(job, timeoutMs = 180000) {
   if (job.mode !== 'ingest') return runPy(job, timeoutMs);
+  const t0 = Date.now();
   await ingestSlot();
-  try { return await runPy(job, timeoutMs); } finally { ingestDone(); }
+  const waitMs = Date.now() - t0;
+  try { return { ...(await runPy(job, timeoutMs)), waitMs }; } finally { ingestDone(); }
 }
 function runPy(job, timeoutMs) {
   return new Promise((resolve, reject) => {
@@ -427,6 +431,11 @@ function runPy(job, timeoutMs) {
 
 // parts: multipart files from Nucleo, {raw: {path, type}, marked?: {path, type}}, instead of body.raw / body.marked.
 async function addExample(coreApi, via, caller, body, parts = {}) {
+  const t0 = Date.now();
+  const tm = {}; // where the time goes, in ms, given back in every answer (timing_ms)
+  const lap = (k, since) => { tm[k] = (tm[k] || 0) + (Date.now() - since); return Date.now(); };
+  let t = t0;
+  const done = (r) => { r.body.timing_ms = { total: Date.now() - t0, ...tm }; return r; };
   const pool = coreApi.pool;
   const { clean, stripped } = await cleanExample(coreApi, body, via, caller);
   // The sender's own id (a random UUID): a resend with it is the same example.
@@ -438,7 +447,8 @@ async function addExample(coreApi, via, caller, body, parts = {}) {
   // The same image with the same label from the same source is the same example (sent again).
   const inputSha = crypto.createHash('sha256').update(raw.bytes).update(JSON.stringify([clean.label, clean.autoLabel])).digest('hex');
   const [dup] = await pool.query('SELECT id, session_code FROM ai_tb_examples WHERE caller = ? AND area = ? AND task = ? AND input_sha256 = ?', [caller, clean.area, clean.task, inputSha]);
-  if (dup && (!given || dup.id === given)) return { status: 200, body: { id: dup.id, area: clean.area, task: clean.task, session: dup.session_code, duplicate: true, stripped } };
+  t = lap('checks', t);
+  if (dup && (!given || dup.id === given)) return done({ status: 200, body: { id: dup.id, area: clean.area, task: clean.task, session: dup.session_code, duplicate: true, stripped } });
   // A correction: the same image and label, sent before without the program's own answer, now as "corrected" with it.
   // The example keeps its id, files, label and review; its labelledBy and autoLabel are set in meta.json and the index.
   if (!dup && clean.labelledBy === 'corrected' && clean.autoLabel) {
@@ -453,7 +463,7 @@ async function addExample(coreApi, via, caller, body, parts = {}) {
       await fsp.writeFile(`${file}.new`, `${JSON.stringify(meta, null, 2)}\n`, { mode: 0o640 });
       await fsp.rename(`${file}.new`, file);
       await pool.query('UPDATE ai_tb_examples SET labelled_by = ?, input_sha256 = ? WHERE id = ?', ['corrected', inputSha, old.id]);
-      return { status: 200, body: { id: old.id, area: clean.area, task: clean.task, session: old.session_code, corrected: true, was, stripped } };
+      return done({ status: 200, body: { id: old.id, area: clean.area, task: clean.task, session: old.session_code, corrected: true, was, stripped } });
     }
   }
   if (given) {
@@ -463,20 +473,29 @@ async function addExample(coreApi, via, caller, body, parts = {}) {
   const r = await root(pool);
   const id = given || crypto.randomUUID();
   const dir = path.join(r, clean.area, ...clean.task.split('/'), id);
+  t = lap('checks', t);
   await fsp.mkdir(dir, { recursive: true, mode: 0o750 }).catch((err) => { throw new BankError(503, 'root_unusable', `The training-data folder cannot be written (${err.code}); see Setup -> Training bank.`); });
+  // The incoming files wait on the server's local disc (private, removed at once), not in the bank's folder,
+  // so the bank's file system only gets the finished files.
+  let work = null;
   try {
-    const inRaw = path.join(dir, '.in-raw');
+    work = await fsp.mkdtemp(path.join(require('os').tmpdir(), 'mff-ai-bank-'));
+    const inRaw = path.join(work, 'in-raw');
     await fsp.writeFile(inRaw, raw.bytes, { mode: 0o600 });
     let inMarked = null;
-    if (marked) { inMarked = path.join(dir, '.in-marked'); await fsp.writeFile(inMarked, marked.bytes, { mode: 0o600 }); }
+    if (marked) { inMarked = path.join(work, 'in-marked'); await fsp.writeFile(inMarked, marked.bytes, { mode: 0o600 }); }
+    t = lap('files', t);
     const img = await py({ mode: 'ingest', raw: inRaw, rawType: raw.type, marked: inMarked, markedType: marked && marked.type, blank: clean.blank, label: clean.label, outDir: dir });
-    await fsp.rm(inRaw, { force: true });
-    if (inMarked) await fsp.rm(inMarked, { force: true });
+    tm.queue = img.waitMs;
+    t = lap('image', t + img.waitMs);
+    await fsp.rm(work, { recursive: true, force: true });
     labelInside(clean.label, img.raw.width, img.raw.height, 'label');
     if (clean.autoLabel) labelInside(clean.autoLabel, img.raw.width, img.raw.height, 'autoLabel');
     const rawFile = path.join(dir, img.raw.file);
     const rawBytes = await fsp.readFile(rawFile);
+    t = lap('files', t);
     const session = await sessionCode(pool, clean.app, clean.sessionKey);
+    t = lap('db', t);
     const meta = {
       schemaVersion: SCHEMA_VERSION,
       id,
@@ -499,6 +518,7 @@ async function addExample(coreApi, via, caller, body, parts = {}) {
       review: { status: 'unchecked', date: null }
     };
     await fsp.writeFile(path.join(dir, 'meta.json'), `${JSON.stringify(meta, null, 2)}\n`, { mode: 0o640 });
+    t = lap('files', t);
     const classes = clean.label.classes || [...new Set([...(clean.label.points || []), ...(clean.label.boxes || [])].map(x => x.class).filter(Boolean))];
     await pool.query(`INSERT INTO ai_tb_examples (id, schema_version, area, task, source_app, source_version, via, caller, instrument, session_code, day,
       label_kind, label_classes, labelled_by, raw_file, raw_type, width, height, channels, bit_depth, dtype, raw_bytes, raw_sha256, input_sha256, stripped_json, folder)
@@ -512,10 +532,13 @@ async function addExample(coreApi, via, caller, body, parts = {}) {
         await pool.query('DELETE FROM ai_tb_uploads WHERE id = ?', [f.upload.id]);
       }
     }
-    return { status: 201, body: { id, area: clean.area, task: clean.task, session, stripped, files: [img.raw.file, 'marked.jpg', 'meta.json'] } };
+    lap('db', t);
+    return done({ status: 201, body: { id, area: clean.area, task: clean.task, session, stripped, files: [img.raw.file, 'marked.jpg', 'meta.json'] } });
   } catch (err) {
     await fsp.rm(dir, { recursive: true, force: true }).catch(() => {});
     throw err;
+  } finally {
+    if (work) await fsp.rm(work, { recursive: true, force: true }).catch(() => {});
   }
 }
 

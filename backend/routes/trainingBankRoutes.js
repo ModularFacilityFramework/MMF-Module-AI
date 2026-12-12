@@ -23,7 +23,11 @@ const bank = require('../lib/trainingBank');
 
 function answer(res, err) {
   if (res.headersSent) { res.end(); return; }
-  if (err instanceof bank.BankError || (err.status && err.code)) { res.status(err.status).json({ error: err.message, code: err.code }); return; }
+  if (err instanceof bank.BankError || (err.status && err.code)) {
+    if (err.retryAfter) res.set('Retry-After', String(err.retryAfter));
+    res.status(err.status).json({ error: err.message, code: err.code, ...(err.retryAfter ? { retry_after_s: err.retryAfter } : {}) });
+    return;
+  }
   console.error(`[ai] training bank request failed: ${err.code || err.name}: ${err.message}`);
   res.status(500).json({ error: 'Something went wrong in the AI module.', code: 'internal' });
 }
