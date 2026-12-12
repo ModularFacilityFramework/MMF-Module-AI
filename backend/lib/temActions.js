@@ -1,0 +1,41 @@
+// TemControl's action types (Thermo Fisher Tundra), the one list every TemControl live skill uses: "actions:
+// temcontrol" in a skill with "values: model" stands for all of them. For each: the unit of its numbers (none: it
+// takes no numbers), whether it takes two (xy), the field it needs, whole steps only (integer), and its hard limit.
+// The limits are safety rails: a skill may narrow them, never widen them, and TemControl checks its own as well.
+// risk: the reply must name the action's risk (a reply without it is refused).
+// needs 'vacuum': refused when the turn says the column vacuum is not ready (state or measurements
+// column_vacuum_ready: false, or the readings text says the vacuum is not ready), whatever the model thinks.
+// What each action does, when to use it, what to check, its risks and how to undo it: the ready-made skill
+// tem-control-reference (backend/skills/tem-control-reference.md), given to every session of a TemControl skill.
+const TEM_ACTIONS = {
+  beam_shift: { unit: 'px', xy: true },                                                  // and max_step_px
+  beam_shift_m: { unit: 'm', xy: true, limit: { min: -2e-6, max: 2e-6 } },
+  beam_shift_set: { unit: 'm', xy: true, limit: { min: -1e-5, max: 1e-5 } },
+  exposure: { unit: 'ms', limit: { min: 0.1, max: 400 } },
+  intensity_change: { unit: 'fraction', limit: { min: -0.02, max: 0.02 } },
+  intensity_set: { unit: 'fraction', limit: { min: 0, max: 1 } },
+  spot_size_step: { unit: 'steps', integer: true, limit: { min: -3, max: 3 } },
+  spot_size_set: { unit: 'index', integer: true, limit: { min: 1, max: 11 } },
+  focus_change: { unit: 'm', limit: { min: -5e-6, max: 5e-6 } },
+  magnification_step: { unit: 'steps', integer: true, limit: { min: -3, max: 3 } },
+  stigmator_change: { unit: 'fraction', xy: true, limit: { min: -0.05, max: 0.05 }, fields: ['Condenser', 'Objective', 'Diffraction'] },
+  stage_move: { unit: 'm', xy: true, limit: { min: -2e-5, max: 2e-5 }, risk: true },
+  open_column_valves: { risk: true, needs: 'vacuum' },                                    // refused when the vacuum is not ready
+  close_column_valves: { risk: true },
+  blank_beam: {},
+  unblank_beam: {},
+  insert_screen: {},
+  retract_screen: { risk: true },
+  insert_beam_stopper: {},
+  retract_beam_stopper: {},
+  normalize_all: { risk: true }
+};
+// Why the turn says the column vacuum is not ready, or null.
+function vacuumNotReady(t) {
+  const flag = [t.state && t.state.column_vacuum_ready, t.measurements && t.measurements.column_vacuum_ready].find(v => v !== undefined && v !== null);
+  if (flag === false || flag === 'false' || flag === 0) return 'the instrument reports column_vacuum_ready false';
+  const m = /vacuum[^\n.;]{0,40}?\b(not ready|not ok|bad|fault|error|interlock)/i.exec(String(t.text || ''));
+  return m ? `the readings say "${m[0].trim()}"` : null;
+}
+
+module.exports = { TEM_ACTIONS, TEM_ALL: 'temcontrol', REFERENCE_SKILL: 'tem-control-reference', vacuumNotReady };

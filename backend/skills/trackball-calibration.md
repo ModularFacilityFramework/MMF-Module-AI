@@ -3,11 +3,7 @@ name: trackball-calibration
 description: Live camera skill for TemControl. The AI finds the beam on the Flucam picture by itself (opening valves, unblanking, inserting the screen, retracting the beam stopper, exposure, intensity, spot size, magnification), centres it and makes at least two measured beam-shift moves to calibrate the trackball at the given magnification.
 live: true
 values: model
-actions: beam_shift, beam_shift_m, beam_shift_set, exposure, intensity_change, intensity_set, spot_size_step, spot_size_set, focus_change, magnification_step, stigmator_change, stage_move, open_column_valves, close_column_valves, blank_beam, unblank_beam, insert_screen, retract_screen, insert_beam_stopper, retract_beam_stopper, normalize_all
-units: beam_shift=px, beam_shift_m=m, beam_shift_set=m, exposure=ms, intensity_change=fraction, intensity_set=fraction, spot_size_step=steps, spot_size_set=index, focus_change=m, magnification_step=steps, stigmator_change=fraction, stage_move=m
-action_limits: beam_shift_m=2e-6, exposure=0.1..400, intensity_change=0.02, spot_size_step=-3..3, stigmator_change=0.05, stage_move=2e-5
-action_fields: stigmator_change=Condenser|Objective|Diffraction
-xy_actions: beam_shift, beam_shift_m, beam_shift_set, stigmator_change, stage_move
+actions: temcontrol
 done_check: beam_shift 2 30
 moves: beam_shift=centroid
 target: screen_centre

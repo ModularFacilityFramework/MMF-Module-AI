@@ -27,6 +27,7 @@ const gens = require('./generations');
 const { getLimits, MB } = require('./limits');
 const { requireReady, dateLine } = require('./answer');
 const { JobError } = require('./jobs');
+const { TEM_ACTIONS, TEM_ALL, REFERENCE_SKILL, vacuumNotReady } = require('./temActions');
 
 const IDLE_MS = 10 * 60 * 1000;
 const MAX_SESSIONS = 8;
@@ -64,9 +65,17 @@ const round = (v, n = 1) => Math.round(v * 10 ** n) / 10 ** n;
 //   min_confidence: 0.5
 //   reply_form: schema                                   schema (a JSON schema) or regex (the same fields forced as
 //                                                        one compact line, no padding): how vLLM forces the reply
+//   actions: temcontrol, ...                             (values: model) "temcontrol" stands for every TemControl
+//                                                        action (lib/temActions.js), with its unit, two numbers or
+//                                                        one, field and hard limits; the skill may narrow a limit,
+//                                                        never widen it
 //   values: model                                        the model gives each action's numbers itself (dx, dy, and a
 //                                                        field where one is listed) instead of a gain on a measured
-//                                                        offset; "none" and "stop" are not offered, only done ends
+//                                                        offset, with a one-line reason (what it expects to see; for
+//                                                        risky TemControl actions also "risk: ..."); "none" and "stop"
+//                                                        are not offered: done ends, and stop_reason "operator" stops
+//                                                        when acting would be unsafe. A skill with any TemControl
+//                                                        action also gets the skill tem-control-reference
 //   units: beam_shift=px, exposure=ms                    the unit of each action's numbers (values: model); an action
 //                                                        with no unit takes no numbers (dx = dy = 0)
 //   action_limits: exposure=0.1..400, stage_move=2e-5    hard limits of dx and dy per action (values: model): "max"
@@ -100,7 +109,8 @@ function pairsOf(v) {
 // Throws an Error with a plain message when a field is wrong (Setup -> Skills shows it).
 function specOf(fields) {
   if (!fields || String(fields.live || '').toLowerCase() !== 'true') return null;
-  const actions = [...new Set([...listOf(fields.actions), 'none', 'stop'])];
+  const listed = listOf(fields.actions);
+  const actions = [...new Set([...listed.flatMap(a => (a === TEM_ALL ? Object.keys(TEM_ACTIONS) : [a])), 'none', 'stop'])];
   if (actions.some(a => !ACTION_RE.test(a))) throw new Error('actions: names of lowercase letters, digits and "_", separated by commas.');
   const moves = pairsOf(fields.moves);
   for (const a of Object.keys(moves)) if (!actions.includes(a)) throw new Error(`moves: "${a}" is not one of the actions.`);
@@ -163,7 +173,25 @@ function specOf(fields) {
   for (const a of [...Object.keys(units), ...Object.keys(actionLimits), ...Object.keys(actionFields)]) {
     if (!actions.includes(a)) throw new Error(`units, action_limits and action_fields: "${a}" is not one of the actions.`);
   }
-  const xyActions = listOf(fields.xy_actions);
+  // TemControl's own actions: unit, xy and field from lib/temActions.js where the skill gives none; their limits
+  // always apply, narrowed by the skill's own (a limit outside them is refused when the skill is read).
+  if (values === 'model') {
+    for (const a of actions) {
+      const t = TEM_ACTIONS[a];
+      if (!t) continue;
+      if (t.unit && !units[a]) units[a] = t.unit;
+      if (t.fields && !actionFields[a]) actionFields[a] = t.fields;
+      if (t.limit) {
+        const own = actionLimits[a];
+        if (own && (own.min < t.limit.min || own.max > t.limit.max)) throw new Error(`action_limits: ${a} may not go beyond TemControl's limit ${t.limit.min}..${t.limit.max}.`);
+        actionLimits[a] = own || { ...t.limit };
+      }
+    }
+  }
+  const xyActions = [...new Set([...listOf(fields.xy_actions), ...(values === 'model' ? actions.filter(a => TEM_ACTIONS[a] && TEM_ACTIONS[a].xy) : [])])];
+  const tem = values === 'model' ? actions.filter(a => TEM_ACTIONS[a]) : [];
+  const riskActions = tem.filter(a => TEM_ACTIONS[a].risk);
+  const integerActions = tem.filter(a => TEM_ACTIONS[a].integer);
   for (const a of xyActions) if (!actions.includes(a)) throw new Error(`xy_actions: "${a}" is not one of the actions.`);
   let doneCheck = null;
   if (fields.done_check) {
@@ -172,7 +200,7 @@ function specOf(fields) {
     doneCheck = { action: m[1], moves: Number(m[2]), degrees: Number(m[3]) };
   }
   if (values === 'model' && replyForm === 'regex') throw new Error('values: model needs reply_form: schema.');
-  const spec = { reply, reply_form: replyForm, values, units, action_limits: actionLimits, action_fields: actionFields, xy_actions: xyActions, done_check: doneCheck, size_check: sizeCheck, size_state: sizeCheck && !sizeCheck['*'] ? sizeState : null, actions, moves, target, image, limits, deadline_s: deadline, thinking, min_confidence: minConfidence, measurements };
+  const spec = { reply, reply_form: replyForm, values, units, action_limits: actionLimits, action_fields: actionFields, xy_actions: xyActions, risk_actions: riskActions, integer_actions: integerActions, temcontrol: tem.length > 0, done_check: doneCheck, size_check: sizeCheck, size_state: sizeCheck && !sizeCheck['*'] ? sizeState : null, actions, moves, target, image, limits, deadline_s: deadline, thinking, min_confidence: minConfidence, measurements };
   if (reply === 'locate') {
     // kinds: the object types the model may name ("unknown" is always allowed)
     // problems: what the model may report about the picture (the system adds its own: see lib/locate.js)
@@ -195,10 +223,11 @@ function replySchema(spec) {
     return {
       type: 'object',
       additionalProperties: false,
-      required: ['observation', 'advice', 'action', 'confidence', 'done', 'stop_reason'],
+      required: ['observation', 'reason', 'risk', 'action', 'advice', 'confidence', 'done', 'stop_reason'],
       properties: {
         observation: { type: 'string' },
-        advice: { type: 'string' },
+        reason: { type: 'string' },
+        risk: { type: 'string' },
         action: {
           type: 'object',
           additionalProperties: false,
@@ -210,9 +239,10 @@ function replySchema(spec) {
             field: { type: 'string', enum: ['', ...fieldValues] }
           }
         },
+        advice: { type: 'string' },
         confidence: { type: 'number' },
         done: { type: 'boolean' },
-        stop_reason: { type: ['string', 'null'], enum: ['done', null] }
+        stop_reason: { type: ['string', 'null'], enum: ['done', 'operator', null] }
       }
     };
   }
@@ -315,6 +345,14 @@ function publicView(s) {
   };
 }
 
+// The TemControl reference (what each action does, its checks, risks and undo) for a skill with TemControl actions:
+// the switched-on copy in Setup -> Skills when there is one for this level (staff may edit it), else the module's own.
+async function referenceOf(pool, level) {
+  try { return skillsLib.parse((await skillsLib.view(pool, level, REFERENCE_SKILL)).content).body; } catch (err) { /* the module's copy */ }
+  const own = skillsLib.ready().find(r => r.name === REFERENCE_SKILL);
+  return own ? skillsLib.parse(own.content).body : null;
+}
+
 // The live skill `name`, switched on and allowed at `level`, with its spec.
 async function liveSkill(pool, level, name) {
   let v;
@@ -325,7 +363,7 @@ async function liveSkill(pool, level, name) {
   let spec;
   try { spec = specOf(p.fields); } catch (err) { throw new JobError(409, 'bad_skill', `The skill ${name} has a wrong live field: ${err.message}`); }
   if (!spec) throw new JobError(409, 'not_live', `The skill ${name} is not a live skill.`);
-  return { name: p.name, description: p.description, body: p.body, spec };
+  return { name: p.name, description: p.description, body: p.body, spec, reference: spec.temcontrol ? await referenceOf(pool, level) : null };
 }
 
 async function open(coreApi, req) {
@@ -469,14 +507,25 @@ Rules:
 - Use the instrument's measurements when it gives them (offsets_px is the measured move to the target, in pixels of
   this frame); otherwise judge from the frame.
 - Keep within each action's limits (action_limits, max_step_px): an action outside them is refused and costs a turn.
+  A px move longer than max_step_px is shortened to max_step_px, in the same direction.
 - If your last action was refused, read the reason and choose differently.
+- "reason": one line, at most 30 words, before the action is made: why this action, then "expect:" what the next
+  frame should show. Example: "Valves closed, vacuum ready. expect: the beam on the screen."
+- "risk": what could go wrong with this action, at most 15 words ("none" only for a harmless one). Required for the
+  actions in limits.risk_actions: without it they are refused. The instrument logs the reason and the risk.
+- Check what the reference says to check first. If a check fails (vacuum not ready, an error in the readings), do
+  not act against it.
+- Compare each new frame with what you expected; if it differs, find out why before going on.
 - "done": true only when the skill's goal is reached; then stop_reason "done".
-- "confidence" from 0 to 1. "observation": at most 15 words. "advice": "" (nobody reads it before the end).
+- Only if every action left would be unsafe (a check failed: vacuum not ready, an error in the readings) or the
+  operator must do something by hand: stop_reason "operator", and say what is wrong and what to do in "advice".
+- "confidence" from 0 to 1. "observation": at most 15 words. "advice": "" unless you stop for the operator.
 - Answer only with the JSON object.`;
 
 function messagesFor(s, t, geo) {
   const valuesMode = s.spec.values === 'model';
-  const sys = `${dateLine(null)}\n\n${valuesMode ? RULES_VALUES : RULES}\n\nThe skill: ${s.skill.name}\n${s.skill.body}`;
+  const ref = valuesMode && s.skill.reference ? `\n\nReference: what each instrument action does, when to use it, what to check first, its risks and how to undo it.\n${s.skill.reference}` : '';
+  const sys = `${dateLine(null)}\n\n${valuesMode ? RULES_VALUES : RULES}\n\nThe skill: ${s.skill.name}\n${s.skill.body}${ref}`;
   const msgs = [{ role: 'system', content: sys }];
   for (const h of s.turns.slice(-HISTORY)) {
     msgs.push({ role: 'user', content: `Turn ${h.turn} (frame not shown again): ${JSON.stringify(h.facts)}` });
@@ -491,7 +540,7 @@ function messagesFor(s, t, geo) {
     target: { x: round(geo.target.x), y: round(geo.target.y), from: geo.target.from },
     offsets_px: Object.fromEntries(Object.entries(geo.offsets).map(([a, o]) => [a, o ? { dx: round(o.dx), dy: round(o.dy), distance: round(Math.hypot(o.dx, o.dy)), of: o.from } : null])),
     limits: valuesMode
-      ? { max_step_px: s.spec.limits.max_step_px, steps_left: Math.max(0, s.spec.limits.max_steps - s.steps), action_limits: s.spec.action_limits, units: s.spec.units, xy_actions: s.spec.xy_actions, fields: s.spec.action_fields }
+      ? { max_step_px: s.spec.limits.max_step_px, steps_left: Math.max(0, s.spec.limits.max_steps - s.steps), action_limits: s.spec.action_limits, units: s.spec.units, xy_actions: s.spec.xy_actions, whole_steps_only: s.spec.integer_actions, risk_actions: s.spec.risk_actions, fields: s.spec.action_fields }
       : { done_px: s.spec.limits.done_px, max_step_px: s.spec.limits.max_step_px, steps_left: Math.max(0, s.spec.limits.max_steps - s.steps) },
     allowed_actions: allowed,
     ...(valuesMode && s.refused ? { your_last_action_refused_by_the_ai_layer: s.refused } : {}),
@@ -526,7 +575,7 @@ function finish(s, t, geo, raw) {
   out.confidence = Math.max(0, Math.min(1, num(r.confidence) ?? 0));
   const type = s.spec.actions.includes(r.action.type) ? r.action.type : null;
   if (!type) { out.stop_reason = 'error'; return out; }
-  if (s.spec.values === 'model') return finishValues(s, r, type, out);
+  if (s.spec.values === 'model') return finishValues(s, r, type, out, t);
   const gain = Math.max(0, Math.min(1, num(r.action.gain) ?? 0));
   if (r.done === true || r.stop_reason === 'done') { out.done = true; out.stop_reason = 'done'; return out; }
   if (MODEL_STOPS.includes(r.stop_reason)) { out.stop_reason = r.stop_reason; return out; }
@@ -570,9 +619,15 @@ function widestAngle(moves) {
   return best;
 }
 
-function finishValues(s, r, type, out) {
+function finishValues(s, r, type, out, t) {
   s.refused = null;
   s.applied = s.applied || [];
+  // One line for the instrument's log: the reason, then the risk.
+  const reason = String(r.reason || '').replace(/\s+/g, ' ').trim().slice(0, 300);
+  const risk = String(r.risk || '').replace(/\s+/g, ' ').trim().replace(/^risk\s*:\s*/i, '').slice(0, 200);
+  const noRisk = !risk || /^(none|no risk|n\/a|-)\b/i.test(risk);
+  out.reason = noRisk || /\brisk\s*:/i.test(reason) ? reason : `${reason} risk: ${risk}`;
+  out.risk = noRisk ? '' : risk;
   const refuse = (reason) => {
     s.refused = { type: r.done === true || r.stop_reason === 'done' ? 'done' : type, dx: r.action.dx, dy: r.action.dy, ...(r.action.field ? { field: r.action.field } : {}), reason };
     out.refused = s.refused;
@@ -590,7 +645,19 @@ function finishValues(s, r, type, out) {
     }
     out.done = true; out.stop_reason = 'done'; return out;
   }
+  // The model stops for the operator: nothing moves, and the advice says why and what to do.
+  if (r.stop_reason === 'operator') {
+    out.stop_reason = 'operator';
+    if (!out.advice) out.advice = out.reason || out.observation || 'The AI stopped: the operator must check the instrument.';
+    return out;
+  }
   if (type === 'none' || type === 'stop') { out.stop_reason = 'error'; out.observation = out.observation || 'No action was chosen.'; return out; }
+  if (!reason) return refuse(`${type} needs a one-line reason: why, and what you expect to see.`);
+  if (s.spec.risk_actions.includes(type) && noRisk && !/\brisk\s*:/i.test(reason)) return refuse(`${type} is a risky action: "risk" must say what could go wrong.`);
+  // Hard checks that hold whatever the model says.
+  const needs = TEM_ACTIONS[type] && TEM_ACTIONS[type].needs;
+  const notReady = needs === 'vacuum' && t ? vacuumNotReady(t) : null;
+  if (notReady) return refuse(`${type} while the column vacuum is not ready (${notReady}): never open the valves then. Stop for the operator.`);
   const L = s.spec.limits;
   if (s.steps >= L.max_steps) { out.stop_reason = 'limit'; out.observation = `The limit of ${L.max_steps} actions is reached.`; return out; }
   const unit = s.spec.units[type] || null;
@@ -599,17 +666,28 @@ function finishValues(s, r, type, out) {
   const field = typeof r.action.field === 'string' ? r.action.field : '';
   const xy = s.spec.xy_actions.includes(type);
   if (dx === null || dy === null) return refuse(`${type} needs numbers in dx and dy.`);
+  if (s.spec.integer_actions.includes(type) && !Number.isInteger(dx)) return refuse(`${type} takes whole steps only (dx ${dx}).`);
   const lim = s.spec.action_limits[type];
   if (lim) {
     for (const [k, v] of xy ? [['dx', dx], ['dy', dy]] : [['dx', dx]]) {
       if (v < lim.min || v > lim.max) return refuse(`${type} ${k} ${v} is outside ${lim.min} to ${lim.max}${unit ? ` ${unit}` : ''}.`);
     }
   }
-  if (unit === 'px' && Math.hypot(dx, dy) > L.max_step_px) return refuse(`${type} of ${round(Math.hypot(dx, dy))} px is more than ${L.max_step_px} px.`);
+  // A px move longer than max_step_px is shortened to it, in the same direction (the measured offset is often longer).
+  let shortened = null;
+  if (unit === 'px' && Math.hypot(dx, dy) > L.max_step_px) {
+    const k = L.max_step_px / Math.hypot(dx, dy);
+    shortened = { dx, dy };
+    dx = round(dx * k, 2); dy = round(dy * k, 2);
+  }
   const allowedFields = s.spec.action_fields[type];
   if (allowedFields && !allowedFields.includes(field)) return refuse(`${type} needs field ${allowedFields.join(', ')}.`);
   if (!unit) { dx = 0; dy = 0; }
   out.action = { type, dx, dy, units: unit || '', gain: 1, ...(allowedFields ? { field } : {}) };
+  if (shortened) {
+    out.shortened_from = shortened;
+    out.observation = `${out.observation ? `${out.observation} ` : ''}Shortened to ${L.max_step_px} px (asked ${round(Math.hypot(shortened.dx, shortened.dy))} px).`.slice(0, 400);
+  }
   s.applied.push({ type, dx, dy });
   if (s.applied.length > 100) s.applied.shift();
   return out;
@@ -709,9 +787,9 @@ async function runTurn(coreApi, s, input) {
       reply.advice = 'Check that the measurements and the state belong to this frame.';
       log.code = 'size_mismatch';
     }
-    if (pol.guard && (reply.observation || reply.advice)) {
-      const g = await safety.guard(o.cfg, [{ role: 'user', content: t.text || '(live camera turn)' }, { role: 'assistant', content: `${reply.observation}\n${reply.advice}` }]);
-      if (g.configured && g.ok && safety.isUnsafe(g)) { reply.observation = ''; reply.advice = ''; reply.action = { type: 'none', dx: 0, dy: 0, units: 'px', gain: 0 }; reply.stop_reason = 'error'; }
+    if (pol.guard && (reply.observation || reply.advice || reply.reason)) {
+      const g = await safety.guard(o.cfg, [{ role: 'user', content: t.text || '(live camera turn)' }, { role: 'assistant', content: `${reply.observation}\n${reply.reason || ''}\n${reply.advice}` }]);
+      if (g.configured && g.ok && safety.isUnsafe(g)) { reply.observation = ''; reply.advice = ''; if (reply.reason !== undefined) reply.reason = ''; reply.action = { type: 'none', dx: 0, dy: 0, units: 'px', gain: 0 }; reply.stop_reason = 'error'; }
     }
     // Moving actions count once issued; the agent's last_action says if it refused one.
     if (s.spec.values === 'model' ? !['none', 'stop'].includes(reply.action.type) : ((reply.action.dx || reply.action.dy) && !isAdvice(reply.action.type))) {
@@ -720,7 +798,7 @@ async function runTurn(coreApi, s, input) {
       s.moved += s.pending;
     }
     s.lastTurn = t.turn;
-    s.turns.push({ turn: t.turn, facts, reply: { observation: reply.observation, action: reply.action, confidence: reply.confidence, done: reply.done, stop_reason: reply.stop_reason } });
+    s.turns.push({ turn: t.turn, facts, reply: { observation: reply.observation, ...(reply.reason !== undefined ? { reason: reply.reason } : {}), action: reply.action, confidence: reply.confidence, done: reply.done, stop_reason: reply.stop_reason } });
     if (s.turns.length > HISTORY) s.turns.splice(0, s.turns.length - HISTORY);
     Object.assign(log, { actionType: reply.action.type, dx: reply.action.dx, dy: reply.action.dy, gain: reply.action.gain, confidence: reply.confidence, done: reply.done, stopReason: reply.stop_reason, status: 'ok' });
     return { ...reply, model: o.keyword, latency_ms: Date.now() - startedAt };
