@@ -979,7 +979,8 @@ function startAnswer(coreApi, { user, root, chatId, think, limits, draft = false
       const toolReserve = available.length
         ? await context.countTokens(o.cfg, o.vllm.modelId, JSON.stringify(toolDefs)) + TOOL_PROMPT_OVERHEAD + TOOL_RESULT_RESERVE : 0;
       const docsPrompt = docsMissing ? docs.UNAVAILABLE : docs.PROMPT(available.filter(t => docs.TOOLS.includes(t)).map(t => t.key));
-      const webPrompt = [available.some(t => webTools.TOOLS.includes(t)) ? webTools.PROMPT : '', available.some(t => cryoemSearch.TOOLS.includes(t)) ? cryoemSearch.PROMPT : ''].filter(Boolean).join(' ');
+      const webPrompt = [available.some(t => webTools.TOOLS.includes(t)) ? webTools.PROMPT : '', available.some(t => cryoemSearch.TOOLS.includes(t)) ? cryoemSearch.PROMPT : '',
+        available.some(t => t.definition && t.definition.name === cryoemTools.SUMMARY_TOOL) ? cryoemTools.PROMPT : ''].filter(Boolean).join(' ');
       // Who the AI is and its field (Setup -> Identity), in every chat, before the model's own prompt.
       const who = await identity.forAnswer(coreApi.pool, level);
       const fullSystem = [dateLine(history[history.length - 1].at), who, system, available.length ? (draft ? `${TOOL_RULE} ${DRAFT_RULE}` : `${TOOL_RULE} ${ASK_RULE}`) : '', docsPrompt, webPrompt, skillSet.prompt]

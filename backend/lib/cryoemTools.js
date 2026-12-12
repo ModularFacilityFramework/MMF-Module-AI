@@ -25,7 +25,46 @@ const provenance = require('./provenance');
 const { formatDate, formatDateTime } = require('./dates');
 const plans = new Map(); // planId -> { kind: 'export'|'job', userId, chatId, at, summary, used }
 
+// Which cryoSPARC projects this person may see (the user's rule): CryoEM's classification list, which
+// CryoEM filters for the person (projects shared with them in cryoSPARC; administrators and developers
+// see all). CryoEM's other cryoSPARC routes check only the page right, so every call below goes
+// through this list: a project not in it is "not found", and lists are cut down to it. Kept 30 s.
+const SHARED_MS = 30000;
+const shared = new Map(); // userId -> { at, set: Promise<Set<uid>> }
+function sharedProjects(ctx) {
+  const key = String(ctx.userId);
+  const hit = shared.get(key);
+  if (hit && Date.now() - hit.at < SHARED_MS) return hit.set;
+  const set = rawCall(ctx, 'GET', '/external/cryosparc/classification')
+    .then(d => new Set((d.projects || []).map(x => String(x.uid).toUpperCase())))
+    .catch((err) => {
+      shared.delete(key);
+      throw new Error(`could not check which cryoSPARC projects are shared with this person (${err.message}); a CryoEM module with the classification list (0.1.135 or later) is needed`);
+    });
+  shared.set(key, { at: Date.now(), set });
+  return set;
+}
+const notShared = uid => Object.assign(new Error(`${uid}: not found, or not shared with this person in cryoSPARC.`), { status: 404 });
+const PROJECT_PATH = /^\/external\/cryosparc\/projects\/([^/?]+)/;
 async function call(ctx, method, path, opts = {}) {
+  if (path === '/external/cryosparc/classification') return rawCall(ctx, method, path, opts);
+  const m = PROJECT_PATH.exec(path);
+  const mine = m || path === '/external/cryosparc/projects' || path === '/external/cryosparc/my-jobs' || /^\/external\/rawdata\/datasets\/[^/]+\/export-options$/.test(path)
+    ? await sharedProjects(ctx) : null;
+  if (m && !mine.has(decodeURIComponent(m[1]).toUpperCase())) throw notShared(decodeURIComponent(m[1]).toUpperCase());
+  const d = await rawCall(ctx, method, path, opts);
+  if (!mine || !d || typeof d !== 'object') return d;
+  const keep = x => x && mine.has(String(x.uid || x.project || x.projectUid || '').toUpperCase());
+  if (path === '/external/cryosparc/projects' && Array.isArray(d.projects)) return { ...d, projects: d.projects.filter(keep) };
+  if (path === '/external/cryosparc/my-jobs' && Array.isArray(d.jobs)) {
+    const jobs = d.jobs.filter(j => mine.has(String(j.project || j.projectUid || '').toUpperCase()));
+    return { ...d, jobs, total: jobs.length };
+  }
+  if (d.lists && Array.isArray(d.lists.projects)) return { ...d, lists: { ...d.lists, projects: d.lists.projects.filter(keep) } };
+  return d;
+}
+
+async function rawCall(ctx, method, path, opts = {}) {
   if (!ctx.coreApi || typeof ctx.coreApi.callModuleAsUser !== 'function') throw new Error('the CryoEM module cannot be reached from the AI module here');
   const r = await ctx.coreApi.callModuleAsUser(ctx.userId, 'cryoem', method, path, { timeoutMs: 60000, ...opts });
   if (r.ok) return r.data;
@@ -179,7 +218,8 @@ const TOOLS = [
     sees: 'Only what the CryoEM module shows this person.',
     definition: {
       name: 'cryosparc_projects',
-      description: 'Lists the cryoSPARC projects this person may see: uid (P<n>), title, folder, group, owner, and whether they can add a workspace. Optional search text.',
+      description: 'Lists the cryoSPARC projects this person may see: uid (P<n>), title, folder, group, owner, and whether they can add a workspace. Optional search text. '
+        + 'Not for a question about one project or workspace ("where is P12", "what was done in W3"): use cryosparc_project_summary for that.',
       parameters: { type: 'object', properties: { search: { type: 'string', description: 'Part of a title, folder or uid (optional)' } } }
     },
     labelFor: () => 'cryoSPARC projects',
@@ -199,7 +239,8 @@ const TOOLS = [
     sees: 'Only projects the CryoEM module shows this person.',
     definition: {
       name: 'cryosparc_jobs',
-      description: 'With project only: lists its workspaces. With project and workspace: lists that workspace\'s jobs (uid, type, title, status, times).',
+      description: 'With project only: lists its workspaces. With project and workspace: lists that workspace\'s jobs (uid, type, title, status, times). '
+        + 'A bare list: to say where a project is or what was done in a workspace (counts, resolution, files on disk), use cryosparc_project_summary instead.',
       parameters: { type: 'object', properties: { project: { type: 'string', description: 'Project uid, e.g. P12' }, workspace: { type: 'string', description: 'Workspace uid, e.g. W3 (optional)' } }, required: ['project'] }
     },
     labelFor: a => `cryoSPARC ${[a.project, a.workspace].filter(Boolean).join(' ')}`,
@@ -1345,4 +1386,14 @@ TOOLS.push({
 });
 
 
-module.exports = { TOOLS, CONFIRM, plans, JOB_TYPES, pendingFor, asksForJob };
+// In the system prompt when the summary tool is offered: questions about one project or workspace go to it,
+// whichever cryoSPARC skill seems to fit, so the answer has the owner, counts, best map and files.
+const PROMPT = 'For any question about one cryoSPARC project or workspace (where it is, who owns it, which data it came from, what was done, '
+  + 'how far it got, the best map, which outputs are still on disk), call cryosparc_project_summary FIRST, with the project and the workspace if one is named, '
+  + 'and build the answer from it: not from cryosparc_projects, cryosparc_jobs or rawdata_datasets. If the skill cryosparc-read-workspace is listed, load it for this '
+  + 'kind of question rather than another cryoSPARC skill. Answer in this order: where (MFF project, MFF owner and whether it is validated, folder, datasets), '
+  + 'what was done (exposures, picks, particles kept), best map (loose and no mask, Nyquist, cFAR), problems (low cFAR, a curve that never drops below 0.143), '
+  + 'files (cleared, outputs gone, outputs present). A cleared job has status "building" in cryoSPARC: say its results are gone, never that it is stale or still building.';
+const SUMMARY_TOOL = 'cryosparc_project_summary';
+
+module.exports = { TOOLS, CONFIRM, plans, JOB_TYPES, pendingFor, asksForJob, PROMPT, SUMMARY_TOOL };

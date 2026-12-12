@@ -80,8 +80,9 @@ function missingTools(body, ctx) {
 
 const SKILL_TOOLS = ['load_skill', 'find_skill', 'read_skill_file'];
 // Tools that need a skill read first in the same answer (when that skill is offered to the person):
-// the database tools need mff-database (which database, DESCRIBE before SELECT, stop after two errors).
-const READ_FIRST = { db_query_mariadb: 'mff-database', abcfold_job_diagnosis: 'abcfold-debug' };
+// the database tools need mff-database (which database, DESCRIBE before SELECT, stop after two errors);
+// the cryoSPARC project summary needs cryosparc-read-workspace (what the numbers mean, the order of the answer).
+const READ_FIRST = { db_query_mariadb: 'mff-database', abcfold_job_diagnosis: 'abcfold-debug', cryosparc_project_summary: 'cryosparc-read-workspace' };
 
 const PROMPT_HEAD = 'Skills: written instructions from the facility for particular tasks. '
   + 'Only when the question clearly matches the description of a skill below, first call load_skill with its name, then follow the steps it gives. '

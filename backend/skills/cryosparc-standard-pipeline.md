@@ -1,8 +1,8 @@
 ---
 name: cryosparc-standard-pipeline
-description: cryoSPARC at the facility - the person's projects, workspaces and jobs, and queueing the standard pre-processing of a raw data session (Import Movies, Patch Motion Correction, Patch CTF, Curate Exposures with a CTF-fit cut-off, Micrograph Denoiser), always after the person confirms.
+description: Queueing the standard cryoSPARC pre-processing of a raw data session (Import Movies, Patch Motion Correction, Patch CTF, Curate Exposures with a CTF-fit cut-off, Micrograph Denoiser), always after the person confirms.
 command: cryosparc
-when: The person wants the movies of a cryo-EM session (a dataset on the CryoEM module's Raw data tab) imported and pre-processed in cryoSPARC - motion correction, CTF, curation, denoising - or asks about their cryoSPARC projects, workspaces, jobs (for example "what is in P12?") or an export's progress.
+when: The person wants the movies of a cryo-EM session (a dataset on the CryoEM module's Raw data tab) imported and pre-processed in cryoSPARC - motion correction, CTF, curation, denoising - or asks how an export is going. Not for where a project is or what was done in a workspace: that is cryosparc-read-workspace.
 examples:
   - /cryosparc Demo_Session_1
   - Run the standard cryoSPARC pipeline on Demo_Session_1 into project P12, new workspace, cut-off 7 Å
@@ -10,8 +10,6 @@ examples:
   - Do motion correction and CTF on Demo_Session_1
   - Send dataset Demo_Session_1 to cryoSPARC
   - How is my cryoSPARC export going?
-  - Which jobs are in P12 W3?
-  - What is in P12?
 ---
 # cryoSPARC: projects and the standard pre-processing
 
@@ -56,12 +54,14 @@ When the person gives only a dataset (for example "/cryosparc Demo_Session_1") o
 - no dataset or several matching: rawdata_datasets (an empty search lists the most recent), then ask_user with the names as choices;
 - a new project's folder, or a value that cannot be read: ask_user with choices.
 
-## Questions about a project, workspace or job ("what is in P12?", "what is running in P12 W3?")
-Only these tools, in this order; they read cryoSPARC through the CryoEM module, with the person's rights:
+## Questions about a project or workspace ("where is P12?", "what was done in P12 W3?")
+Not this skill's task: call `cryosparc_project_summary` first (and follow the skill cryosparc-read-workspace if it is listed).
+It gives the MFF project and owner, the datasets, the counts, the best map and which outputs are still on disk.
+Only for a bare list, without that summary:
 1. `cryosparc_projects`: the projects the person may see (a project not listed: they may not see it; say so).
-2. `cryosparc_jobs` with the project: its workspaces (title, number of jobs); with a workspace too: its jobs and their states
+2. `cryosparc_jobs` with the project: its workspaces; with a workspace too: its jobs and their states
    (building, queued, launched, started, running, waiting = waits for a person, completed, failed, killed).
-3. Which raw data sessions went into it: `rawdata_datasets` (each dataset's latest export names its project and workspace).
+   A job that ran and whose results were cleared also shows "building".
 Answer with what they return, and the cryoSPARC link (`/browse/P12-W*`). Never look for projects, workspaces or jobs
 in a database (no queries on the CryoEM module's cryoem_* tables) or in the docs; if a tool above is not switched on, say so.
 
