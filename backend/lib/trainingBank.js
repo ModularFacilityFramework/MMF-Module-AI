@@ -380,9 +380,29 @@ async function fileOf(pool, via, caller, f, where, part) {
 // --- the image helper ----------------------------------------------------------------------------
 
 const SCRIPT = path.join(__dirname, 'training_image.py');
-function py(job, timeoutMs = 180000) {
+// Examples are written one at a time, at low CPU priority, whatever the senders do, so a backfill
+// never loads the MFF server; a long wait answers 503 (the senders retry). Previews for the page
+// are not queued behind it.
+const INGEST = { running: 0, waiting: [], max: 1, maxWaiting: 8 };
+function ingestSlot() {
+  if (INGEST.running < INGEST.max) { INGEST.running += 1; return Promise.resolve(); }
+  if (INGEST.waiting.length >= INGEST.maxWaiting) return Promise.reject(new BankError(503, 'busy', 'The bank is busy writing other examples: retry in a minute.'));
+  return new Promise(resolve => INGEST.waiting.push(resolve));
+}
+function ingestDone() {
+  const next = INGEST.waiting.shift();
+  if (next) next(); else INGEST.running -= 1;
+}
+async function py(job, timeoutMs = 180000) {
+  if (job.mode !== 'ingest') return runPy(job, timeoutMs);
+  await ingestSlot();
+  try { return await runPy(job, timeoutMs); } finally { ingestDone(); }
+}
+function runPy(job, timeoutMs) {
   return new Promise((resolve, reject) => {
-    const p = spawn('python3', ['-I', SCRIPT], { stdio: ['pipe', 'pipe', 'pipe'] });
+    const p = job.mode === 'ingest'
+      ? spawn('nice', ['-n', '10', 'python3', '-I', SCRIPT], { stdio: ['pipe', 'pipe', 'pipe'] })
+      : spawn('python3', ['-I', SCRIPT], { stdio: ['pipe', 'pipe', 'pipe'] });
     let out = '';
     let err = '';
     const t = setTimeout(() => p.kill('SIGKILL'), timeoutMs);
