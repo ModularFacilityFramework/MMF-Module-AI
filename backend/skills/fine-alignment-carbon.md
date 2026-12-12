@@ -1,6 +1,6 @@
 ---
 name: fine-alignment-carbon
-description: Live Falcon skill for TemControl ("AI fine alignment over carbon", the image part of MiCo's Optimize Optics over carbon). The AI measures Thon rings on carbon and sets the objective stigmator, the coma-free alignment and the defocus as MiCo does: aperture out, astigmatism below 1e-8 m, coma-free until both coma defocus differences are below 5e-8 m, astigmatism again, aperture in, astigmatism again. Done only when the last Falcon measure shows astigmatism below 1e-8 m with fit error below 0.9.
+description: Live Falcon skill for TemControl ("AI fine alignment over carbon", the image part of MiCo's Optimize Optics over carbon). The AI measures Thon rings on carbon and sets the objective stigmator, the coma-free alignment and the defocus as MiCo does: aperture out, astigmatism below 1e-8 m, coma-free until both coma defocus differences are below 5e-8 m, astigmatism again, aperture in, astigmatism again. Done only when the whole sequence ran: coma-free measured below 5e-8 m, the aperture in, and the last Falcon measure showing astigmatism below 1e-8 m with fit error below 0.9.
 live: true
 values: model
 actions: falcon_measure, coma_measure, stigmator_change, focus_change, coma_free_change, objective_aperture_insert, objective_aperture_retract, alignments_restore
@@ -29,8 +29,9 @@ Measures (each gives its numbers in the next turn's measurements):
 Each turn you get "measured": the latest numbers (and whether anything changed since), the steps done, and "next":
 the action the module works out from the measurements, with why. Make exactly next.action (same type, dx, dy and
 field) unless the picture shows something wrong; when next.action is "done", answer done. When next.action is null,
-follow its why. The module refuses done until the last falcon_measure, with nothing changed since, shows astigmatism
-below 1e-8 m with fit error below 0.9.
+follow its why. The module refuses done until the whole sequence ran: a coma_measure with both differences below
+5e-8 m and no coma-free move after it, the objective aperture in, and the last falcon_measure, with nothing changed
+since, showing astigmatism below 1e-8 m with fit error below 0.9.
 
 Procedure (MiCo's):
 1. objective_aperture_retract. falcon_measure. Defocus about 1 um underfocus (focus_change, metres; 0.6 to 1.6 um is

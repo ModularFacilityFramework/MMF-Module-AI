@@ -31,7 +31,9 @@
 //                                    aperture move; then retracted and projector_mode Imaging last. TemControl leaves
 //                                    aperture_shadow out when the shadow is not sharp and round: then a focus search.
 //   fine_alignment 1e-8 0.9 5e-8      fine-alignment-carbon (MiCo's Optimize Optics, image part): done only when the
-//                                    latest falcon_measure (nothing changed since) has thon ok, astigmatism_m below
+//                                    whole sequence ran: since the last alignments_restore a coma_measure with both
+//                                    differences below 5e-8 and no coma-free move after it, the aperture inserted, and
+//                                    the latest falcon_measure (nothing changed since) with thon ok, astigmatism_m below
 //                                    1e-8 and astigmatism_fit_error below 0.9 (TemControl's own rule). The plan given each
 //                                    turn: aperture out, defocus about 1 um, objective stigmator to 1e-8, coma-free until
 //                                    both coma defocus differences are below 5e-8, stigmator to half of 1e-8, aperture in,
@@ -642,7 +644,7 @@ function facts(s, cur) {
     out.stigmator_from_start = netOf(s.applied || [], 'stigmator_change');
     out.coma_free_from_start = netOf(s.applied || [], 'coma_free_change');
     out.next = fineNext(s);
-    out.done_needs = `the latest falcon_measure, with nothing changed since: Thon fit ok, astigmatism below ${c.astig} m and fit error below ${c.fit} (after coma-free and with the aperture in)`;
+    out.done_needs = `the whole sequence: a coma_measure with both differences below ${c.coma} m and no coma-free move after it, the objective aperture inserted, and the latest falcon_measure, with nothing changed since, showing a Thon fit, astigmatism below ${c.astig} m and fit error below ${c.fit}`;
   } else if (c.kind === 'aperture_centred') {
     const st = apState(s);
     out.projector_mode_now = cur.mode || 'not changed in this session';
@@ -714,6 +716,10 @@ function notDone(s) {
   if (!cur) return 'not done yet: nothing measured.';
   if (c.kind === 'fine_alignment') {
     const st = fineState(s);
+    const applied = s.applied || [];
+    const restored = lastIndex(applied, 'alignments_restore');
+    if (!st.comaOk) return `not done yet: no coma_measure${restored >= 0 ? ' since the last alignments_restore' : ''} with both defocus differences below ${c.coma} m and no coma-free move after it.`;
+    if (st.aperture !== 'inserted' || lastIndex(applied, c.insert) < restored) return `not done yet: the objective aperture must be inserted${restored >= 0 ? ' (since the last alignments_restore)' : ''}.`;
     if (!st.T) return 'not done yet: no falcon_measure result (measurements.thon) in this session.';
     if (!st.Tfresh) return 'not done yet: something changed since the last falcon_measure: measure again.';
     if (!thonGood(st.T.thon, c.astig, c.fit)) return `not done yet: the last falcon_measure must show astigmatism below ${c.astig} m with fit error below ${c.fit} (it shows ${st.T.thon.astigmatism_m} m, fit error ${st.T.thon.astigmatism_fit_error}${st.T.thon.ok === false ? ', fit not ok' : ''}).`;
