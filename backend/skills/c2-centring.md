@@ -4,7 +4,7 @@ description: Live camera skill for TemControl. The AI centres the C2 (condenser)
 live: true
 values: model
 actions: c2_aperture_move, intensity_change, beam_shift, beam_shift_m, intensity_set
-action_limits: intensity_change=0.05, beam_shift_m=1e-5
+action_limits: intensity_change=0.05
 done_check: spread_centred 40 2 c2_aperture_move 0.4
 moves: beam_shift=centroid
 target: target

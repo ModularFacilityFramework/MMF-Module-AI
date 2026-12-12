@@ -4,7 +4,7 @@ description: Live camera skill for TemControl, MiCo's Smart Alignments way: Find
 live: true
 values: model
 actions: beam_shift, beam_shift_m, intensity_change, intensity_set
-action_limits: intensity_change=0.05, beam_shift_m=1e-5
+action_limits: intensity_change=0.05
 done_check: centred_whole 2 0.3 0.05
 moves: beam_shift=centroid
 target: target
@@ -31,11 +31,11 @@ Procedure (MiCo's, with TemControl's BEAM MAP when the turn text has one: crosso
 intensity for 0.3 of the field and the beam-shift matrix, measured at these settings):
 1. One change a turn. The module works out every move from the BEAM MAP (without one, from two measured diameters).
 2. Nothing seen: intensity_set to the map's intensity for 0.3 of the field, once; no scan.
-3. Beam larger than the field (diameter_fov above 1) or off the picture (offset_fov beyond 0.5): beam shift first, in
-   one move (beam_shift_m, metres = inverse matrix x offset), then the size.
+3. Beam larger than the field (diameter_fov above 1) or off the picture (offset_fov beyond 0.5): beam shift first
+   (beam_shift_m, metres = inverse matrix x offset, at most 2 um a move: a longer one is made in parts), then the size.
 4. FocusBeam: intensity_change = (0.3 - diameter_fov) / the slope of the side the beam is on, staying above crossover
    (about 0.04 of the field per 0.001 of intensity: moves are small).
-5. CenterBeam: one beam shift for the full offset, then a check picture.
+5. CenterBeam: one beam shift for the full offset (in parts of at most 2 um), then a check picture.
 6. done when the diameter is 0.3 (+-0.05) of the field and the centre within 0.02 of the field, on a stable
    measurement.
 Each turn last_move_check compares what the last move did with what was expected; more than 30 % off, the module

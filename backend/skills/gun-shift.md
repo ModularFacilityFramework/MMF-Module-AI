@@ -4,7 +4,7 @@ description: Live camera skill for TemControl. The AI aligns the gun shift (MiCo
 live: true
 values: model
 actions: spot_size_set, gun_shift_change, beam_shift, beam_shift_m, intensity_change, gun_restore, intensity_set
-action_limits: intensity_change=0.05, beam_shift_m=1e-5
+action_limits: intensity_change=0.05
 done_check: gun_shift_stable 2 9 3
 moves: beam_shift=centroid
 target: target

@@ -81,7 +81,7 @@ you stop and tell the operator: never force an action.
 - Risk: small; wrong values are slow to find again.
 - Undo: the opposite change.
 
-## beam_shift (px) / beam_shift_m (metres, 2 µm; 10 µm in the alignments) / beam_shift_set (metres, absolute)
+## beam_shift (px) / beam_shift_m (metres, at most 2 µm a move) / beam_shift_set (metres, absolute)
 - Does: moves the beam with the deflectors, not the sample.
 - Use: beam_shift to centre the beam and for calibration moves; beam_shift_set 0,0 to return to the range's middle.
 - Check first: the beam is measured. Large shifts tilt the beam.

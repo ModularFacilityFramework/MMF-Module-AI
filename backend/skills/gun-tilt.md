@@ -4,7 +4,7 @@ description: Live skill for TemControl, MiCo's AlignGunTilt: for x, then y, the 
 live: true
 values: model
 actions: gun_tilt_change, gun_restore, beam_shift, beam_shift_m, intensity_change, intensity_set
-action_limits: intensity_change=0.05, beam_shift_m=1e-5
+action_limits: intensity_change=0.05
 done_check: gun_tilt_edges 0.005 0.5 20 0.05196 0.000625
 moves: beam_shift=centroid
 target: target
