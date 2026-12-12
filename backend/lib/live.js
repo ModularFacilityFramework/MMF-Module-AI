@@ -64,6 +64,20 @@ const round = (v, n = 1) => Math.round(v * 10 ** n) / 10 ** n;
 //   min_confidence: 0.5
 //   reply_form: schema                                   schema (a JSON schema) or regex (the same fields forced as
 //                                                        one compact line, no padding): how vLLM forces the reply
+//   values: model                                        the model gives each action's numbers itself (dx, dy, and a
+//                                                        field where one is listed) instead of a gain on a measured
+//                                                        offset; "none" and "stop" are not offered, only done ends
+//   units: beam_shift=px, exposure=ms                    the unit of each action's numbers (values: model); an action
+//                                                        with no unit takes no numbers (dx = dy = 0)
+//   action_limits: exposure=0.1..400, stage_move=2e-5    hard limits of dx and dy per action (values: model): "max"
+//                                                        means -max..max; an action outside them is refused with the
+//                                                        reason, shown on the next turn; px actions also max_step_px
+//   action_fields: stigmator_change=Condenser|Objective  an action's "field" and its allowed values (values: model)
+//   xy_actions: beam_shift, stage_move                   actions that take two numbers, dx and dy (values: model);
+//                                                        any other action with a unit takes dx only (dy is 0)
+//   done_check: beam_shift 2 30                          "done" is refused until that many moves of that action were
+//                                                        applied, two of them in directions at least that many
+//                                                        degrees apart (values: model)
 //   size_check: focused=radius, spread=spread_radius     a hard check: the module measures the bright area of the
 //   size_state: intensity_state                          newest frame and compares its radius with the measured one
 //                                                        (by state; "size_check: radius" without states). More than
@@ -126,7 +140,39 @@ function specOf(fields) {
     if (!names.length || names.some(m => !MEASURE_RE.test(m))) throw new Error('size_check: a measurement name, or state=measurement pairs separated by commas.');
     if (!sizeCheck['*'] && !(sizeState && MEASURE_RE.test(sizeState))) throw new Error('size_state: the measurement that gives the state, needed when size_check names states.');
   }
-  const spec = { reply, reply_form: replyForm, size_check: sizeCheck, size_state: sizeCheck && !sizeCheck['*'] ? sizeState : null, actions, moves, target, image, limits, deadline_s: deadline, thinking, min_confidence: minConfidence, measurements };
+  // values: model (the model gives the numbers), with units, hard limits and fields per action
+  const values = String(fields.values || 'module').trim();
+  if (!['module', 'model'].includes(values)) throw new Error('values: module or model.');
+  const units = pairsOf(fields.units);
+  const actionLimits = {};
+  for (const [a, v] of Object.entries(pairsOf(fields.action_limits))) {
+    const parts = String(v).split('..');
+    const n = parts.map(x => (/^-?[0-9]*\.?[0-9]+(?:e-?[0-9]+)?$/i.test(x) ? Number(x) : NaN));
+    const lo = parts.length === 1 ? -Math.abs(n[0]) : (parts.length === 2 ? n[0] : NaN);
+    const hi = parts.length === 1 ? Math.abs(n[0]) : (parts.length === 2 ? n[1] : NaN);
+    if (!Number.isFinite(lo) || !Number.isFinite(hi) || lo > hi) throw new Error(`action_limits: "${a}=${v}" must be max or min..max.`);
+    actionLimits[a] = { min: lo, max: hi };
+  }
+  const actionFields = {};
+  for (const part of String(fields.action_fields || '').split(/[;,]/)) {
+    if (!part.trim()) continue;
+    const m = /^\s*([a-z][a-z0-9_]*)\s*=\s*([A-Za-z0-9_|-]+)\s*$/.exec(part);
+    if (!m) throw new Error('action_fields: action=Value1|Value2, separated by ";".');
+    actionFields[m[1]] = m[2].split('|').filter(Boolean);
+  }
+  for (const a of [...Object.keys(units), ...Object.keys(actionLimits), ...Object.keys(actionFields)]) {
+    if (!actions.includes(a)) throw new Error(`units, action_limits and action_fields: "${a}" is not one of the actions.`);
+  }
+  const xyActions = listOf(fields.xy_actions);
+  for (const a of xyActions) if (!actions.includes(a)) throw new Error(`xy_actions: "${a}" is not one of the actions.`);
+  let doneCheck = null;
+  if (fields.done_check) {
+    const m = /^\s*([a-z][a-z0-9_]*)\s+([0-9]+)\s+([0-9.]+)\s*$/.exec(String(fields.done_check));
+    if (!m || !actions.includes(m[1]) || !xyActions.includes(m[1]) || !(Number(m[2]) >= 1) || !(Number(m[3]) >= 0 && Number(m[3]) <= 90)) throw new Error('done_check: an xy action, a count and an angle (0 to 90 degrees), e.g. "beam_shift 2 30".');
+    doneCheck = { action: m[1], moves: Number(m[2]), degrees: Number(m[3]) };
+  }
+  if (values === 'model' && replyForm === 'regex') throw new Error('values: model needs reply_form: schema.');
+  const spec = { reply, reply_form: replyForm, values, units, action_limits: actionLimits, action_fields: actionFields, xy_actions: xyActions, done_check: doneCheck, size_check: sizeCheck, size_state: sizeCheck && !sizeCheck['*'] ? sizeState : null, actions, moves, target, image, limits, deadline_s: deadline, thinking, min_confidence: minConfidence, measurements };
   if (reply === 'locate') {
     // kinds: the object types the model may name ("unknown" is always allowed)
     // problems: what the model may report about the picture (the system adds its own: see lib/locate.js)
@@ -141,7 +187,35 @@ function specOf(fields) {
 }
 
 // ---- the reply schema -----------------------------------------------------------------------
+// The actions the model may choose when it gives the numbers itself: never "none" or "stop".
+const modelActions = spec => spec.actions.filter(a => a !== 'none' && a !== 'stop');
 function replySchema(spec) {
+  if (spec.values === 'model') {
+    const fieldValues = [...new Set(Object.values(spec.action_fields).flat())];
+    return {
+      type: 'object',
+      additionalProperties: false,
+      required: ['observation', 'advice', 'action', 'confidence', 'done', 'stop_reason'],
+      properties: {
+        observation: { type: 'string' },
+        advice: { type: 'string' },
+        action: {
+          type: 'object',
+          additionalProperties: false,
+          required: ['type', 'dx', 'dy', 'field'],
+          properties: {
+            type: { type: 'string', enum: modelActions(spec) },
+            dx: { type: 'number' },
+            dy: { type: 'number' },
+            field: { type: 'string', enum: ['', ...fieldValues] }
+          }
+        },
+        confidence: { type: 'number' },
+        done: { type: 'boolean' },
+        stop_reason: { type: ['string', 'null'], enum: ['done', null] }
+      }
+    };
+  }
   return {
     type: 'object',
     additionalProperties: false,
@@ -326,7 +400,7 @@ function parseTurn(b, s, limits) {
   const think = b.think === undefined || b.think === null || b.think === false ? 'off' : (b.think === 'low' ? 'low' : (b.think === true ? 'on' : null));
   if (!think) throw bad('think', 'think: false, true or "low".');
   if (think !== 'off' && s.spec.thinking === 'off') throw bad('think', `The skill ${s.skill.name} never thinks.`);
-  const text = typeof b.text === 'string' ? b.text.trim().slice(0, 1000) : '';
+  const text = typeof b.text === 'string' ? b.text.trim().slice(0, s.spec.values === 'model' ? 3000 : 1000) : '';
   return {
     turn: b.turn, frames, measurements, think, text,
     state: b.state && typeof b.state === 'object' && !Array.isArray(b.state) ? b.state : {},
@@ -384,14 +458,31 @@ Rules:
   something, then at most 20 words. Every word costs time: the instrument waits for this answer.
 - Answer only with the JSON object.`;
 
+// Rules when the model gives the numbers itself (values: model): it acts every turn, nobody else does.
+const RULES_VALUES = `You are the facility AI, in charge of an instrument through its control program, one action per turn.
+Each turn gives the newest frame (and sometimes the one before it), the instrument's readings and measurements, and
+whether your last action was applied or refused, with the reason.
+Rules:
+- Nobody else acts. Choose a real action from the allowed list every turn, with its numbers in "dx" and "dy" (0 when
+  the action takes none; "dy" is used only by the actions in limits.xy_actions) and "field" ("" unless the action
+  needs one).
+- Use the instrument's measurements when it gives them (offsets_px is the measured move to the target, in pixels of
+  this frame); otherwise judge from the frame.
+- Keep within each action's limits (action_limits, max_step_px): an action outside them is refused and costs a turn.
+- If your last action was refused, read the reason and choose differently.
+- "done": true only when the skill's goal is reached; then stop_reason "done".
+- "confidence" from 0 to 1. "observation": at most 15 words. "advice": "" (nobody reads it before the end).
+- Answer only with the JSON object.`;
+
 function messagesFor(s, t, geo) {
-  const sys = `${dateLine(null)}\n\n${RULES}\n\nThe skill: ${s.skill.name}\n${s.skill.body}`;
+  const valuesMode = s.spec.values === 'model';
+  const sys = `${dateLine(null)}\n\n${valuesMode ? RULES_VALUES : RULES}\n\nThe skill: ${s.skill.name}\n${s.skill.body}`;
   const msgs = [{ role: 'system', content: sys }];
   for (const h of s.turns.slice(-HISTORY)) {
     msgs.push({ role: 'user', content: `Turn ${h.turn} (frame not shown again): ${JSON.stringify(h.facts)}` });
     msgs.push({ role: 'assistant', content: JSON.stringify(h.reply) });
   }
-  const allowed = s.spec.actions.join(', ');
+  const allowed = (valuesMode ? modelActions(s.spec) : s.spec.actions).join(', ');
   const facts = {
     turn: t.turn,
     measurements: compact(t.measurements),
@@ -399,14 +490,18 @@ function messagesFor(s, t, geo) {
     last_action: t.lastAction ? compact(t.lastAction) : null,
     target: { x: round(geo.target.x), y: round(geo.target.y), from: geo.target.from },
     offsets_px: Object.fromEntries(Object.entries(geo.offsets).map(([a, o]) => [a, o ? { dx: round(o.dx), dy: round(o.dy), distance: round(Math.hypot(o.dx, o.dy)), of: o.from } : null])),
-    limits: { done_px: s.spec.limits.done_px, max_step_px: s.spec.limits.max_step_px, steps_left: Math.max(0, s.spec.limits.max_steps - s.steps) },
+    limits: valuesMode
+      ? { max_step_px: s.spec.limits.max_step_px, steps_left: Math.max(0, s.spec.limits.max_steps - s.steps), action_limits: s.spec.action_limits, units: s.spec.units, xy_actions: s.spec.xy_actions, fields: s.spec.action_fields }
+      : { done_px: s.spec.limits.done_px, max_step_px: s.spec.limits.max_step_px, steps_left: Math.max(0, s.spec.limits.max_steps - s.steps) },
     allowed_actions: allowed,
-    ...(t.text ? { operator_note: t.text } : {})
+    ...(valuesMode && s.refused ? { your_last_action_refused_by_the_ai_layer: s.refused } : {}),
+    ...(t.text && !valuesMode ? { operator_note: t.text } : {})
   };
   const f = t.frames[t.frames.length - 1];
   const content = [];
   if (t.frames.length > 1) content.push({ type: 'text', text: 'The frame before:' }, { type: 'image_url', image_url: { url: t.frames[0].url } }, { type: 'text', text: 'The newest frame:' });
   content.push({ type: 'image_url', image_url: { url: f.url } });
+  if (valuesMode && t.text) content.push({ type: 'text', text: `The instrument's readings now, and your last action (applied or refused):\n${t.text}` });
   content.push({ type: 'text', text: `Measurements and state of the newest frame (${f.width} x ${f.height} px):\n${JSON.stringify(facts)}\nAllowed actions: ${allowed}. Answer with the JSON object.` });
   msgs.push({ role: 'user', content });
   return { msgs, facts };
@@ -431,6 +526,7 @@ function finish(s, t, geo, raw) {
   out.confidence = Math.max(0, Math.min(1, num(r.confidence) ?? 0));
   const type = s.spec.actions.includes(r.action.type) ? r.action.type : null;
   if (!type) { out.stop_reason = 'error'; return out; }
+  if (s.spec.values === 'model') return finishValues(s, r, type, out);
   const gain = Math.max(0, Math.min(1, num(r.action.gain) ?? 0));
   if (r.done === true || r.stop_reason === 'done') { out.done = true; out.stop_reason = 'done'; return out; }
   if (MODEL_STOPS.includes(r.stop_reason)) { out.stop_reason = r.stop_reason; return out; }
@@ -455,6 +551,67 @@ function finish(s, t, geo, raw) {
   }
   // an action that moves nothing measured (advice to the operator, for example)
   out.action = { type, dx: 0, dy: 0, units: 'px', gain: round(gain, 2) };
+  return out;
+}
+
+// values: model. The model's own numbers, checked against the skill's hard limits: anything outside them is
+// refused (action "none", "refused" with the reason; the next turn tells the model).
+// The widest angle between the lines of two moves (0..90 degrees; opposite moves are on one line).
+function widestAngle(moves) {
+  let best = 0;
+  for (let i = 0; i < moves.length; i++) {
+    for (let j = i + 1; j < moves.length; j++) {
+      const a = Math.atan2(moves[i].dy, moves[i].dx); const b = Math.atan2(moves[j].dy, moves[j].dx);
+      let d = Math.abs(a - b) * 180 / Math.PI % 180;
+      if (d > 90) d = 180 - d;
+      best = Math.max(best, d);
+    }
+  }
+  return best;
+}
+
+function finishValues(s, r, type, out) {
+  s.refused = null;
+  s.applied = s.applied || [];
+  const refuse = (reason) => {
+    s.refused = { type: r.done === true || r.stop_reason === 'done' ? 'done' : type, dx: r.action.dx, dy: r.action.dy, ...(r.action.field ? { field: r.action.field } : {}), reason };
+    out.refused = s.refused;
+    out.observation = `${out.observation ? `${out.observation} ` : ''}Refused: ${reason}`.slice(0, 400);
+    return out;
+  };
+  if (r.done === true || r.stop_reason === 'done') {
+    const c = s.spec.done_check;
+    if (c) {
+      const moves = s.applied.filter(a => a.type === c.action && (a.dx || a.dy));
+      const angle = widestAngle(moves);
+      if (moves.length < c.moves || angle < c.degrees) {
+        return refuse(`not done yet: ${moves.length} ${c.action} move${moves.length === 1 ? '' : 's'} applied (at least ${c.moves} needed), the widest angle between their directions is ${round(angle)} degrees (at least ${c.degrees} needed).`);
+      }
+    }
+    out.done = true; out.stop_reason = 'done'; return out;
+  }
+  if (type === 'none' || type === 'stop') { out.stop_reason = 'error'; out.observation = out.observation || 'No action was chosen.'; return out; }
+  const L = s.spec.limits;
+  if (s.steps >= L.max_steps) { out.stop_reason = 'limit'; out.observation = `The limit of ${L.max_steps} actions is reached.`; return out; }
+  const unit = s.spec.units[type] || null;
+  let dx = unit ? num(r.action.dx) : 0;
+  let dy = unit && s.spec.xy_actions.includes(type) ? num(r.action.dy) : 0;
+  const field = typeof r.action.field === 'string' ? r.action.field : '';
+  const xy = s.spec.xy_actions.includes(type);
+  if (dx === null || dy === null) return refuse(`${type} needs numbers in dx and dy.`);
+  const lim = s.spec.action_limits[type];
+  if (lim) {
+    for (const [k, v] of xy ? [['dx', dx], ['dy', dy]] : [['dx', dx]]) {
+      if (v < lim.min || v > lim.max) return refuse(`${type} ${k} ${v} is outside ${lim.min} to ${lim.max}${unit ? ` ${unit}` : ''}.`);
+    }
+  }
+  if (unit === 'px' && Math.hypot(dx, dy) > L.max_step_px) return refuse(`${type} of ${round(Math.hypot(dx, dy))} px is more than ${L.max_step_px} px.`);
+  const allowedFields = s.spec.action_fields[type];
+  if (allowedFields && !allowedFields.includes(field)) return refuse(`${type} needs field ${allowedFields.join(', ')}.`);
+  if (!unit) { dx = 0; dy = 0; }
+  out.action = { type, dx, dy, units: unit || '', gain: 1, ...(allowedFields ? { field } : {}) };
+  s.applied.push({ type, dx, dy });
+  if (s.applied.length > 100) s.applied.shift();
   return out;
 }
 
@@ -496,9 +653,10 @@ async function runTurn(coreApi, s, input) {
 
     // A step counts toward the limits only once applied: the agent's last_action says when it
     // refused or could not make the last one (applied: false), and that step is given back.
-    if (s.pending && t.lastAction && t.lastAction.applied === false) {
+    if (s.pending !== null && s.pending !== undefined && t.lastAction && t.lastAction.applied === false) {
       s.steps = Math.max(0, s.steps - 1);
       s.moved = Math.max(0, s.moved - s.pending);
+      if (s.spec.values === 'model' && s.applied && s.applied.length) s.applied.pop();
     }
     s.pending = null;
     const geo = offsetsOf(t, s.spec);
@@ -556,8 +714,8 @@ async function runTurn(coreApi, s, input) {
       if (g.configured && g.ok && safety.isUnsafe(g)) { reply.observation = ''; reply.advice = ''; reply.action = { type: 'none', dx: 0, dy: 0, units: 'px', gain: 0 }; reply.stop_reason = 'error'; }
     }
     // Moving actions count once issued; the agent's last_action says if it refused one.
-    if ((reply.action.dx || reply.action.dy) && !isAdvice(reply.action.type)) {
-      s.pending = Math.hypot(reply.action.dx, reply.action.dy);
+    if (s.spec.values === 'model' ? !['none', 'stop'].includes(reply.action.type) : ((reply.action.dx || reply.action.dy) && !isAdvice(reply.action.type))) {
+      s.pending = reply.action.units === 'px' || s.spec.values !== 'model' ? Math.hypot(reply.action.dx, reply.action.dy) : 0;
       s.steps += 1;
       s.moved += s.pending;
     }
@@ -590,4 +748,4 @@ async function benchSession(coreApi, user, level, skillName) {
   };
 }
 
-module.exports = { open, turn, runTurn, benchSession, liveSkill, get, close, specOf, replySchema, replyPattern, sizeCheckOf, finish, offsetsOf, logRow, setPool: (p) => { poolRef = p; }, STOP_REASONS, IMAGE_RE, REF_RE, USERNAME_RE, THINK_DEADLINE_S, _sessions: sessions };
+module.exports = { open, turn, runTurn, benchSession, liveSkill, get, close, specOf, replySchema, replyPattern, messagesFor, sizeCheckOf, finish, offsetsOf, logRow, setPool: (p) => { poolRef = p; }, STOP_REASONS, IMAGE_RE, REF_RE, USERNAME_RE, THINK_DEADLINE_S, _sessions: sessions };
