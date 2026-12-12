@@ -444,10 +444,10 @@ async function forAnswer(pool, level = 'standard') {
 // administrator adds one on Setup -> Skills; after that it is an ordinary skill.
 const READY_DIR = require('path').join(__dirname, '..', 'skills');
 // A folder of the skill's name (backend/skills/<name>/) holds its reference files.
-const READY_TAGS = { 'pdb-structure-gif': 'mx', 'cryosparc-standard-pipeline': 'cryoem', 'cryosparc-picking-2d': 'cryoem', 'cryosparc-ab-initio-refine': 'cryoem', 'cryosparc-validation': 'cryoem', 'cryoem-microscope': 'cryoem', 'cryoem-camera': 'cryoem', 'cryosparc-troubleshoot': 'cryoem', 'cryosparc-parameters': 'cryoem', 'cryosparc-assess': 'cryoem', 'cryoem-methods': 'cryoem', 'structure-literature-check': 'literature', 'mff-database': 'database', 'structural-biology-writing': 'writing', 'beam-centre': 'live', 'c2-centre': 'live', 'loop-locate': 'live', 'abcfold-debug': 'abcfold', 'cryosparc-read-workspace': 'cryoem', 'trackball-calibration': 'live', 'tem-control-reference': 'live', 'c2-centring': 'live', 'condenser-stigmation': 'live', 'parallel-illumination': 'live', 'gun-tilt': 'live', 'gun-shift': 'live', 'objective-aperture': 'live', 'vacuum-alignments': 'live' };
+const READY_TAGS = { 'pdb-structure-gif': 'mx', 'cryosparc-standard-pipeline': 'cryoem', 'cryosparc-picking-2d': 'cryoem', 'cryosparc-ab-initio-refine': 'cryoem', 'cryosparc-validation': 'cryoem', 'cryoem-microscope': 'cryoem', 'cryoem-camera': 'cryoem', 'cryosparc-troubleshoot': 'cryoem', 'cryosparc-parameters': 'cryoem', 'cryosparc-assess': 'cryoem', 'cryoem-methods': 'cryoem', 'structure-literature-check': 'literature', 'mff-database': 'database', 'structural-biology-writing': 'writing', 'beam-centre': 'live', 'c2-centre': 'live', 'loop-locate': 'live', 'abcfold-debug': 'abcfold', 'cryosparc-read-workspace': 'cryoem', 'trackball-calibration': 'live', 'tem-control-reference': 'live', 'c2-centring': 'live', 'condenser-stigmation': 'live', 'parallel-illumination': 'live', 'gun-tilt': 'live', 'gun-shift': 'live', 'objective-aperture': 'live', 'vacuum-alignments': 'live', 'fine-alignment-carbon': 'live' };
 // Database knowledge is for developers and administrators only (the user's rule).
 // Live camera skills run as an instrument's AI user (lib/live.js), never in a person's chat.
-const READY_AUDIENCE = { 'mff-database': 'advanced', 'beam-centre': 'advanced', 'c2-centre': 'advanced', 'loop-locate': 'advanced', 'trackball-calibration': 'advanced', 'tem-control-reference': 'advanced', 'c2-centring': 'advanced', 'condenser-stigmation': 'advanced', 'parallel-illumination': 'advanced', 'gun-tilt': 'advanced', 'gun-shift': 'advanced', 'objective-aperture': 'advanced', 'vacuum-alignments': 'advanced' };
+const READY_AUDIENCE = { 'mff-database': 'advanced', 'beam-centre': 'advanced', 'c2-centre': 'advanced', 'loop-locate': 'advanced', 'trackball-calibration': 'advanced', 'tem-control-reference': 'advanced', 'c2-centring': 'advanced', 'condenser-stigmation': 'advanced', 'parallel-illumination': 'advanced', 'gun-tilt': 'advanced', 'gun-shift': 'advanced', 'objective-aperture': 'advanced', 'vacuum-alignments': 'advanced', 'fine-alignment-carbon': 'advanced' };
 function ready() {
   const fs = require('fs');
   const path = require('path');
@@ -471,7 +471,7 @@ function shippedBefore(name, content) {
   try { list = require('../skills/shipped-ready.json')[name] || []; } catch (err) { return false; }
   return list.includes(require('crypto').createHash('sha256').update(String(content), 'utf8').digest('hex'));
 }
-const AUTO_READY = ['trackball-calibration', 'tem-control-reference', 'beam-centre', 'c2-centring', 'condenser-stigmation', 'parallel-illumination', 'gun-tilt', 'gun-shift', 'objective-aperture', 'vacuum-alignments'];
+const AUTO_READY = ['trackball-calibration', 'tem-control-reference', 'beam-centre', 'c2-centring', 'condenser-stigmation', 'parallel-illumination', 'gun-tilt', 'gun-shift', 'objective-aperture', 'vacuum-alignments', 'fine-alignment-carbon'];
 async function addMissingReady(pool) {
   const added = [];
   const updated = [];

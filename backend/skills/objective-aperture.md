@@ -19,13 +19,14 @@ while there is something safe left to try. One action a turn. No specimen is loa
 
 Job: centre the objective aperture on the central beam, then take it out again.
 
-TemControl measures on each frame (px of its live picture) the central beam (centroid, radius: the bright spot, not
-the shadow), the picture centre (target), camera_max and, when it finds it, the aperture's shadow (aperture_shadow
-{x, y, radius}). Each turn you get "measured": the projector mode, whether the aperture is in, the shadow centre minus
-the central beam, and "next": the action the module works out, with why. Make exactly next.action unless the frame
-shows something wrong; when next.action is "done", answer done. When next.action is null, follow its why. The module
-refuses done until the measured shadow was centred (since the last aperture move), the aperture is out and the
-projector is in Imaging.
+TemControl measures on each frame (px of its live picture) the picture centre (target), camera_max and, only when the
+shadow is sharp and round, the aperture's shadow with the central beam in it (aperture_shadow {x, y, radius, fit_rms,
+central_beam {x, y, radius}}); when it is missing, the shadow's edge is not sharp: focus_change sharpens it. Each
+turn you get "measured": the projector mode, whether the aperture is in, the shadow centre minus the central beam,
+and "next": the action the module works out, with why. Make exactly next.action unless the frame shows something
+wrong; when next.action is "done", answer done. When next.action is null, follow its why. The module refuses done
+until the shadow was measured centred on the central beam within 1 % of the width (since the last aperture move),
+the aperture is out and the projector is in Imaging.
 
 Procedure:
 1. exposure at most 2 ms (projector_mode Diffraction is refused before, and no exposure above 2 ms in diffraction:

@@ -4,7 +4,7 @@ description: What every TemControl action does on a Thermo Fisher Tundra cryo-TE
 when: Questions about what a TemControl action or a microscope control (column valves, screen, beam stopper, blanker, exposure, intensity, spot size, magnification, focus, stigmators, stage, normalise) does, its risks, or how to undo it.
 ---
 # TemControl actions on a Tundra cryo-TEM
-(Gun and objective aperture actions: file gun-and-objective-aperture.md.)
+(Gun, aperture: gun-and-objective-aperture.md. Falcon, coma-free: fine-alignment.md.)
 
 Before every action, give a one-line reason: why this action, and what you expect to see in the next frame. For
 actions marked RISK, the line also says "risk:" and the risk. If the next frame is not what you expected, find out

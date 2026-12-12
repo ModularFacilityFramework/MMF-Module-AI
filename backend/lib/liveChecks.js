@@ -26,9 +26,17 @@
 //                                    spot size back where it started (when known; else not 3).
 //   aperture_centred 1 objective_aperture_move
 //                                    objective-aperture: in Diffraction with the aperture in, the shadow's centre
-//                                    (aperture_shadow {x, y, radius}, when TemControl sends it) within 1 % of the width
-//                                    of the central beam (centroid) since the last aperture move; then retracted and
-//                                    projector_mode Imaging last. Without aperture_shadow only the last two are checked.
+//                                    (aperture_shadow {x, y, radius, fit_rms, central_beam {x, y, radius}}) within 1 %
+//                                    of the width of its central_beam (else of centroid), measured since the last
+//                                    aperture move; then retracted and projector_mode Imaging last. TemControl leaves
+//                                    aperture_shadow out when the shadow is not sharp and round: then a focus search.
+//   fine_alignment 1e-8 0.9 5e-8      fine-alignment-carbon (MiCo's Optimize Optics, image part): done only when the
+//                                    latest falcon_measure (nothing changed since) has thon ok, astigmatism_m below
+//                                    1e-8 and astigmatism_fit_error below 0.9 (TemControl's own rule). The plan given each
+//                                    turn: aperture out, defocus about 1 um, objective stigmator to 1e-8, coma-free until
+//                                    both coma defocus differences are below 5e-8, stigmator to half of 1e-8, aperture in,
+//                                    stigmator to 1e-8. Needs measurements.thon after falcon_measure and
+//                                    measurements.coma after coma_measure.
 //   last projector_mode Imaging, objective_aperture_retract
 //                                    done only when the last projector_mode is Imaging and, of insert and retract, the
 //                                    last was retract.
@@ -65,6 +73,14 @@ function parse(text, { actions, xyActions, actionFields }) {
     if (!(Number(m[1]) > 0 && Number(m[1]) <= 20) || !['gun_shift_change', 'spot_size_set', 'beam_shift'].every(a => actions.includes(a))) throw new Error('done_check: gun_shift_stable <tolerance %> <reference spot> <test spot>, with gun_shift_change, spot_size_set and beam_shift among the actions.');
     return { kind: 'gun_shift_stable', percent: Number(m[1]), ref: Number(m[2]), test: Number(m[3]), corrector: 'gun_shift_change' };
   }
+  m = /^fine_alignment\s+([0-9.eE+-]+)\s+([0-9.]+)\s+([0-9.eE+-]+)$/.exec(s);
+  if (m) {
+    const need = ['falcon_measure', 'coma_measure', 'stigmator_change', 'coma_free_change', 'focus_change', 'objective_aperture_insert', 'objective_aperture_retract'];
+    if (!(Number(m[1]) > 0 && Number(m[1]) < 1e-6) || !(Number(m[2]) > 0 && Number(m[2]) <= 1) || !(Number(m[3]) > 0 && Number(m[3]) < 1e-5) || !need.every(a => actions.includes(a)) || (actionFields.stigmator_change || []).join() !== 'Objective') {
+      throw new Error(`done_check: fine_alignment <astigmatism m> <fit error> <coma defocus difference m>, with ${need.join(', ')} among the actions and action_fields: stigmator_change=Objective.`);
+    }
+    return { kind: 'fine_alignment', astig: Number(m[1]), fit: Number(m[2]), coma: Number(m[3]), insert: 'objective_aperture_insert', retract: 'objective_aperture_retract' };
+  }
   m = /^aperture_centred\s+([0-9.]+)\s+([a-z][a-z0-9_]*)$/.exec(s);
   if (m) {
     const stem = m[2].replace(/_move$/, '');
@@ -100,7 +116,7 @@ function parse(text, { actions, xyActions, actionFields }) {
   }
   return null;
 }
-const KINDS = ['aperture_centred', 'centred_whole', 'spread_centred', 'round_through_focus', 'gun_tilt_best', 'gun_shift_stable', 'last'];
+const KINDS = ['fine_alignment', 'aperture_centred', 'centred_whole', 'spread_centred', 'round_through_focus', 'gun_tilt_best', 'gun_shift_stable', 'last'];
 const handles = c => !!c && KINDS.includes(c.kind);
 
 // ---- what has been applied ------------------------------------------------------------------------------
@@ -117,9 +133,9 @@ function spotNow(s, t) {
   for (const src of [t && t.measurements, t && t.state]) { const v = src && num(src.spot_size); if (v !== null) return v; }
   return null;
 }
-// dx and dy of `type` added up since the start or the last gun_restore
+// dx and dy of `type` added up since the start or the last restore of it (gun_restore, alignments_restore)
 function netOf(applied, type) {
-  const from = lastIndex(applied, 'gun_restore') + 1;
+  const from = lastIndex(applied, (TEM_ACTIONS[type] && TEM_ACTIONS[type].restore) || 'gun_restore') + 1;
   return applied.slice(from).filter(a => a.type === type).reduce((n, a) => ({ x: n.x + a.dx, y: n.y + a.dy }), { x: 0, y: 0 });
 }
 function exposureKnown(s, t) {
@@ -156,8 +172,13 @@ function observe(s, t) {
   const tilt = netOf(applied, 'gun_tilt_change');
   const o = { turn: t.turn, n: applied.length, int: sumOf(applied, 'intensity_change'), focus: sumOf(applied, 'focus_change'), mode: projectorMode(applied), spot: spotNow(s, t), conditions, tilt, w: W, h: H, max: num(m.camera_max), beam: !!(centre && radius > 0) };
   const sh = point(m.aperture_shadow);
-  if (sh) o.shadow = { x: sh.x, y: sh.y, r: num(m.aperture_shadow.radius) };
-  const ap = s.spec && s.spec.done_check && s.spec.done_check.kind === 'aperture_centred' ? s.spec.done_check : null;
+  if (sh) { o.shadow = { x: sh.x, y: sh.y, r: num(m.aperture_shadow.radius), cb: point(m.aperture_shadow.central_beam) }; o.meas = true; }
+  const ap = c.insert ? c : null;
+  // Falcon results belong to the measure just made: taken only when the last action (none aside) was that measure
+  const lastReal = [...applied].reverse().find(a => !['none', 'stop'].includes(a.type));
+  const fresh = (type, key) => lastReal && lastReal.type === type && m[key] && typeof m[key] === 'object' && s[`${key}For`] !== applied.lastIndexOf(lastReal);
+  if (fresh('falcon_measure', 'thon')) { o.thon = m.thon; o.meas = true; s.thonFor = applied.lastIndexOf(lastReal); }
+  if (fresh('coma_measure', 'coma')) { o.coma = m.coma; o.meas = true; s.comaFor = applied.lastIndexOf(lastReal); }
   if (ap) { const i = Math.max(lastIndex(applied, ap.insert), lastIndex(applied, ap.retract)); o.inserted = i >= 0 && applied[i].type === ap.insert; }
   if (o.beam) {
     o.r = radius;
@@ -187,20 +208,24 @@ function observe(s, t) {
 // corrector's effect: J (2 x 2, change of the error vector per unit of the move) by least squares; null until two
 // moves in clearly different directions are measured.
 function correctorMap(s, c, errorOf, sameKind) {
-  const obs = (s.obs || []).filter(o => o.beam && errorOf(o));
+  const obs = (s.obs || []).filter(o => (o.beam || o.meas) && errorOf(o));
   let sxx = 0; let sxy = 0; let syy = 0; let ax = 0; let ay = 0; let bx = 0; let by = 0;
+  let nxx = 0; let nxy = 0; let nyy = 0; // the same for the move directions only (sizes left out)
   for (let i = 1; i < obs.length; i++) {
     const a = obs[i - 1]; const b = obs[i];
     const between = s.applied.slice(a.n, b.n);
-    if (!between.length || between.some(x => x.type !== c.corrector) || !sameKind(a, b)) continue;
-    const m = between.reduce((acc, x) => ({ dx: acc.dx + x.dx, dy: acc.dy + x.dy }), { dx: 0, dy: 0 });
+    if (!between.length || between.some(x => x.type !== c.corrector && !(c.passive || []).includes(x.type)) || !sameKind(a, b)) continue;
+    const m = between.filter(x => x.type === c.corrector).reduce((acc, x) => ({ dx: acc.dx + x.dx, dy: acc.dy + x.dy }), { dx: 0, dy: 0 });
     const ea = errorOf(a); const eb = errorOf(b);
     const ddx = eb.x - ea.x; const ddy = eb.y - ea.y;
     sxx += m.dx * m.dx; sxy += m.dx * m.dy; syy += m.dy * m.dy;
+    const L2 = m.dx * m.dx + m.dy * m.dy;
+    if (L2 > 0) { nxx += m.dx * m.dx / L2; nxy += m.dx * m.dy / L2; nyy += m.dy * m.dy / L2; }
     ax += ddx * m.dx; ay += ddx * m.dy; bx += ddy * m.dx; by += ddy * m.dy;
   }
   const det = sxx * syy - sxy * sxy;
-  if (!(det > 0.05 * (sxx + syy) ** 2)) return null;
+  // known once moves in clearly different directions were measured (one large move does not hide a small one)
+  if (!(det > 0) || !(nxx * nyy - nxy * nxy > 0.05 * (nxx + nyy) ** 2)) return null;
   const i11 = syy / det; const i12 = -sxy / det; const i22 = sxx / det;
   return [[ax * i11 + ay * i12, ax * i12 + ay * i22], [bx * i11 + by * i12, bx * i12 + by * i22]];
 }
@@ -231,7 +256,7 @@ function correctorMove(s, c, e, errorOf, sameKind, trial) {
     const n = netOf(s.applied || [], c.corrector);
     m.dx = clamp(m.dx, 0.98 * (-tem.net - n.x), 0.98 * (tem.net - n.x)); m.dy = clamp(m.dy, 0.98 * (-tem.net - n.y), 0.98 * (tem.net - n.y));
   }
-  const digits = lim.max < 0.001 ? 6 : (lim.max < 1 ? 4 : 2);
+  const digits = lim.max <= 0.001 ? 6 : (lim.max < 1 ? 4 : 2);
   return { action: { type: c.corrector, dx: round(m.dx, digits), dy: round(m.dy, digits), ...(c.field ? { field: c.field } : {}) }, why };
 }
 const intensityStep = (dx, why) => ({ action: { type: 'intensity_change', dx: round(dx, 4), dy: 0 }, why });
@@ -471,7 +496,11 @@ function shiftNext(s, cur, t) {
 }
 
 // ---- objective aperture: its shadow centred on the central beam, in diffraction --------------------------
-const shadowErr = o => (o.beam && o.shadow && o.inserted && o.mode === 'Diffraction' ? { x: o.shadow.x - o.c.x, y: o.shadow.y - o.c.y } : null);
+// the shadow's centre minus the central beam's (aperture_shadow.central_beam, else the fitted centroid)
+const shadowErr = (o) => {
+  const cb = o.shadow && (o.shadow.cb || (o.beam ? o.c : null));
+  return cb && o.inserted && o.mode === 'Diffraction' ? { x: o.shadow.x - cb.x, y: o.shadow.y - cb.y } : null;
+};
 function apState(s) {
   const c = s.spec.done_check;
   const applied = s.applied || [];
@@ -480,14 +509,32 @@ function apState(s) {
   const after = (s.obs || []).filter(o => o.n > lastMove && shadowErr(o));
   const latest = after.length ? after[after.length - 1] : null;
   const pct = latest ? 100 * Math.hypot(shadowErr(latest).x, shadowErr(latest).y) / latest.w : null;
-  // centred: measured within the tolerance since the last move (or, without aperture_shadow, not measurable)
+  // centred: measured within the tolerance since the last move
   return { seen, pct, centred: pct !== null && pct <= c.percent };
+}
+// No aperture_shadow (TemControl sends it only when the shadow is sharp and round): if it was lost right after an
+// aperture move, that move back; else focus steps to sharpen the edge (+1, -1, +2, -2, +3, -3 um around where the
+// search began), then one camera length step, then the operator.
+function shadowSearch(s, c) {
+  const applied = s.applied || [];
+  const obs = s.obs || [];
+  const lastSeen = [...obs].reverse().find(o => o.shadow);
+  const lastReal = [...applied].reverse().find(a => !['none', 'stop'].includes(a.type));
+  if (lastSeen && lastReal && lastReal.type === c.corrector && applied.lastIndexOf(lastReal) === lastSeen.n) {
+    return { action: { type: c.corrector, dx: -lastReal.dx, dy: -lastReal.dy }, why: 'the shadow was lost after the last aperture move: move back' };
+  }
+  const from = Math.max(lastSeen ? lastSeen.n : -1, lastIndex(applied, c.insert), lastIndex(applied, 'projector_mode'), lastIndex(applied, 'magnification_step'));
+  const steps = applied.slice(Math.max(0, from)).filter(a => a.type === 'focus_change');
+  const offs = [1e-6, -1e-6, 2e-6, -2e-6, 3e-6, -3e-6];
+  const now = steps.reduce((n, a) => n + a.dx, 0);
+  if (steps.length < offs.length) return { action: { type: 'focus_change', dx: Number((offs[steps.length] - now).toPrecision(3)), dy: 0 }, why: `no aperture shadow measured (not sharp or round): focus to sharpen its edge (${offs[steps.length] * 1e6} um from where the search began)` };
+  if (lastIndex(applied, 'magnification_step') < 0) return { action: { type: 'magnification_step', dx: -1, dy: 0 }, why: 'no shadow at any focus: a shorter camera length, then focus again' };
+  return { action: null, why: 'no aperture shadow measured after the focus search: stop for the operator (is the aperture in, the shadow on the picture?)' };
 }
 function apNext(s, cur, t) {
   const c = s.spec.done_check;
   const st = apState(s);
-  const finished = st.centred || !st.seen;
-  if (finished && !cur.inserted && cur.mode === 'Imaging' && notDone(s) === null) return { action: 'done', why: 'aperture out and Imaging' };
+  if (st.centred && !cur.inserted && cur.mode === 'Imaging' && notDone(s) === null) return { action: 'done', why: 'aperture out and Imaging' };
   if (st.centred) {
     if (cur.inserted) return { action: { type: c.retract, dx: 0, dy: 0 }, why: `centred (${round(st.pct, 2)} % of the width): take the aperture out` };
     return { action: { type: 'projector_mode', dx: 0, dy: 0, field: 'Imaging' }, why: 'centred and out: back to Imaging' };
@@ -496,8 +543,84 @@ function apNext(s, cur, t) {
   if (cur.mode !== 'Diffraction' && (e === null || e > SAFE_DIFFRACTION_EXPOSURE_MS)) return { action: { type: 'exposure', dx: 1, dy: 0 }, why: `exposure at most ${SAFE_DIFFRACTION_EXPOSURE_MS} ms before diffraction` };
   if (!cur.inserted) return { action: { type: c.insert, dx: 0, dy: 0 }, why: 'put the aperture in' };
   if (cur.mode !== 'Diffraction') return { action: { type: 'projector_mode', dx: 0, dy: 0, field: 'Diffraction' }, why: 'diffraction, to see the aperture shadow' };
-  if (!cur.shadow) return { action: null, why: 'TemControl measures no aperture shadow: judge it from the frame (the round lit area; the central beam is the bright spot). Move the aperture until the spot is at the shadow centre; magnification_step if the shadow does not fit.' };
+  if (!cur.shadow) return shadowSearch(s, c);
   return correctorMove(s, c, shadowErr(cur), shadowErr, () => true, 2);
+}
+
+// ---- fine alignment over carbon: Thon-ring astigmatism and coma-free ---------------------------------------
+const PASSIVE = ['falcon_measure', 'coma_measure', 'none', 'stop'];
+const thonErr = (o) => {
+  const t = o.thon;
+  if (!t || t.ok === false || num(t.astigmatism_m) === null || num(t.astigmatism_angle_deg) === null) return null;
+  const a = 2 * t.astigmatism_angle_deg * Math.PI / 180;
+  return { x: t.astigmatism_m * Math.cos(a), y: t.astigmatism_m * Math.sin(a) };
+};
+const comaErr = o => (o.coma && o.coma.ok !== false && num(o.coma.defocus_diff_x_m) !== null && num(o.coma.defocus_diff_y_m) !== null ? { x: o.coma.defocus_diff_x_m, y: o.coma.defocus_diff_y_m } : null);
+const thonGood = (t, astig, fit) => !!t && t.ok !== false && num(t.astigmatism_m) !== null && t.astigmatism_m < astig && num(t.astigmatism_fit_error) !== null && t.astigmatism_fit_error < fit;
+function fineState(s) {
+  const c = s.spec.done_check;
+  const applied = s.applied || [];
+  const obs = s.obs || [];
+  const changedSince = i => applied.slice(i).some(a => !PASSIVE.includes(a.type));
+  const T = [...obs].reverse().find(o => o.thon) || null;
+  const C = [...obs].reverse().find(o => o.coma) || null;
+  const ins = Math.max(lastIndex(applied, c.insert), lastIndex(applied, c.retract));
+  const aperture = ins < 0 ? 'not changed in this session' : (applied[ins].type === c.insert ? 'inserted' : 'retracted');
+  const comaOkAt = [...obs].reverse().find(o => o.coma && comaErr(o) && Math.abs(o.coma.defocus_diff_x_m) < c.coma && Math.abs(o.coma.defocus_diff_y_m) < c.coma && !applied.slice(o.n).some(a => a.type === 'coma_free_change' || a.type === 'alignments_restore')) || null;
+  const firstOut = applied.findIndex(a => a.type === c.retract);
+  const stage1 = firstOut >= 0 && obs.some(o => o.thon && o.inserted === false && o.n > firstOut && thonGood(o.thon, c.astig, c.fit));
+  const stage2 = !!comaOkAt && obs.some(o => o.thon && o.inserted === false && o.n > comaOkAt.n && thonGood(o.thon, c.astig / 2, c.fit));
+  return { T, C, Tfresh: !!T && !changedSince(T.n), Cfresh: !!C && !changedSince(C.n), aperture, comaOk: !!comaOkAt, stage1, stage2 };
+}
+const STIG = { corrector: 'stigmator_change', field: 'Objective', passive: PASSIVE };
+const COMA = { corrector: 'coma_free_change', passive: PASSIVE };
+function fineNext(s) {
+  const c = s.spec.done_check;
+  const st = fineState(s);
+  const applied = s.applied || [];
+  const act = (type, dx = 0, dy = 0, extra = {}) => ({ type, dx, dy, ...extra });
+  if (lastIndex(applied, c.retract) < 0) return { action: act(c.retract), why: 'step 1: the objective aperture out' };
+  if (st.aperture === 'inserted' && !st.stage2) return { action: act(c.retract), why: 'the aperture goes in only after coma-free and the second stigmation' };
+  const comaStep = () => {
+    if (!st.Cfresh) return { action: act('coma_measure'), why: 'step 2: measure the coma (beam tilt +-x, +-y)' };
+    const mv = correctorMove(s, COMA, comaErr(st.C), comaErr, () => true, 0.0005);
+    return { ...mv, why: `step 2: coma defocus differences ${Number(st.C.coma.defocus_diff_x_m.toPrecision(3))}, ${Number(st.C.coma.defocus_diff_y_m.toPrecision(3))} m, to below ${c.coma}: ${mv.why}` };
+  };
+  // coma-free needs no Thon measure between its moves
+  if (st.stage1 && !st.comaOk && st.aperture === 'retracted') return comaStep();
+  if (!st.Tfresh) return { action: act('falcon_measure'), why: 'measure (Thon rings) after the last change' };
+  const t = st.T.thon;
+  if (t.ok === false || num(t.defocus_m) === null) {
+    const tries = (s.obs || []).filter(o => o.thon && (o.thon.ok === false || num(o.thon.defocus_m) === null) && o.n > lastIndex(applied, 'focus_change')).length;
+    if (tries >= 2 || applied.filter(a => a.type === 'focus_change').length >= 6) return { action: null, why: `no Thon-ring fit (${t.error || 'not ok'}): stop for the operator (screen out, carbon in view, illuminated area at least 0.5 um)` };
+    return tries >= 1 ? { action: act('focus_change', -5e-7), why: 'no Thon-ring fit: more underfocus' } : { action: act('falcon_measure'), why: 'no Thon-ring fit: measure once more' };
+  }
+  const d = Math.abs(t.defocus_m);
+  if (d < 0.6e-6 || d > 1.6e-6) {
+    // which way: from the last two Thon fits with only focus changes between (|defocus| growing as the focus goes up:
+    // over focus, so go through focus)
+    const fo = (s.obs || []).filter(o => o.thon && num(o.thon.defocus_m) !== null);
+    let over = false;
+    for (let i = fo.length - 1; i > 0; i--) {
+      const between = applied.slice(fo[i - 1].n, fo[i].n);
+      if (between.some(a => a.type !== 'focus_change' && !PASSIVE.includes(a.type))) continue;
+      const df = sumOf(between, 'focus_change');
+      if (df !== 0) { over = (Math.abs(fo[i].thon.defocus_m) - Math.abs(fo[i - 1].thon.defocus_m)) / df > 0.3; break; }
+    }
+    const want = over ? -(d + 1e-6) : -(1e-6 - d);
+    return { action: act('focus_change', Number(clamp(want, -4.9e-6, 4.9e-6).toPrecision(3))), why: `defocus ${round(d * 1e6, 2)} um: to about 1 um underfocus${over ? ' (over focus now: through focus)' : ''}` };
+  }
+  const stig = (target, stage) => {
+    if (thonGood(t, target, c.fit)) return null;
+    if (t.astigmatism_m < target) return { action: act('falcon_measure'), why: `${stage}: astigmatism is below ${target} m but the fit error ${t.astigmatism_fit_error} is not below ${c.fit}: measure again` };
+    const mv = correctorMove(s, STIG, thonErr(st.T), thonErr, () => true, 0.005);
+    return { ...mv, why: `${stage}: astigmatism ${Number(t.astigmatism_m.toPrecision(3))} m, to below ${target} m: ${mv.why}` };
+  };
+  if (st.aperture === 'inserted') return stig(c.astig, 'step 3, aperture in') || { action: 'done', why: `astigmatism below ${c.astig} m with fit error below ${c.fit}, aperture in` };
+  if (!st.stage1) { const n = stig(c.astig, 'step 1'); if (n) return n; }
+  if (!st.comaOk) return comaStep();
+  if (!st.stage2) { const n = stig(c.astig / 2, 'step 2, after coma-free'); if (n) return n; }
+  return { action: act(c.insert), why: 'step 3: the objective aperture in, then stigmate again' };
 }
 
 // ---- facts for the model, every turn ----------------------------------------------------------------
@@ -509,16 +632,28 @@ function facts(s, cur) {
   const out = { intensity_sum_now: round(cur.int, 4), beam };
   if (cur.max !== null) out.camera_max = cur.max;
   if (cur.beam) out.beam.whole_beam_on_picture = cur.whole;
-  if (c.kind === 'aperture_centred') {
+  if (c.kind === 'fine_alignment') {
+    const st = fineState(s);
+    const pick = (o, keys) => (o ? Object.fromEntries(keys.filter(k => o[k] !== undefined).map(k => [k, o[k]])) : null);
+    out.aperture = st.aperture;
+    out.thon_latest = st.T ? { ...pick(st.T.thon, ['ok', 'defocus_m', 'astigmatism_m', 'astigmatism_angle_deg', 'astigmatism_fit_error', 'sectors_used', 'rings_to_A', 'error']), measured_since_last_change: st.Tfresh } : 'not measured yet';
+    out.coma_latest = st.C ? { ...pick(st.C.coma, ['ok', 'defocus_diff_x_m', 'defocus_diff_y_m']), measured_since_last_change: st.Cfresh } : 'not measured yet';
+    out.steps_done = { stigmated_aperture_out: st.stage1, coma_free: st.comaOk, stigmated_after_coma_free: st.stage2 };
+    out.stigmator_from_start = netOf(s.applied || [], 'stigmator_change');
+    out.coma_free_from_start = netOf(s.applied || [], 'coma_free_change');
+    out.next = fineNext(s);
+    out.done_needs = `the latest falcon_measure, with nothing changed since: Thon fit ok, astigmatism below ${c.astig} m and fit error below ${c.fit} (after coma-free and with the aperture in)`;
+  } else if (c.kind === 'aperture_centred') {
     const st = apState(s);
     out.projector_mode_now = cur.mode || 'not changed in this session';
     out.aperture = cur.inserted ? 'inserted' : 'retracted (or not inserted in this session)';
     out.beam_is = 'the central beam (bright spot), not the aperture shadow';
     const e = shadowErr(cur);
     if (e) out.shadow_centre_minus_central_beam_px = { x: round(e.x, 1), y: round(e.y, 1), pct_of_width: round(100 * Math.hypot(e.x, e.y) / cur.w, 2) };
-    out.centred_since_last_aperture_move = st.seen ? st.centred : 'no aperture_shadow measured: judge from the frame';
+    out.shadow_measured_now = !!cur.shadow;
+    out.centred_since_last_aperture_move = st.centred;
     out.next = apNext(s, cur, s._t);
-    out.done_needs = `${st.seen ? `the aperture shadow centred on the central beam within ${c.percent} % of the width (measured, since the last move), then ` : ''}${c.retract} and projector_mode Imaging last`;
+    out.done_needs = `the aperture shadow measured centred on the central beam within ${c.percent} % of the width since the last aperture move, then ${c.retract} and projector_mode Imaging last`;
   } else if (c.kind === 'centred_whole') {
     out.next = centreNext(s, cur, s._t);
     out.done_needs = `the whole beam on the picture (its edge inside) and its centre within ${c.percent} % of the width of the target`;
@@ -577,10 +712,17 @@ function notDone(s) {
   const obs = (s.obs || []);
   const cur = obs[obs.length - 1];
   if (!cur) return 'not done yet: nothing measured.';
+  if (c.kind === 'fine_alignment') {
+    const st = fineState(s);
+    if (!st.T) return 'not done yet: no falcon_measure result (measurements.thon) in this session.';
+    if (!st.Tfresh) return 'not done yet: something changed since the last falcon_measure: measure again.';
+    if (!thonGood(st.T.thon, c.astig, c.fit)) return `not done yet: the last falcon_measure must show astigmatism below ${c.astig} m with fit error below ${c.fit} (it shows ${st.T.thon.astigmatism_m} m, fit error ${st.T.thon.astigmatism_fit_error}${st.T.thon.ok === false ? ', fit not ok' : ''}).`;
+    return null;
+  }
   if (c.kind === 'aperture_centred') {
     const st = apState(s);
     const applied = s.applied || [];
-    if (st.seen && !st.centred) return `not done yet: the aperture shadow must be measured centred on the central beam within ${c.percent} % of the width since the last aperture move (${st.pct === null ? 'not measured' : `${round(st.pct, 2)} %`}).`;
+    if (!st.centred) return `not done yet: the aperture shadow must be measured centred on the central beam within ${c.percent} % of the width since the last aperture move (${st.pct === null ? 'not measured' : `${round(st.pct, 2)} %`}).`;
     const i = Math.max(lastIndex(applied, c.insert), lastIndex(applied, c.retract));
     if (i < 0 || applied[i].type !== c.retract) return `not done yet: ${c.retract} first.`;
     const j = lastIndex(applied, 'projector_mode');
@@ -643,7 +785,7 @@ function stepRefused(s, type, dx, field, t, dy = 0) {
   const tem = TEM_ACTIONS[type];
   if (tem && tem.net) {
     const n = netOf(applied, type);
-    if (Math.abs(n.x + dx) > tem.net + 1e-12 || Math.abs(n.y + dy) > tem.net + 1e-12) return `${type} would take it more than ${tem.net} from the start (now ${round(n.x, 6)}, ${round(n.y, 6)}); gun_restore goes back to the start.`;
+    if (Math.abs(n.x + dx) > tem.net + 1e-12 || Math.abs(n.y + dy) > tem.net + 1e-12) return `${type} would take it more than ${tem.net} from the start (now ${round(n.x, 6)}, ${round(n.y, 6)}); ${tem.restore || 'gun_restore'} goes back to the start.`;
   }
   const c = s.spec.done_check;
   if (c && c.kind === 'gun_shift_stable' && type === 'beam_shift' && spotNow(s, t) === c.test) return `beam_shift is not used at spot size ${c.test}: centre with gun_shift_change here, or go back to spot ${c.ref}.`;
