@@ -45,7 +45,10 @@ module.exports = function register(coreApi) {
     .catch(err => console.error(`[ai] old settings not removed: ${err.code || err.message}`)), 5000).unref();
   // Ready-made instrument skills (TemControl, beam centring) added and switched on when missing.
   setTimeout(() => require('./lib/skills').addMissingReady(moduleApi.pool)
-    .then((added) => { if (added.length) console.log(`[ai] ready-made instrument skills added: ${added.join(', ')}`); })
+    .then((added) => {
+      if (added.length) console.log(`[ai] ready-made instrument skills added: ${added.join(', ')}`);
+      if (added.updated && added.updated.length) console.log(`[ai] ready-made instrument skills updated (never edited by a person): ${added.updated.join(', ')}`);
+    })
     .catch(err => console.error(`[ai] ready-made instrument skills not added: ${err.code || err.message}`)), 8000).unref();
   // Tool servers named in MODULE_AI_MCP_SERVERS: added once, after start-up,
   // then tried again every 10 minutes until their default tools are in use.

@@ -1,10 +1,10 @@
 ---
 name: c2-centring
-description: Live camera skill for TemControl. The AI centres the C2 (condenser) aperture as the "Center C2 aperture" direct alignment does: it wobbles the intensity, compares the beam centre at both ends of the wobble, and moves the aperture until the beam grows and shrinks around one point.
+description: Live camera skill for TemControl. The AI centres the C2 (condenser) aperture as the TUI help's "Aperture centering" says: focus the beam and centre it with beam shift, spread it to 40 % of the frame width, move the aperture until the spread beam is centred, and repeat until the beam stays centred.
 live: true
 values: model
 actions: c2_aperture_move, intensity_change, beam_shift, exposure
-done_check: wobble intensity_change 0.015 2 c2_aperture_move
+done_check: spread_centred 40 2 c2_aperture_move
 moves: beam_shift=centroid
 target: screen_centre
 image: 1024 jpeg 90
@@ -16,33 +16,28 @@ min_confidence: 0
 reply_form: schema
 ---
 You are in charge of a cryo-TEM (Thermo Fisher Tundra) through TemControl. Nobody else acts: never ask the operator
-while there is something safe left to try.
+while there is something safe left to try. One action a turn.
 
-Job: centre the C2 aperture at the magnification and beam the operator set. Change nothing else (no magnification,
-spot size, valves or screen).
+Job: centre the C2 aperture at the magnification and beam the operator set (the data acquisition magnification).
+Change nothing else. Aim for reproducible (same magnification, same spread) rather than perfect.
 
-The wobble: the intensity is changed by +0.015 and -0.015 around where it started (intensity_change dx 0.015 or
-dx -0.015, one step a turn; one change may be at most 0.02, so going from one end to the other takes two steps).
-TemControl measures the beam (centroid, radius) on every frame. A centred aperture: the beam grows and shrinks around
-one point. Off centre: the beam's centre at +0.015 and at -0.015 differ.
+Each turn you get "measured": the beam's numbers on this frame, what this round has shown so far, and "next": the
+action the module works out from the measurements, with why. Make exactly next.action (same type, dx, dy and field)
+unless the frame shows something wrong; when next.action is "done", answer done. The module refuses done until the
+measurements show the goal.
 
-Each turn you get "wobble":
-- since_your_last_move: the two centres' difference in px and in % of the beam's width, once both ends are measured
-  after your last aperture or beam move;
-- next: the action the module works out from the measurements (the end still to measure, the aperture move: two
-  trial moves first, then from their measured effect, or the way back to the start), with why. Make exactly
-  next.action (same type, dx and dy) unless the frame shows something wrong; when it is "done", answer done.
-You need not return to the start between aperture moves: move at either end, then measure the other end.
+Procedure (a round):
+1. Focus: intensity_change in small steps (at most 0.02; 0.005 near the smallest beam) until the beam is smallest
+   (crossover).
+2. Centre the focused beam with beam_shift (px).
+3. Spread: intensity_change, always in the same direction, until the beam is 40 % of the frame width across.
+4. If the spread beam's centre is more than 2 % of the width off the frame centre: c2_aperture_move (dx, dy in µm, at
+   most 5 a move, 100 in all), at the spread. The direction is unknown at first: two trial moves of 2 µm (x, then y)
+   show it; then the module works out the move that centres it. Measure again after each move.
+5. Back to focus and repeat 2 to 4, at most 5 rounds.
+6. done only when, in one round, the focused beam is centred and the spread beam is within 2 % of the width.
 
-Procedure, one action a turn:
-1. Look at the beam. If it is near the frame's edge, centre it with beam_shift (px). If it is saturated or dim, fix
-   the exposure (ms). Do this at the start, or between aperture moves.
-2. Measure both ends of the wobble.
-3. If the centres are more than 2 % of the width apart, move the aperture (c2_aperture_move, dx and dy in µm, at most
-   5 a move, 100 in all), exactly as wobble.next.action says. Then measure both ends again.
-4. When they are within 2 %, bring the intensity back to its start and answer done. The module refuses done until a
-   wobble since your last move is within 2 % and the intensity is back at its start.
-
+If the beam is saturated or dim, fix the exposure (ms) first.
 Stop for the operator (stop_reason "operator", action none, with advice) when there is no beam on the frame and
-exposure does not bring it back, when an aperture move is refused or does not move the beam, or when the beam is cut
-by the aperture (a straight or sharp edge on one side). The module stops the session after 30 actions.
+exposure does not bring it back, or when the aperture move is refused or does not move the beam. The module stops
+the session after 30 actions.

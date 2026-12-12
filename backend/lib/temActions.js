@@ -5,6 +5,8 @@
 // risk: the reply must name the action's risk (a reply without it is refused).
 // step: the most one move may be (the length of dx, dy); session: the most all its moves together may be in
 // one session (the sum of their lengths); beyond either it is refused with the reason.
+// safe: projector_mode Diffraction is refused unless the exposure is known to be at most exposure_max_ms, and no
+// exposure above it is allowed while in Diffraction (lib/liveChecks.js), whatever the skill.
 // needs 'vacuum': refused when the turn says the column vacuum is not ready (state or measurements
 // column_vacuum_ready: false, or the readings text says the vacuum is not ready), whatever the model thinks.
 // What each action does, when to use it, what to check, its risks and how to undo it: the ready-made skill
@@ -23,6 +25,7 @@ const TEM_ACTIONS = {
   stigmator_change: { unit: 'fraction', xy: true, limit: { min: -0.05, max: 0.05 }, fields: ['Condenser', 'Objective', 'Diffraction'] },
   stage_move: { unit: 'm', xy: true, limit: { min: -2e-5, max: 2e-5 }, risk: true },
   c2_aperture_move: { unit: 'um', xy: true, limit: { min: -5, max: 5 }, step: 5, session: 100 },
+  projector_mode: { fields: ['Diffraction', 'Imaging'], risk: true, safe: { Diffraction: { exposure_max_ms: 2 } } }, // lib/liveChecks.js
   open_column_valves: { risk: true, needs: 'vacuum' },                                    // refused when the vacuum is not ready
   close_column_valves: { risk: true },
   blank_beam: {},
