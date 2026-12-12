@@ -484,8 +484,12 @@ async function addMissingReady(pool) {
       // Switched on or off stays as it is.
       const [last] = await pool.query('SELECT action, saved_by FROM ai_skill_versions WHERE skill_id = ? ORDER BY version DESC LIMIT 1', [had.id]);
       // ...and so does a copy that is word for word a text the module shipped before (added by hand from the list)
-      const ours = (last && last.saved_by === null && /^(added|updated) automatically/.test(String(last.action))) || shippedBefore(name, had.content);
-      if (ours && had.content !== r.content) {
+      const auto = !!(last && last.saved_by === null && /^(added|updated) automatically/.test(String(last.action)));
+      const ours = auto || shippedBefore(name, had.content);
+      // a newer reference file alone also updates an automatic copy (never a copy a person saved)
+      const key = list => JSON.stringify([...(list || [])].map(f => [f.name, f.content]).sort((p, q) => (p[0] < q[0] ? -1 : 1)));
+      const filesDiffer = auto && key(await pool.query('SELECT name, content FROM ai_skill_files WHERE skill_id = ?', [had.id])) !== key(r.files);
+      if ((ours && had.content !== r.content) || filesDiffer) {
         await save(pool, had.id, { content: r.content, files: r.files, tag: r.tag, audience: r.audience, enabled: Boolean(had.enabled), versionNote: 'updated automatically (newer ready-made version)' }, null);
         updated.push(name);
       }

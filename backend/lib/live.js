@@ -6,7 +6,9 @@
 // Plan: video-ai-plan-08-12-2026.md (decided 08/12/2026).
 //
 //   POST   /ai/internal/live                 {skill, instrument, requestedBy, operator?}  -> 201 {session, image, ...}
-//   POST   /ai/internal/live/:id/turns       {turn, frames|frame, measurements, state?, last_action?, text?, think?}
+//   POST   /ai/internal/live/:id/turns       {turn, frames|frame, measurements, state?, last_action?, history?, lessons?,
+//                                             text?, think?}  (history: what the earlier actions measurably did;
+//                                             lessons: rules the control program learnt; both shown to the model)
 //   GET    /ai/internal/live/:id             -> the session's state
 //   DELETE /ai/internal/live/:id             -> 204
 //
@@ -457,7 +459,9 @@ function parseTurn(b, s, limits) {
   return {
     turn: b.turn, frames, measurements, think, text,
     state: b.state && typeof b.state === 'object' && !Array.isArray(b.state) ? b.state : {},
-    lastAction: b.last_action && typeof b.last_action === 'object' && !Array.isArray(b.last_action) ? b.last_action : null
+    lastAction: b.last_action && typeof b.last_action === 'object' && !Array.isArray(b.last_action) ? b.last_action : null,
+    history: Array.isArray(b.history) ? b.history.slice(-10) : null,
+    lessons: Array.isArray(b.lessons) || (b.lessons && typeof b.lessons === 'object') ? b.lessons : null
   };
 }
 
@@ -490,7 +494,8 @@ function offsetsOf(t, spec) {
 // Plain JSON for the model: rounded numbers, no huge blobs.
 function compact(v, depth = 0) {
   if (depth > 3) return undefined;
-  if (typeof v === 'number') return Number.isFinite(v) ? round(v, 3) : undefined;
+  // small numbers (gun tilt 9e-5, astigmatism 1e-8 m) keep 4 significant figures
+  if (typeof v === 'number') return Number.isFinite(v) ? (v !== 0 && Math.abs(v) < 0.01 ? Number(v.toPrecision(4)) : round(v, 3)) : undefined;
   if (typeof v === 'string') return v.slice(0, 200);
   if (typeof v === 'boolean' || v === null) return v;
   if (Array.isArray(v)) return v.slice(0, 20).map(x => compact(x, depth + 1));
@@ -530,6 +535,10 @@ Rules:
 - Keep within each action's limits (action_limits, max_step_px): an action outside them is refused and costs a turn.
   A px move longer than max_step_px is shortened to max_step_px, in the same direction.
 - If your last action was refused, read the reason and choose differently.
+- what_your_last_actions_did (the instrument's measured effect of each of your recent actions) and lessons (rules it
+  learnt on this instrument) come from the control program: use both. Follow the lessons; judge each action by its
+  measured effect, not by what you expected. A move against a lesson, or one that undoes your previous move
+  (flip-flop), is refused by the instrument with the reason in last_action.why.
 - "reason": one line, at most 30 words, before the action is made: why this action, then "expect:" what the next
   frame should show. Example: "Valves closed, vacuum ready. expect: the beam on the screen."
 - "risk": what could go wrong with this action, at most 15 words ("none" only for a harmless one). Required for the
@@ -558,6 +567,8 @@ function messagesFor(s, t, geo) {
     measurements: compact(t.measurements),
     state: compact(t.state),
     last_action: t.lastAction ? compact(t.lastAction) : null,
+    ...(t.history ? { what_your_last_actions_did: compact(t.history) } : {}),
+    ...(t.lessons ? { lessons: compact(t.lessons) } : {}),
     target: { x: round(geo.target.x), y: round(geo.target.y), from: geo.target.from },
     offsets_px: Object.fromEntries(Object.entries(geo.offsets).map(([a, o]) => [a, o ? { dx: round(o.dx), dy: round(o.dy), distance: round(Math.hypot(o.dx, o.dy)), of: o.from } : null])),
     limits: valuesMode
@@ -833,7 +844,8 @@ async function runTurn(coreApi, s, input) {
       s.moved += s.pending;
     }
     s.lastTurn = t.turn;
-    s.turns.push({ turn: t.turn, facts, reply: { observation: reply.observation, ...(reply.reason !== undefined ? { reason: reply.reason } : {}), action: reply.action, confidence: reply.confidence, done: reply.done, stop_reason: reply.stop_reason } });
+    const { what_your_last_actions_did: _h, lessons: _l, ...kept } = facts; // shown once, in the newest turn only
+    s.turns.push({ turn: t.turn, facts: kept, reply: { observation: reply.observation, ...(reply.reason !== undefined ? { reason: reply.reason } : {}), action: reply.action, confidence: reply.confidence, done: reply.done, stop_reason: reply.stop_reason } });
     if (s.turns.length > HISTORY) s.turns.splice(0, s.turns.length - HISTORY);
     Object.assign(log, { actionType: reply.action.type, dx: reply.action.dx, dy: reply.action.dy, gain: reply.action.gain, confidence: reply.confidence, done: reply.done, stopReason: reply.stop_reason, status: 'ok' });
     return { ...reply, model: o.keyword, latency_ms: Date.now() - startedAt };

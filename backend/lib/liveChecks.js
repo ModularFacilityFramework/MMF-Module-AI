@@ -24,11 +24,15 @@
 //   gun_tilt_best 50 0.001           gun-tilt: the beam about 50 % (+-15) of the width and centred within 5 %, and at
 //                                    the brightest gun tilt measured (camera_max below 4000), a step of 0.001 either
 //                                    way in x and in y measured dimmer, with nothing else changed in between.
-//   gun_tilt_edges 0.004 0.5         gun-tilt (MiCo's AlignGunTilt): for x, then y, the gun tilt is scanned in steps of
-//                                    0.004 reading screen_current_na until it falls below 0.5 of the highest current on
-//                                    both sides (the extractor aperture's edges); each edge is where the current crosses
-//                                    0.5 (between the two points around it); the tilt is set to the middle of the two.
-//                                    done only when both axes are measured and the tilt is at both middles.
+//   gun_tilt_edges 0.005 0.5 20 0.05196 0.000625
+//                                    gun-tilt (MiCo's AlignGunTilt): a pass scans x, then y (x at its middle): coarse
+//                                    steps of 0.005 on screen_current_na until it falls below 0.5 of the highest current
+//                                    on each side (the extractor aperture's edges), then bisection until each edge lies
+//                                    between two points 0.000625 apart; the edge is where the current crosses 0.5; the
+//                                    tilt is set to the middle. Misalignment = (middle - tilt at the scan's start) x
+//                                    0.05196 m a unit. done only after a pass with both misalignments below 20 um, the
+//                                    tilt within 20 um of both middles; otherwise another pass from there (it starts
+//                                    near the edges found).
 //   gun_shift_stable 2 9 3           gun-shift: since the last gun_shift_change, the beam centred within 2 % at spot 9
 //                                    and then within 2 % of that place at spot 3, no beam_shift in between, and the
 //                                    spot size back where it started (when known; else not 3).
@@ -80,10 +84,11 @@ function parse(text, { actions, xyActions, actionFields }) {
     if (!(Number(m[1]) >= 10 && Number(m[1]) <= 90) || !(Number(m[2]) > 0 && Number(m[2]) <= 0.005) || !actions.includes('gun_tilt_change')) throw new Error('done_check: gun_tilt_best <beam size % of the width> <tilt step, at most 0.005>, with gun_tilt_change among the actions.');
     return { kind: 'gun_tilt_best', size: Number(m[1]), step: Number(m[2]) };
   }
-  m = /^gun_tilt_edges\s+([0-9.]+)\s+([0-9.]+)$/.exec(s);
+  m = /^gun_tilt_edges\s+([0-9.]+)\s+([0-9.]+)(?:\s+([0-9.]+)\s+([0-9.eE+-]+)\s+([0-9.eE+-]+))?$/.exec(s);
   if (m) {
-    if (!(Number(m[1]) > 0 && Number(m[1]) <= 0.005) || !(Number(m[2]) > 0.1 && Number(m[2]) < 0.9) || !actions.includes('gun_tilt_change')) throw new Error('done_check: gun_tilt_edges <scan step, at most 0.005> <edge level, fraction of the highest current>, with gun_tilt_change among the actions.');
-    return { kind: 'gun_tilt_edges', step: Number(m[1]), level: Number(m[2]) };
+    const [step, level, um, mPer, res] = [m[1], m[2], m[3] || 20, m[4] || 0.05196, m[5] || 0.000625].map(Number);
+    if (!(step > 0 && step <= 0.005) || !(level > 0.1 && level < 0.9) || !(um > 0 && um <= 1000) || !(mPer > 0 && mPer < 10) || !(res > 0 && res <= step) || !actions.includes('gun_tilt_change')) throw new Error('done_check: gun_tilt_edges <coarse step, at most 0.005> <edge level, fraction of the highest current> [<done: misalignment below this many um> <m of misalignment per unit of gun tilt> <edge found to this many units, at most the step>], with gun_tilt_change among the actions.');
+    return { kind: 'gun_tilt_edges', step, level, um, mPer, res };
   }
   m = /^gun_shift_stable\s+([0-9.]+)\s+([0-9]+)\s+([0-9]+)$/.exec(s);
   if (m) {
@@ -133,6 +138,9 @@ function parse(text, { actions, xyActions, actionFields }) {
   }
   return null;
 }
+// MiCo's screen current (on this Tundra at 13000x Microprobe, spot 4): visible above 0.2 nA; below 0.015 nA no beam
+const CURRENT_VISIBLE_NA = 0.2;
+const CURRENT_NONE_NA = 0.015;
 const KINDS = ['gun_tilt_edges', 'fine_alignment', 'aperture_centred', 'centred_whole', 'spread_centred', 'round_through_focus', 'gun_tilt_best', 'gun_shift_stable', 'last'];
 const handles = c => !!c && KINDS.includes(c.kind);
 
@@ -200,6 +208,8 @@ function observe(s, t) {
   if (fresh('falcon_measure', 'thon')) { o.thon = m.thon; o.meas = true; s.thonFor = applied.lastIndexOf(lastReal); }
   if (fresh('coma_measure', 'coma')) { o.coma = m.coma; o.meas = true; s.comaFor = applied.lastIndexOf(lastReal); }
   if (ap) { const i = Math.max(lastIndex(applied, ap.insert), lastIndex(applied, ap.retract)); o.inserted = i >= 0 && applied[i].type === ap.insert; }
+  // MiCo: below 0.015 nA there is no beam (in the skills that find and focus the beam on the screen)
+  if (o.cur !== null && o.cur < CURRENT_NONE_NA && ['centred_whole', 'spread_centred', 'gun_tilt_edges', 'gun_shift_stable'].includes(c.kind)) o.beam = false;
   if (o.beam) {
     o.r = radius;
     o.d = num(m.diameter_fov) > 0 ? m.diameter_fov : 2 * radius / W; // diameter / picture width (MiCo's diameter_fov)
@@ -207,8 +217,8 @@ function observe(s, t) {
     o.c = centre;
     o.off = { x: centre.x - target.x, y: centre.y - target.y };
     o.offPct = 100 * Math.hypot(o.off.x, o.off.y) / W;
-    // MiCo's FindBeam: the fit's centre in the middle 0.4 of the field (and screen current, when sent, above 0)
-    o.visible = Math.abs(o.off.x) <= 0.2 * W && Math.abs(o.off.y) <= 0.2 * H && (o.cur === null || o.cur > 0);
+    // MiCo's FindBeam: the fit's centre in the middle 0.4 of the field (a current below 0.015 nA is no beam at all)
+    o.visible = Math.abs(o.off.x) <= 0.2 * W && Math.abs(o.off.y) <= 0.2 * H;
     o.whole = centre.x - radius >= 0.005 * W && centre.x + radius <= 0.995 * W && centre.y - radius >= 0.005 * H && centre.y + radius <= 0.995 * H;
     const e = m.ellipse && typeof m.ellipse === 'object' ? m.ellipse : null;
     if (e && num(e.a) > 0 && num(e.b) > 0) {
@@ -565,52 +575,95 @@ function tiltNext(s, cur, t) {
 }
 
 // ---- gun-tilt, MiCo's way: edge to edge on the screen current ------------------------------------------
-function edgesOf(pts, a, level) {
-  if (!pts.length) return { plateau: null };
-  let pk = pts[0];
-  for (const o of pts) if (o.cur > pk.cur) pk = o;
-  const lim = level * pk.cur;
-  const cross = (side) => {
-    const list = pts.filter(o => side * (o.tilt[a] - pk.tilt[a]) > 1e-12).sort((p, q) => side * (p.tilt[a] - q.tilt[a]));
-    let inside = pk;
-    for (const o of list) {
-      if (o.cur < lim) return inside.tilt[a] + (o.tilt[a] - inside.tilt[a]) * (inside.cur - lim) / (inside.cur - o.cur);
-      inside = o;
-    }
-    return null;
-  };
-  return { plateau: pk.cur, peakAt: pk.tilt[a], plus: cross(1), minus: cross(-1), far: Math.max(...pts.map(o => o.tilt[a])), near: Math.min(...pts.map(o => o.tilt[a])) };
+// One side of a scan along axis a: coarse steps out until the current falls below lim, then bisection until the edge
+// lies between two points at most res apart (near a hint from the pass before: probe hint +- res/2 first).
+function sideOf(P, a, pk, lim, dir, c, hint) {
+  const beyond = P.filter(o => dir * (o.tilt[a] - pk.tilt[a]) > 1e-12);
+  const out = beyond.filter(o => o.cur < lim).sort((p, q) => dir * (p.tilt[a] - q.tilt[a]))[0];
+  const farthest = Math.max(...P.map(o => dir * o.tilt[a])) * dir;
+  if (!out) {
+    const h = hint !== null && hint !== undefined ? hint + dir * c.res / 2 : null;
+    return { edge: null, target: h !== null && dir * (h - farthest) > c.res / 4 ? h : farthest + dir * c.step, why: 'coarse' };
+  }
+  const ins = [pk, ...beyond.filter(o => o.cur >= lim && dir * (o.tilt[a] - out.tilt[a]) < 0)].sort((p, q) => dir * (q.tilt[a] - p.tilt[a]))[0];
+  const gap = Math.abs(out.tilt[a] - ins.tilt[a]);
+  if (gap > c.res + 1e-9) {
+    const h = hint !== null && hint !== undefined ? hint - dir * c.res / 2 : null;
+    const between = v => dir * (v - ins.tilt[a]) > c.res / 4 && dir * (out.tilt[a] - v) > c.res / 4;
+    return { edge: null, target: h !== null && between(h) ? h : (ins.tilt[a] + out.tilt[a]) / 2, why: 'bisect', bracket: [ins.tilt[a], out.tilt[a]] };
+  }
+  return { edge: ins.tilt[a] + (out.tilt[a] - ins.tilt[a]) * (ins.cur - lim) / (ins.cur - out.cur), bracket: [ins.tilt[a], out.tilt[a]] };
 }
-function edgeState(s, cur) {
+function scanOf(P, a, c, hints) {
+  if (!P.length) return { pk: null };
+  let pk = P[0];
+  for (const o of P) if (o.cur > pk.cur) pk = o;
+  if (pk.cur < CURRENT_VISIBLE_NA) return { pk, weak: true };
+  const lim = c.level * pk.cur;
+  const plus = sideOf(P, a, pk, lim, 1, c, hints && hints.plus);
+  const minus = plus.edge === null ? null : sideOf(P, a, pk, lim, -1, c, hints && hints.minus);
+  const mid = plus.edge !== null && minus && minus.edge !== null ? (plus.edge + minus.edge) / 2 : null;
+  return { pk, lim, plus, minus, mid };
+}
+// Replays the session: passes of an x scan then a y scan; each scan ends once the tilt was measured at its middle.
+function edgeState(s) {
   const c = s.spec.done_check;
   const obs = (s.obs || []).filter(o => o.cur !== null);
-  const at = (v, w) => Math.abs(v - w) <= c.step / 10;
-  const xPts = obs.filter(o => at(o.tilt.y, 0));
-  const ex = edgesOf(xPts, 'x', c.level);
-  const midX = ex.plus !== null && ex.minus !== null ? (ex.plus + ex.minus) / 2 : null;
-  const xDone = midX !== null && obs.some(o => at(o.tilt.x, midX) && at(o.tilt.y, 0));
-  const yPts = xDone ? obs.filter(o => at(o.tilt.x, midX)) : [];
-  const ey = edgesOf(yPts, 'y', c.level);
-  const midY = ey.plus !== null && ey.minus !== null ? (ey.plus + ey.minus) / 2 : null;
-  const there = midX !== null && midY !== null && at(cur.tilt.x, midX) && at(cur.tilt.y, midY);
-  return { ex, ey, midX, midY, xDone, there };
+  const tol = c.res / 20;
+  const st = { passes: [], pass: null, done: false };
+  if (!obs.length) return st;
+  let pass = { n: 1, axis: 'x', start: { ...obs[0].tilt }, from: 0, base: obs[0].tilt.y, hints: {}, res: {} };
+  for (let i = 0; i < obs.length; i++) {
+    const a = pass.axis; const b = a === 'x' ? 'y' : 'x';
+    const base = pass.base;
+    const P = obs.slice(pass.from, i + 1).filter(o => Math.abs(o.tilt[b] - base) <= tol);
+    const sc = scanOf(P, a, c, pass.hints[a]);
+    pass.scan = sc;
+    if (sc.mid === null || sc.mid === undefined || Math.abs(obs[i].tilt[a] - sc.mid) > tol || Math.abs(obs[i].tilt[b] - pass.base) > tol) continue;
+    pass.res[a] = { minus: sc.minus.edge, plus: sc.plus.edge, mid: sc.mid, um: Math.abs(sc.mid - pass.start[a]) * c.mPer * 1e6, peak: sc.pk.cur };
+    if (a === 'x') { pass = { ...pass, axis: 'y', from: i, base: sc.mid, scan: null }; pass.start = { ...pass.start, y: obs[i].tilt.y }; continue; }
+    st.passes.push(pass);
+    const hints = { x: { plus: pass.res.x.plus, minus: pass.res.x.minus }, y: { plus: pass.res.y.plus, minus: pass.res.y.minus } };
+    pass = { n: pass.n + 1, axis: 'x', start: { ...obs[i].tilt }, from: i, base: obs[i].tilt.y, hints, res: {} };
+  }
+  // the scan in progress, from every point measured since it began (a scan that just began has its first point)
+  { const b = pass.axis === 'x' ? 'y' : 'x'; const base = pass.base; pass.scan = scanOf(obs.slice(pass.from).filter(o => Math.abs(o.tilt[b] - base) <= tol), pass.axis, c, pass.hints[pass.axis]); }
+  st.pass = pass;
+  const last = st.passes[st.passes.length - 1];
+  const cur = obs[obs.length - 1];
+  const lim = c.um / (c.mPer * 1e6);                       // 20 um in units of gun tilt
+  st.last = last || null;
+  st.done = !!(last && last.res.x.um <= c.um && last.res.y.um <= c.um && Math.abs(cur.tilt.x - last.res.x.mid) <= lim && Math.abs(cur.tilt.y - last.res.y.mid) <= lim);
+  return st;
 }
 function edgeNext(s, cur) {
   const c = s.spec.done_check;
   if (cur.cur === null) return { action: null, why: 'TemControl sends no screen_current_na: the gun tilt is aligned on the screen current; stop for the operator' };
   if (cur.beam && cur.offPct > 15) return shiftTo(cur, 'the gun tilt moved the beam: shift it back to the centre (nullify the shift)');
-  if (!cur.beam && cur.tilt.x === 0 && cur.tilt.y === 0 && !(cur.cur > 0)) return findBeam(s, cur);
-  const st = edgeState(s, cur);
-  if (st.there) return { action: 'done', why: `the gun tilt is at the middle of the extractor aperture's edges in x and y (widths ${round(st.ex.plus - st.ex.minus, 4)}, ${round(st.ey.plus - st.ey.minus, 4)})` };
-  const a = st.xDone ? 'y' : 'x';
-  const e = a === 'x' ? st.ex : st.ey;
-  const base = a === 'x' ? { y: 0 } : { x: st.midX };
+  const st = edgeState(s);
+  if (st.done) return { action: 'done', why: `misalignment ${round(st.last.res.x.um, 1)} um in x and ${round(st.last.res.y.um, 1)} um in y, below ${c.um} um, the tilt at the middles` };
+  const p = st.pass; const a = p.axis; const b = a === 'x' ? 'y' : 'x';
+  const sc = p.scan || { pk: null };
   let target; let why;
-  if (e.plateau === null) { target = cur.tilt[a]; why = 'measure here first'; } else if (e.plus === null) { target = Math.max(e.far, e.peakAt) + c.step; why = `scan ${a} up until the current falls below ${c.level} of its highest (the rising-side edge)`; } else if (e.minus === null) { target = Math.min(e.near, e.peakAt) - c.step; why = `scan ${a} down until the current falls below ${c.level} of its highest (the other edge)`; } else { target = (e.plus + e.minus) / 2; why = `set ${a} to the middle of the two edges (${round(e.minus, 4)} and ${round(e.plus, 4)})`; }
+  if (!sc.pk) { target = cur.tilt[a]; why = 'measure here first'; } else if (sc.weak) {
+    // no current through the aperture yet: search around the scan's start, x then y, a coarse step at a time
+    const tried = (s.obs || []).filter(o => o.cur !== null).map(o => o.tilt[a]);
+    const offs = []; for (let k = 1; k * c.step <= 0.05; k++) offs.push(k * c.step, -k * c.step);
+    const nextOff = offs.find(v => !tried.some(t => Math.abs(t - (p.start[a] + v)) < c.res / 2));
+    if (nextOff === undefined) return { action: null, why: `the screen current stays below ${CURRENT_VISIBLE_NA} nA within 0.05 of the start: gun_restore, then stop for the operator` };
+    target = p.start[a] + nextOff; why = `the screen current is below ${CURRENT_VISIBLE_NA} nA: search ${a} for the aperture`;
+  } else {
+    const side = sc.plus.edge === null ? sc.plus : (sc.minus.edge === null ? sc.minus : null);
+    if (side) {
+      const dirWord = side === sc.plus ? 'up' : 'down';
+      target = side.target;
+      why = side.why === 'coarse' ? `pass ${p.n}: scan ${a} ${dirWord} (coarse) until the current falls below ${c.level} of its highest` : `pass ${p.n}: bisect the ${a} edge (${dirWord} side) between ${round(side.bracket[0], 6)} and ${round(side.bracket[1], 6)}`;
+    } else { target = sc.mid; why = `pass ${p.n}: set ${a} to the middle of its edges (${round(sc.minus.edge, 6)} and ${round(sc.plus.edge, 6)}): misalignment ${round(Math.abs(sc.mid - p.start[a]) * c.mPer * 1e6, 1)} um`; }
+  }
   if (Math.abs(target) > 0.05) return { action: null, why: `the ${a} edge is not found within 0.05 of the start: gun_restore, then stop for the operator` };
-  const want = { x: a === 'x' ? target : base.x, y: a === 'y' ? target : base.y };
+  const want = { [a]: target, [b]: p.base };
   const dx = clamp(want.x - cur.tilt.x, -0.005, 0.005); const dy = clamp(want.y - cur.tilt.y, -0.005, 0.005);
-  if (Math.abs(dx) < 1e-7 && Math.abs(dy) < 1e-7) return { action: null, why: 'measure here' };
+  if (Math.abs(dx) < 1e-7 && Math.abs(dy) < 1e-7) return { action: { type: 'none', dx: 0, dy: 0 }, why: 'measure here (a new frame at this tilt)' };
   return { action: { type: 'gun_tilt_change', dx: round(dx, 6), dy: round(dy, 6) }, why };
 }
 
@@ -642,8 +695,9 @@ function shiftNext(s, cur, t) {
   }
   if (cur.spot !== c.ref && cur.spot !== c.test) return { action: { type: 'spot_size_set', dx: c.ref, dy: 0 }, why: `spot ${c.ref}, the reference` };
   // MiCo: at each spot size the beam is found, centred and focused before the positions are compared
+  // (TemControl runs MiCo's FocusBeam to 0.3 itself: nothing to do when the beam is already about that size)
   if (cur.d > 0.35 && (cur.spot === c.ref || cur.spot === c.test)) {
-    const f = intensityPlan(s, cur, 0.25, 0.1, 'focus the beam (diameter to about 0.25 of the field)');
+    const f = intensityPlan(s, cur, 0.3, 0.05, 'focus the beam (diameter to about 0.3 of the field)');
     if (f) return f;
   }
   if (cur.spot === c.ref) {
@@ -798,13 +852,14 @@ function facts(s, cur) {
   if (cur.max !== null) out.camera_max = cur.max;
   if (cur.beam) out.beam.whole_beam_on_picture = cur.whole;
   if (c.kind === 'gun_tilt_edges') {
-    const st = edgeState(s, cur);
-    const ed = e => (e.plateau === null ? 'not measured' : { highest_current_na: e.plateau, edge_minus: e.minus === null ? 'not found yet' : round(e.minus, 5), edge_plus: e.plus === null ? 'not found yet' : round(e.plus, 5) });
+    const st = edgeState(s);
+    const r6 = v => (v === null || v === undefined ? null : round(v, 6));
+    const res = r => (r ? { edge_minus: r6(r.minus), edge_plus: r6(r.plus), middle: r6(r.mid), misalignment_um: round(r.um, 1) } : 'not yet');
     out.screen_current_na = cur.cur;
-    out.gun_tilt_from_start = { dx: round(cur.tilt.x, 6), dy: round(cur.tilt.y, 6) };
-    out.scan = { x: ed(st.ex), middle_x: st.midX === null ? null : round(st.midX, 5), y: st.xDone ? ed(st.ey) : 'after x', middle_y: st.midY === null ? null : round(st.midY, 5) };
+    out.gun_tilt_from_start = { dx: r6(cur.tilt.x), dy: r6(cur.tilt.y) };
+    out.scan = { pass: st.pass ? st.pass.n : 1, axis: st.pass ? st.pass.axis : 'x', x: res(st.pass && st.pass.res.x), last_pass: st.last ? { x: res(st.last.res.x), y: res(st.last.res.y) } : 'none yet' };
     out.next = edgeNext(s, cur);
-    out.done_needs = `both edges found in x, the tilt set to their middle, then both edges in y and the tilt at the middle of those (edge: the current below ${c.level} of the highest)`;
+    out.done_needs = `a pass (x, then y) whose misalignment is below ${c.um} um in x and in y (${c.mPer} m a unit of gun tilt), each edge found between two points ${c.res} apart, and the tilt within ${c.um} um of both middles`;
   } else if (c.kind === 'fine_alignment') {
     const st = fineState(s);
     const pick = (o, keys) => (o ? Object.fromEntries(keys.filter(k => o[k] !== undefined).map(k => [k, o[k]])) : null);
@@ -886,11 +941,12 @@ function notDone(s) {
   const cur = obs[obs.length - 1];
   if (!cur) return 'not done yet: nothing measured.';
   if (c.kind === 'gun_tilt_edges') {
-    const st = edgeState(s, cur);
-    if (st.midX === null) return 'not done yet: both edges in x not found yet (scan the gun tilt in x on the screen current).';
-    if (st.midY === null) return 'not done yet: both edges in y not found yet (with x at its middle).';
-    if (!st.there) return `not done yet: set the gun tilt to the middles (x ${round(st.midX, 5)}, y ${round(st.midY, 5)} from the start).`;
-    return null;
+    const st = edgeState(s);
+    if (st.done) return null;
+    if (!st.last) return `not done yet: no pass finished (both edges in x, the tilt at their middle, then both edges in y, the tilt at their middle; each edge between two points ${c.res} apart).`;
+    const r = st.last.res;
+    if (r.x.um > c.um || r.y.um > c.um) return `not done yet: the last pass measured a misalignment of ${round(r.x.um, 1)} um in x and ${round(r.y.um, 1)} um in y (at most ${c.um}): another pass.`;
+    return `not done yet: the gun tilt must be within ${c.um} um of the middles (x ${round(r.x.mid, 6)}, y ${round(r.y.mid, 6)} from the start).`;
   }
   if (c.kind === 'fine_alignment') {
     const st = fineState(s);
@@ -977,6 +1033,16 @@ function stepRefused(s, type, dx, field, t, dy = 0) {
   const c = s.spec.done_check;
   if (c && c.kind === 'gun_shift_stable' && type === 'beam_shift' && spotNow(s, t) === c.test) return `beam_shift is not used at spot size ${c.test}: centre with gun_shift_change here, or go back to spot ${c.ref}.`;
   if (c && c.kind === 'round_through_focus' && type === c.corrector && c.field && field !== c.field) return `${type} only with field ${c.field} in this skill.`;
+  if (c && c.kind === 'gun_tilt_edges' && type === 'gun_tilt_change') {
+    // MiCo's scan: every point is fixed by the measurements (coarse, bisection, middle); any other tilt spoils it
+    const obs = s.obs || [];
+    const cur = obs[obs.length - 1];
+    const plan = cur ? edgeNext(s, cur) : null;
+    const pa = plan && plan.action && typeof plan.action === 'object' ? plan.action : null;
+    if (!pa) return `no gun tilt move now: ${plan ? (plan.action === 'done' ? 'done' : plan.why) : 'nothing measured yet'}.`;
+    if (pa.type !== 'gun_tilt_change') return `not now: the next action is ${pa.type} dx ${pa.dx}, dy ${pa.dy} (${plan.why}).`;
+    if (Math.abs(dx - pa.dx) > 1e-6 || Math.abs(dy - pa.dy) > 1e-6) return `the scan's next point is fixed: gun_tilt_change dx ${pa.dx}, dy ${pa.dy} (${plan.why}); make exactly that.`;
+  }
   return null;
 }
 

@@ -6,8 +6,10 @@ it changed when the result is worse than at the start: gun_restore, then tell th
 ## gun_tilt_change (dx, dy; at most 0.005 a step, 0.05 from the start) (RISK)
 - Does: tilts the beam from the gun (MiCo: centres the extractor aperture relative to the C2 aperture). On an X-FEG
   it aligns the beam with C2; on an S-FEG it gives the most intensity. One TUI knob step is 0.0005.
-- Use: gun-tilt only, with the beam spread to about half the picture and centred; small steps, a frame after each.
-- Check first: the picture is not saturated (camera_max below 4000), or brighter and dimmer cannot be told apart.
+- Use: gun-tilt only, on the screen current (screen_current_na): coarse steps, then bisection to the two edges where
+  the current falls to half, then the middle. 1 unit = 0.05196 m of misalignment (0.005 = 260 um); done below 20 um.
+  The module fixes every point of the scan; any other tilt move is refused.
+- Check first: a screen current above 0.2 nA (below 0.015 nA there is no beam).
 - Risk: a dimmer, uneven beam for every later step; large steps can lose the beam.
 - Undo: the opposite step, or gun_restore.
 
