@@ -350,12 +350,21 @@ async function call(available, name, rawArgs, ctx) {
   try {
     const text = String(await tool.run(args, ctx));
     const label = tool.labelFor ? tool.labelFor(args) : tool.name;
-    return { ok: true, text: text.slice(0, tool.maxResultChars || MAX_RESULT_CHARS), label, args, target: tool.target ? tool.target(args) : null };
+    const max = tool.maxResultChars || MAX_RESULT_CHARS;
+    return traced(ctx, name, { ok: true, text: text.slice(0, max), label, args, target: tool.target ? tool.target(args) : null }, text.length > max ? text.length : null);
   } catch (err) {
     const message = err.syscall ? 'the file could not be read' : err.message;
     const label = tool.labelFor ? tool.labelFor(args) : tool.name;
-    return { ok: false, text: `Error: ${String(message).slice(0, 2500)}`, label, args, target: tool.target ? tool.target(args) : null };
+    return traced(ctx, name, { ok: false, text: `Error: ${String(message).slice(0, 2500)}`, label, args, target: tool.target ? tool.target(args) : null });
   }
+}
+// Test answers only (routes/testRoutes.js): every tool use with its arguments and full result.
+function traced(ctx, name, res, fullLength = null) {
+  if (ctx && Array.isArray(ctx.trace)) {
+    ctx.trace.push({ tool: name, args: res.args, ok: res.ok, result: res.text, ...(fullLength ? { toolResultCutFrom: fullLength } : {}) });
+    res.traceIndex = ctx.trace.length - 1;
+  }
+  return res;
 }
 
 const card = t => ({

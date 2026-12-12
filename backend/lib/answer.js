@@ -833,7 +833,7 @@ function friendlyError(err) {
 // The facts tool gives the records; the chain and the final job's results the processing. Nothing to look around with.
 const DRAFT_TOOLS = new Set(['cryoem_methods_facts', 'cryosparc_job_chain', 'cryosparc_job_results', 'calculator', 'unit_converter',
   'load_skill', 'find_skill', 'read_skill_file']);
-function startAnswer(coreApi, { user, root, chatId, think, limits, draft = false }) {
+function startAnswer(coreApi, { user, root, chatId, think, limits, draft = false, trace = false }) {
   const assistantId = randomUUID();
   const askedAt = Date.now();
 
@@ -1007,7 +1007,8 @@ function startAnswer(coreApi, { user, root, chatId, think, limits, draft = false
       const toolCtx = () => ({
         root, chatId, history, limits, created: g.files, pool: coreApi.pool, userId: user.id, answerId: assistantId, keyword,
         coreApi, cfg: o.cfg, level, guardOn: pol.guard, guardDown: sset.guardDown, user,
-        offered: available.map(t => t.definition.name), known: tools.CATALOGUE.filter(t => t.definition).map(t => t.definition.name), why: offWhy
+        offered: available.map(t => t.definition.name), known: tools.CATALOGUE.filter(t => t.definition).map(t => t.definition.name), why: offWhy,
+        ...(g.trace ? { trace: g.trace } : {})
       });
       const logTool = (name, res) => coreApi.pool.query('INSERT INTO ai_tool_use (answer_id, user_id, level, tool, target, ok, keyword) VALUES (?, ?, ?, ?, ?, ?, ?)',
         [assistantId, user.id, level, tools.logName(name), res.target || null, res.ok ? 1 : 0, keyword]).catch(() => {});
@@ -1315,6 +1316,10 @@ function startAnswer(coreApi, { user, root, chatId, think, limits, draft = false
           let text = res.text;
           const budget = Math.max(200, Math.floor(room * 2)); // characters; about 3 per token
           if (text.length > budget) text = `${text.slice(0, budget)}\n(cut: no more room)`;
+          if (g.trace) { // test answers: refusals before the tool, and what the model was given
+            if (res.traceIndex === undefined) g.trace.push({ tool: c.name, args: c.arguments, ok: false, result: res.text, refusedBeforeTool: true });
+            else if (text !== res.text) g.trace[res.traceIndex].modelGotFirst = budget;
+          }
           room -= Math.ceil(text.length / 2.5);
           const argsJson = JSON.stringify(res.args || {});
           gens.tool(g, {
@@ -1557,11 +1562,13 @@ function startAnswer(coreApi, { user, root, chatId, think, limits, draft = false
     await recordUsage(coreApi.pool, { userId: user.id, keyword, status, ...stats() });
   }
 
-  return gens.create({
+  const created = gens.create({
     userId: user.id, chatId, limits, run,
     meta: { assistantId, think: think !== false, model: null },
     onCancelled: g => save(g, { status: 'stopped', error: null, model: null, keyword: null, usage: null, ms: 0 })
   });
+  if (trace) created.trace = [];
+  return created;
 }
 
 module.exports = { startAnswer, requireReady, DEFAULT_SYSTEM, dateLine, askOf, endsWithQuestion, scopesVerified, scopesUnverified, numberProblems, knownPixels, dropChatter, unknownLinks, stripLinks, unreadQuotes, fixResolutionWords, hideToolNames, unsourcedClaims, noCropClaims, dropToolEcho, adminFixesOut, leakedLists, namedJob, renumber };
