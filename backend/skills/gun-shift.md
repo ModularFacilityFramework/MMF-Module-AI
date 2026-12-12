@@ -3,13 +3,14 @@ name: gun-shift
 description: Live camera skill for TemControl. The AI aligns the gun shift (MiCo: makes the beam position stable for different spot sizes): centred at spot size 9 with beam shift, at spot size 3 it is centred with the gun shift only; repeated until the beam moves less than 2 % of the picture width between the two, then the spot size goes back.
 live: true
 values: model
-actions: spot_size_set, gun_shift_change, beam_shift, intensity_change, exposure, gun_restore
+actions: spot_size_set, gun_shift_change, beam_shift, intensity_change, gun_restore
+action_limits: intensity_change=0.2
 done_check: gun_shift_stable 2 9 3
 moves: beam_shift=centroid
 target: target
 image: 1024 jpeg 90
-measurements: picture_width, picture_height, centroid, radius, target, ellipse, camera_max
-limits: max_step_px=400, max_steps=30, max_total_px=100000
+measurements: picture_width, picture_height, centroid, radius, target, ellipse, diameter_fov, screen_current_na, camera_max, exposure_ms
+limits: max_step_px=2000, max_steps=30, max_total_px=100000
 deadline_s: 20
 thinking: plan_and_check
 min_confidence: 0
@@ -28,8 +29,8 @@ next.action (same type, dx, dy and field) unless the frame shows something wrong
 done. The module refuses done until the measurements show the goal.
 
 Procedure (a round):
-1. spot_size_set dx 9 (the reference); focus the beam with intensity_change if it is large; centre it with
-   beam_shift (px).
+1. spot_size_set dx 9 (the reference); focus the beam (intensity_change, worked out by the module from the measured
+   diameters, to about 0.25 of the field when it is larger than 0.35); centre it with beam_shift (px).
 2. spot_size_set dx 3; centre the beam there with gun_shift_change only (dx, dy, at most 0.0001 a step and 0.001
    from the start): two small trial moves show the direction, then the module works out the move. beam_shift is
    refused at spot size 3.
@@ -38,4 +39,4 @@ Procedure (a round):
 If it ends worse than it started, or the beam is lost: gun_restore (back to the start), then stop for the operator.
 
 Stop for the operator (stop_reason "operator", action none, with advice) when there is no beam on the frame and
-exposure and intensity do not bring it back, or a gun shift step is refused. The module stops the session after 30 actions.
+intensity does not bring it back (TemControl exposes every picture itself; no exposure action), or a gun shift step is refused. The module stops the session after 30 actions.

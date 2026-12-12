@@ -3,12 +3,12 @@ name: condenser-stigmation
 description: Live camera skill for TemControl. The AI corrects the condenser astigmatism as the TUI help's "Condenser stigmation" says: it takes the beam through focus with the intensity and adjusts the condenser stigmator until the beam stays round just under, at and just over focus.
 live: true
 values: model
-actions: stigmator_change, intensity_change, beam_shift, exposure
+actions: stigmator_change, intensity_change, beam_shift
 done_check: round_through_focus 1.1 stigmator_change Condenser 0.01
 moves: beam_shift=centroid
 target: target
 image: 1024 jpeg 90
-measurements: picture_width, picture_height, centroid, radius, target, ellipse, camera_max
+measurements: picture_width, picture_height, centroid, radius, target, ellipse, diameter_fov, screen_current_na, camera_max, exposure_ms
 limits: max_step_px=300, max_steps=30, max_total_px=100000
 deadline_s: 20
 thinking: plan_and_check
@@ -43,6 +43,6 @@ Procedure:
    starts at each stigmator move).
 6. Bring the intensity back within 0.02 of where it started, then done.
 
-If the beam is saturated or dim, fix the exposure (ms) first.
+TemControl exposes every picture itself: no exposure action.
 Stop for the operator (stop_reason "operator", action none, with advice) when there is no beam on the frame and
-exposure does not bring it back, or when the stigmator refuses. The module stops the session after 30 actions.
+intensity does not bring it back, or when the stigmator refuses. The module stops the session after 30 actions.

@@ -3,12 +3,12 @@ name: parallel-illumination
 description: Live camera skill for TemControl. The AI sets a parallel beam by diffraction, as the TUI help says: low exposure, diffraction mode, focus the pattern, then step the intensity on the overfocus side until the central beam is the smallest, sharpest spot; back to imaging and done. TemControl records that intensity as the parallel intensity.
 live: true
 values: model
-actions: projector_mode, focus_change, intensity_change, exposure, beam_shift
+actions: projector_mode, focus_change, intensity_change, beam_shift
 done_check: last projector_mode Imaging
 moves: beam_shift=centroid
 target: target
 image: 1024 jpeg 90
-measurements: picture_width, picture_height, centroid, radius, target, ellipse, camera_max
+measurements: picture_width, picture_height, centroid, radius, target, ellipse, diameter_fov, screen_current_na, camera_max, exposure_ms
 limits: max_step_px=300, max_steps=30, max_total_px=100000
 deadline_s: 20
 thinking: plan_and_check
@@ -28,8 +28,8 @@ Each turn you get "measured": the central spot's radius on this frame and the hi
 focus, mode, spot radius). TemControl measures the spot (centroid, radius).
 
 Procedure:
-1. Exposure low first: at most 2 ms (exposure dx 2 or less). projector_mode Diffraction is refused until it is, and
-   no exposure above 2 ms is allowed in diffraction: the central beam is very bright and can damage the camera.
+1. TemControl exposes every picture itself, at most 1.6 ms in this skill. projector_mode Diffraction is refused
+   unless its exposure_ms is 2 ms or less: the central beam is very bright and can damage the camera.
 2. projector_mode, field "Diffraction".
 3. Focus the pattern with focus_change (metres, small steps, at most 5e-6; 2e-7 to 1e-6 is usual) until the central
    beam is as sharp (small) as it gets.

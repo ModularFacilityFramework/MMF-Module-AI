@@ -3,11 +3,11 @@ name: objective-aperture
 description: Live camera skill for TemControl. The AI centres the objective aperture as MiCo does: aperture in, diffraction with a short exposure, the aperture shadow centred on the central beam to 1 % of the picture width (focus to sharpen its edge), aperture out, back to imaging; done only when the aperture is retracted and the projector is in Imaging.
 live: true
 values: model
-actions: objective_aperture_insert, objective_aperture_retract, objective_aperture_move, projector_mode, focus_change, magnification_step, exposure
+actions: objective_aperture_insert, objective_aperture_retract, objective_aperture_move, projector_mode, focus_change, magnification_step
 done_check: aperture_centred 1 objective_aperture_move
 target: target
 image: 1024 jpeg 90
-measurements: picture_width, picture_height, centroid, radius, target, aperture_shadow, camera_max
+measurements: picture_width, picture_height, centroid, radius, target, aperture_shadow, camera_max, exposure_ms
 limits: max_step_px=400, max_steps=30, max_total_px=100000
 deadline_s: 20
 thinking: plan_and_check
@@ -29,7 +29,8 @@ until the shadow was measured centred on the central beam within 1 % of the widt
 the aperture is out and the projector is in Imaging.
 
 Procedure:
-1. exposure at most 2 ms (projector_mode Diffraction is refused before, and no exposure above 2 ms in diffraction:
+1. TemControl exposes every picture itself, at most 1.6 ms here (projector_mode Diffraction is refused unless its
+   exposure_ms is 2 ms or less:
    the central beam is very bright).
 2. objective_aperture_insert.
 3. projector_mode, field "Diffraction". magnification_step changes the camera length if the shadow does not fit.
@@ -40,5 +41,5 @@ Procedure:
 5. objective_aperture_retract, then projector_mode "Imaging", then done (refused before both).
 
 Stop for the operator (stop_reason "operator", action none, with advice) when there is no beam on the frame and
-exposure and intensity do not bring it back, the aperture refuses, or no shadow is seen with the aperture in. The module stops the session after 30 actions.
+the aperture refuses, or no shadow is seen with the aperture in. The module stops the session after 30 actions.
 TemControl returns the microscope to Imaging at the end anyway.

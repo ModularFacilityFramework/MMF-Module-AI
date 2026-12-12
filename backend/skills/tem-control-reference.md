@@ -43,13 +43,11 @@ you stop and tell the operator: never force an action.
 
 ## exposure (ms, 0.1 to 400)
 - Does: the Flucam's exposure time: the picture's brightness only, no dose.
-- Use: first fix for a dim or saturated picture. Camera max is 4095: at or near it the picture is saturated and the
-  beam centre cannot be measured.
-- Check first: the peak reading. Double or halve, not more, when unsure.
-- Risk: saturation gives wrong positions.
+- Not in the alignment skills: TemControl exposes every picture itself (exposure_ms). Elsewhere: a dim or
+  saturated picture (camera max 4095). Double or halve, not more.
 - Undo: set the previous value.
 
-## intensity_change (at most 0.02 either way) / intensity_set (0 to 1)
+## intensity_change (0.02 either way; 0.2 in the alignments) / intensity_set (0 to 1)
 - Does: the condenser excitation: spreads or concentrates the beam. Near crossover the beam is small and very
   intense; far from it, large and dim.
 - Use: after exposure, to make the beam visible or fit the screen.
@@ -90,7 +88,7 @@ you stop and tell the operator: never force an action.
 - Risk: the beam leaves the screen; beam_shift_set jumps.
 - Undo: the opposite move, or set the previous value.
 
-## c2_aperture_move (µm, at most 5 per move, 100 in a session)
+## c2_aperture_move (µm, at most 3 per move, 100 in a session)
 - Does: moves the C2 (condenser) aperture across the beam. Centred, a beam spread from focus stays centred where the
   focused beam was; off centre, the spread beam sits to one side.
 - Use: C2 aperture centring only, at the spread beam, a frame after each move.

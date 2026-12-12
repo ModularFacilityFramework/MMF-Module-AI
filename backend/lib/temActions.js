@@ -5,6 +5,8 @@
 // risk: the reply must name the action's risk (a reply without it is refused).
 // step: the most one move may be (the length of dx, dy); session: the most all its moves together may be in
 // one session (the sum of their lengths); beyond either it is refused with the reason.
+// wide: the furthest a skill's action_limits may widen the limit (computed intensity moves in the alignment skills:
+// MiCo's FocusBeam needed about 0.1 at 13000x); without action_limits the limit applies.
 // net: the most the action's dx and dy may each add up to since the session start or the last `restore` action.
 // safe: projector_mode Diffraction is refused unless the exposure is known to be at most exposure_max_ms, and no
 // exposure above it is allowed while in Diffraction (lib/liveChecks.js), whatever the skill.
@@ -17,7 +19,7 @@ const TEM_ACTIONS = {
   beam_shift_m: { unit: 'm', xy: true, limit: { min: -2e-6, max: 2e-6 } },
   beam_shift_set: { unit: 'm', xy: true, limit: { min: -1e-5, max: 1e-5 } },
   exposure: { unit: 'ms', limit: { min: 0.1, max: 400 } },
-  intensity_change: { unit: 'fraction', limit: { min: -0.02, max: 0.02 } },
+  intensity_change: { unit: 'fraction', limit: { min: -0.02, max: 0.02 }, wide: { min: -0.2, max: 0.2 } }, // wide: see below
   intensity_set: { unit: 'fraction', limit: { min: 0, max: 1 } },
   spot_size_step: { unit: 'steps', integer: true, limit: { min: -3, max: 3 } },
   spot_size_set: { unit: 'index', integer: true, limit: { min: 1, max: 11 } },
@@ -25,7 +27,7 @@ const TEM_ACTIONS = {
   magnification_step: { unit: 'steps', integer: true, limit: { min: -3, max: 3 } },
   stigmator_change: { unit: 'fraction', xy: true, limit: { min: -0.05, max: 0.05 }, fields: ['Condenser', 'Objective', 'Diffraction'] },
   stage_move: { unit: 'm', xy: true, limit: { min: -2e-5, max: 2e-5 }, risk: true },
-  c2_aperture_move: { unit: 'um', xy: true, limit: { min: -5, max: 5 }, step: 5, session: 100 },
+  c2_aperture_move: { unit: 'um', xy: true, limit: { min: -3, max: 3 }, step: 3, session: 100 },
   gun_tilt_change: { unit: 'fraction', xy: true, limit: { min: -0.005, max: 0.005 }, net: 0.05, restore: 'gun_restore', risk: true },
   gun_shift_change: { unit: 'fraction', xy: true, limit: { min: -0.0001, max: 0.0001 }, net: 0.001, restore: 'gun_restore', risk: true },
   coma_free_change: { unit: 'fraction', xy: true, limit: { min: -0.001, max: 0.001 }, net: 0.05, restore: 'alignments_restore', risk: true }, // Align_BT

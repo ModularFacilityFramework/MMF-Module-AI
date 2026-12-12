@@ -188,7 +188,8 @@ function specOf(fields) {
       if (t.fields && !actionFields[a]) actionFields[a] = t.fields;
       if (t.limit) {
         const own = actionLimits[a];
-        if (own && (own.min < t.limit.min || own.max > t.limit.max)) throw new Error(`action_limits: ${a} may not go beyond TemControl's limit ${t.limit.min}..${t.limit.max}.`);
+        const most = t.wide || t.limit;
+        if (own && (own.min < most.min || own.max > most.max)) throw new Error(`action_limits: ${a} may not go beyond TemControl's limit ${most.min}..${most.max}.`);
         actionLimits[a] = own || { ...t.limit };
       }
     }
