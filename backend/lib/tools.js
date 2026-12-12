@@ -268,7 +268,25 @@ async function catalogue(pool) {
 async function getState(pool) {
   await mcp.migrateOnce(pool); // settings of single tool-server tools -> their family's tool
   const s = await getSetting(pool, 'tools', {});
-  return s && typeof s === 'object' ? s : {};
+  const state = s && typeof s === 'object' ? s : {};
+  return companions(pool, state);
+}
+
+// New tools that belong with an installed one are installed once with its switch, roles and audience
+// (the AI's 2D class judge and runs with the cryoSPARC job tools, 0.1.192); one removed later stays removed.
+const COMPANIONS = { cryosparc_2d_classes: 'cryosparc_job_plan', cryosparc_runs: 'cryosparc_job_start', cryosparc_run_stop: 'cryosparc_job_start' };
+async function companions(pool, state) {
+  const done = await getSetting(pool, 'tools.companionsAdded', []).catch(() => []);
+  const doneSet = new Set(Array.isArray(done) ? done : []);
+  const add = Object.entries(COMPANIONS).filter(([k, with_]) => !doneSet.has(k) && !state[k] && state[with_]);
+  if (!add.length) return state;
+  const next = { ...state };
+  for (const [k, with_] of add) next[k] = { ...state[with_] };
+  try {
+    await setSetting(pool, 'tools', next, null);
+    await setSetting(pool, 'tools.companionsAdded', [...doneSet, ...add.map(([k]) => k)], null);
+  } catch (err) { return state; }
+  return next;
 }
 
 // The log tables keep a tool's name in 40 characters; a longer key (a tool

@@ -476,3 +476,60 @@ CREATE TABLE IF NOT EXISTS ai_tb_dataset_examples (
   PRIMARY KEY (dataset_id, example_id),
   KEY idx_ai_tb_dataset_examples_example (example_id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+-- The AI's cryoSPARC runs (backend/lib/cryoRuns.js). The CryoEM module keeps the run itself (its steps, the jobs
+-- queued, the Stop); this row only says which person and chat it belongs to, where the AI's own report goes, and how
+-- far the AI got (the 2D round, the class count to repeat).
+CREATE TABLE IF NOT EXISTS ai_cryo_runs (
+  run_id VARCHAR(64) NOT NULL PRIMARY KEY,
+  user_id BIGINT NOT NULL,
+  chat_id VARCHAR(64) NULL,
+  project VARCHAR(16) NULL,
+  workspace VARCHAR(16) NULL,
+  dataset_id BIGINT NULL,
+  origin VARCHAR(16) NOT NULL DEFAULT 'chat',
+  state VARCHAR(16) NOT NULL DEFAULT 'running',
+  round INT NOT NULL DEFAULT 0,
+  classes_count INT NULL,
+  note VARCHAR(255) NULL,
+  created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+  updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+  KEY idx_ai_cryo_runs_user (user_id, created_at)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+-- cryoEM's wake-ups for a run (POST /ai/external/cryoem/run-events), stored once each (run, step, status), then
+-- handled; one the AI could not handle yet (the model being changed) is tried again.
+CREATE TABLE IF NOT EXISTS ai_cryo_run_events (
+  id BIGINT AUTO_INCREMENT PRIMARY KEY,
+  event_key VARCHAR(128) NOT NULL,
+  run_id VARCHAR(64) NOT NULL,
+  user_id BIGINT NOT NULL,
+  body MEDIUMTEXT NOT NULL,
+  state VARCHAR(16) NOT NULL DEFAULT 'pending',
+  tries INT NOT NULL DEFAULT 0,
+  next_at DATETIME NULL,
+  note VARCHAR(500) NULL,
+  received_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+  handled_at DATETIME NULL,
+  UNIQUE KEY uq_ai_cryo_run_events (event_key),
+  KEY idx_ai_cryo_run_events_state (state, next_at)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+-- Each 2D class the AI kept or dropped, with its reason (the vision model's view and the numbers).
+CREATE TABLE IF NOT EXISTS ai_cryo_class_decisions (
+  id BIGINT AUTO_INCREMENT PRIMARY KEY,
+  run_id VARCHAR(64) NULL,
+  user_id BIGINT NOT NULL,
+  project VARCHAR(16) NOT NULL,
+  job VARCHAR(16) NOT NULL,
+  class_number INT NOT NULL,
+  kept TINYINT(1) NOT NULL,
+  verdict VARCHAR(16) NOT NULL,
+  clarity TINYINT NOT NULL,
+  particles BIGINT NULL,
+  resolution_a DECIMAL(6,2) NULL,
+  reason VARCHAR(1000) NOT NULL,
+  decided_at DATETIME NOT NULL,
+  KEY idx_ai_cryo_class_decisions_job (project, job),
+  KEY idx_ai_cryo_class_decisions_run (run_id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;

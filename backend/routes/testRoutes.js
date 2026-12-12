@@ -7,6 +7,14 @@
 //                            trackball-calibration) as asUser, exactly as an instrument does, and closes it at once:
 //                            no turn, no frame, no instrument action. -> { ok, asUser, level, skill, model, ... } or
 //                            { ok: false, status, code, message } (the code the instrument would get).
+//   POST <api>/ai/test/cryo-classes { asUser, project, job }  judges a completed 2D Classification's classes as asUser
+//                            (vision model and numbers), queues nothing -> { decisions: [...], keep, limits, text }
+//   POST <api>/ai/test/cryo-event   { asUser, runId, project, workspace, step: {n, kind, job, status, jobs?} }
+//                            hands the AI a run event exactly as the CryoEM module's wake-up does (the AI then acts on
+//                            that run: it may queue Select 2D or 2D in it) -> { stored, duplicate }
+//   POST <api>/ai/test/cryo-run     { asUser, runId }  the AI's side of a run: its row, events and class decisions
+//   A whole run end to end: /test/ask asking for an export or 2D with carry on, then /test/ask with the same chatId
+//   and the question "Yes, queue it" (the click).
 //
 // Core's access gate lets only a service token for the service "ai-test" through here (manifest
 // "serviceRoutes"); the token is issued with --from local, so only the server itself reaches it.
@@ -97,6 +105,39 @@ module.exports = function buildTestRouter(coreApi) {
     await live.close({ params: { id: opened.session }, service: req.service });
     return { ok: true, ...base, model: opened.model, actions: opened.actions.length, deadline_s: opened.deadline_s, thinking: opened.thinking, opened_and_closed: true };
   }
+
+  // The AI's cryoSPARC runs (lib/cryoRuns.js), as an administrator or developer account.
+  const cryoRuns = require('../lib/cryoRuns');
+  async function testUser(req, b) {
+    if (typeof b.asUser !== 'string' || !/^[A-Za-z0-9._@-]{1,100}$/.test(b.asUser)) throw new TestError(400, 'bad_user', 'Give asUser, an MFF username.');
+    const user = await coreApi.findServiceUser(req, { username: b.asUser });
+    const roles = user ? await coreApi.getUserRoles(user).catch(() => []) : [];
+    if (!user || !roles.some(r => POLICY_ROLES.includes(r))) throw new TestError(403, 'not_allowed', 'asUser must be an existing administrator or developer account.');
+    return user;
+  }
+  const uidOk = (v, re, what) => { const x = String(v || '').trim().toUpperCase(); if (!re.test(x)) throw new TestError(400, 'bad_' + what, `Give ${what} like ${what === 'project' ? 'P12' : 'J20'}.`); return x; };
+  router.post('/test/cryo-classes', testOnly, (req, res) => (async () => {
+    const b = req.body || {};
+    const user = await testUser(req, b);
+    const j = await cryoRuns.judge(coreApi, user.id, uidOk(b.project, /^P\d{1,6}$/, 'project'), uidOk(b.job, /^J\d{1,7}$/, 'job'));
+    return { asUser: user.username, model: j.model, project: j.project, job: j.job, keep: j.decisions.filter(x => x.kept).map(x => x.number), limits: j.limits, decisions: j.decisions, text: cryoRuns.decisionsText(j) };
+  })().then(out => res.json(out)).catch(err => reply(res, err.status ? err : Object.assign(new TestError(502, err.code || 'failed', err.message)))));
+  router.post('/test/cryo-event', testOnly, (req, res) => (async () => {
+    const b = req.body || {};
+    const user = await testUser(req, b);
+    const { asUser, ...event } = b;
+    return { asUser: user.username, ...(await cryoRuns.receive(coreApi, user, event)) };
+  })().then(out => res.json(out)).catch(err => reply(res, err)));
+  router.post('/test/cryo-run', testOnly, (req, res) => (async () => {
+    const b = req.body || {};
+    const user = await testUser(req, b);
+    const run = await cryoRuns.runOf(coreApi.pool, String(b.runId || ''));
+    if (!run || Number(run.user_id) !== Number(user.id)) throw new TestError(404, 'no_run', 'No such run of this person on the AI side.');
+    const rows = r => (Array.isArray(r) && Array.isArray(r[0]) ? r[0] : r);
+    const events = rows(await coreApi.pool.query('SELECT event_key, state, tries, note, received_at, handled_at FROM ai_cryo_run_events WHERE run_id = ? ORDER BY id', [run.run_id]));
+    const decisions = rows(await coreApi.pool.query('SELECT project, job, class_number, kept, verdict, clarity, particles, resolution_a, reason FROM ai_cryo_class_decisions WHERE run_id = ? ORDER BY id', [run.run_id]));
+    return { asUser: user.username, run, events, decisions };
+  })().then(out => res.json(out)).catch(err => reply(res, err)));
 
   async function ask(req, b) {
     const question = typeof b.question === 'string' ? b.question : '';

@@ -139,6 +139,39 @@ function forget() {
 }
 
 const ro = { kind: 'service', risk: 'reads only', status: 'tested' };
+
+// --- runs that carry on by themselves (lib/cryoRuns.js) ---
+// With carry_on, the person's one click starts a RUN in the CryoEM module: when its 2D Classification ends, the AI
+// judges the classes itself, queues Select 2D, then a second 2D on the kept particles, judges those and queues the
+// final Select 2D, without asking again; it stops and reports on any failure. The click is recorded (lib/clicks.js)
+// so that the CryoEM module checks it before it starts the run.
+const CARRY_ON_PARAM = 'true when the person asked the AI to carry on by itself after this (choose the 2D classes, queue Select 2D and a second 2D, without asking again). The confirmation then says so.';
+const CARRY_ON_TEXT = 'AFTER THIS THE AI CARRIES ON BY ITSELF: when the 2D Classification is done it judges each class (the class image and its numbers), queues Select 2D with the classes it keeps, '
+  + 'then a second 2D Classification on the kept particles, judges again and queues the final Select 2D, without asking. It writes each decision, with the reason for every class, into this chat, '
+  + 'and stops on any failure. Say this in the plan you show.';
+async function runStartFields(ctx, planId, said, askedAt) {
+  const pool = ctx.coreApi && ctx.coreApi.pool;
+  if (!pool) throw new Error('the click cannot be recorded here, so the CryoEM module could not check it');
+  const clickToken = await clicks.record(pool, { userId: ctx.userId, planId, chatId: ctx.chatId, answerId: ctx.answerId, confirmation: said, clickedAt: askedAt });
+  return { carryOn: true, clickToken };
+}
+async function runStarted(ctx, d, where) {
+  if (!d || !d.runId) return '';
+  try {
+    await require('./cryoRuns').remember(ctx.coreApi.pool, { runId: d.runId, userId: ctx.userId, chatId: ctx.chatId, ...where });
+  } catch (err) {
+    return `RUN ${d.runId} started in the CryoEM module, but the AI could not note it (${err.code || err.message}): its reports will not come into this chat. `;
+  }
+  return `RUN ${d.runId} started: the AI carries on by itself from here and writes each decision into this chat. To stop it: cryosparc_run_stop. `;
+}
+// The reasons of the classes kept, from this chat's last cryosparc_2d_classes of that job (null when there is none).
+const judged = new Map(); // `${userId}:${project}:${job}` -> { at, why, keep }
+function keepWhy(ctx, project, job, keep) {
+  const j = judged.get(`${ctx.userId}:${project}:${job}`);
+  if (!j || Date.now() - j.at > 6 * 3600 * 1000) return null;
+  const same = j.keep.length === keep.length && j.keep.every((n, i) => n === keep[i]);
+  return same ? j.why : `Classes ${keep.join(', ')} kept (the person's choice; the AI's own choice was ${j.keep.join(', ') || 'none'}).\n${j.why}`.slice(0, 2000);
+}
 // --- Materials and methods: the experiment's facts and the job chain, as text for the model ---
 const factVal = (f) => {
   if (!f || typeof f !== 'object') return '';
@@ -341,7 +374,10 @@ const TOOLS = [
           last_job: { type: 'string', enum: ['import', 'motion', 'ctf', 'curate', 'denoise', 'junk'], description: 'The last job of the chain (default denoise): e.g. "ctf" for import, motion correction and CTF only. The jobs after it are not made.' },
           denoise: { type: 'boolean', description: 'Micrograph Denoiser (default true)' },
           junk: { type: 'boolean', description: 'Micrograph Junk Detector (default false)' },
-          values: { type: 'object', description: 'Only values the person gave or confirmed: psize_A, accel_kv, cs_mm, total_dose_e_per_A2', properties: { psize_A: { type: 'number' }, accel_kv: { type: 'number' }, cs_mm: { type: 'number' }, total_dose_e_per_A2: { type: 'number' } } }
+          values: { type: 'object', description: 'Only values the person gave or confirmed: psize_A, accel_kv, cs_mm, total_dose_e_per_A2', properties: { psize_A: { type: 'number' }, accel_kv: { type: 'number' }, cs_mm: { type: 'number' }, total_dose_e_per_A2: { type: 'number' } } },
+          pick_min_diameter_A: { type: 'number', description: 'Blob Picker in the export: smallest particle diameter in Å (with pick_max_diameter_A). The export then picks and extracts, so a 2D Classification can follow; without it the export makes no particles unless the dataset has an earlier diameter.' },
+          pick_max_diameter_A: { type: 'number', description: 'Blob Picker in the export: largest particle diameter in Å' },
+          carry_on: { type: 'boolean', description: CARRY_ON_PARAM }
         },
         required: ['dataset']
       }
@@ -379,6 +415,11 @@ const TOOLS = [
       const cutoff = args.ctf_cutoff_A === undefined || args.ctf_cutoff_A === null || args.ctf_cutoff_A === '' ? null : Number(args.ctf_cutoff_A);
       if (cutoff !== null && !(cutoff > 0 && cutoff < 100)) throw new Error('the CTF fit cut-off is in Å, between 0 and 100 (for example 7)');
       const datasetName = (o.dataset && (o.dataset.name || o.dataset)) || `dataset ${id}`;
+      const dmin = args.pick_min_diameter_A === undefined || args.pick_min_diameter_A === null ? null : Number(args.pick_min_diameter_A);
+      const dmax = args.pick_max_diameter_A === undefined || args.pick_max_diameter_A === null ? null : Number(args.pick_max_diameter_A);
+      if ((dmin === null) !== (dmax === null)) throw new Error('give both pick_min_diameter_A and pick_max_diameter_A (Å), or neither');
+      if (dmin !== null && !(dmin > 0 && dmin < dmax && dmax < 2000)) throw new Error('the picking diameters are in Å, smallest first, e.g. 120 and 150');
+      const pick = dmin === null ? null : { on: true, minDiameterA: dmin, maxDiameterA: dmax };
       // cryoem: a job turned off turns off those after it.
       const CHAIN = ['import', 'motion', 'ctf', 'curate', 'denoise', 'junk'];
       const upTo = args.last_job && CHAIN.includes(args.last_job) ? CHAIN.indexOf(args.last_job) : 4;
@@ -395,15 +436,17 @@ const TOOLS = [
           curate: { on: upTo >= 3, ctf_fit_max: cutoff },
           denoise: { on: upTo >= 4 && args.denoise !== false },
           junk: { on: upTo >= 5 || (upTo >= 4 && args.junk === true) },
+          ...(pick ? { pick } : {}),
           queue: true
         }
       };
       const d = await call(ctx, 'POST', `/external/rawdata/datasets/${id}/export-plans`, { body });
       if (!d.planId) throw new Error('the CryoEM module did not return a plan');
-      plans.set(String(d.planId), { kind: 'export', userId: ctx.userId, chatId: ctx.chatId, at: Date.now(), used: false });
+      plans.set(String(d.planId), { kind: 'export', userId: ctx.userId, chatId: ctx.chatId, at: Date.now(), used: false, carryOn: args.carry_on === true, datasetId: id });
       return [
         `PLAN ${d.planId} (checked by the CryoEM module; nothing is made yet, it expires in 15 minutes):`,
         summaryText(d.summary),
+        args.carry_on === true ? CARRY_ON_TEXT : '',
         (d.problems || []).length ? `Problems: ${d.problems.join('; ')}` : '',
         '',
         `Now show this plan to the person in a short list and call ask_user with the question "Queue this in cryoSPARC?" and the choices "${CONFIRM}", "No, change something", "Cancel". Then stop: do not call cryosparc_export_start in this answer.`
@@ -441,14 +484,16 @@ const TOOLS = [
       p.used = true;
       let d;
       try {
-        d = await call(ctx, 'POST', `/external/rawdata/export-plans/${encodeURIComponent(id)}/start`, { body: { confirmed: true, confirmation: said, answerId: ctx.answerId } });
+        const run = p.carryOn ? await runStartFields(ctx, id, said, askedAt) : {};
+        d = await call(ctx, 'POST', `/external/rawdata/export-plans/${encodeURIComponent(id)}/start`, { body: { confirmed: true, confirmation: said, answerId: ctx.answerId, ...run } });
       } catch (err) {
         // A refused start can be asked again; a lost answer must not be sent twice.
         if (!/timed out|cannot be reached|ECONN|socket/i.test(err.message)) p.used = false;
         throw err;
       }
       const e = d.export || {};
-      return `QUEUED: export ${e.id || '?'} of dataset ${e.datasetId || '?'} — ${line(e.state && e.state.label, e.projectUid, e.workspaceUid)}. `
+      const runText = await runStarted(ctx, d, { datasetId: e.datasetId || p.datasetId, project: e.projectUid, workspace: e.workspaceUid });
+      return `QUEUED: export ${e.id || '?'} of dataset ${e.datasetId || '?'} — ${line(e.state && e.state.label, e.projectUid, e.workspaceUid)}. ${runText}`
         + (e.projectUid && e.workspaceUid && page(ctx, '/') ? `cryoSPARC link of the workspace (give it exactly like this): ${page(ctx, `/browse/${e.projectUid}-${e.workspaceUid}-J*`)}. ` : '')
         + 'Progress: cryosparc_export_progress, the CryoEM module\'s Raw data tab (the dataset\'s export history), and the e-mails cryoem sends.';
     }
@@ -491,7 +536,7 @@ const JOB_TYPES = {
   pick_blob: { label: 'Blob Picker', inputs: ['exposures'], settings: 'min_diameter_A, max_diameter_A' },
   extract: { label: 'Extract From Micrographs', inputs: ['exposures', 'particles'], settings: 'box_px, fourier_crop_px (optional)' },
   class2d: { label: '2D Classification', inputs: ['particles'], settings: 'classes, mask_diameter_A' },
-  select2d: { label: 'Select 2D Classes', inputs: ['classes'], optional: ['particles'], settings: 'keep (the class numbers the person chose, from 0)' },
+  select2d: { label: 'Select 2D Classes', inputs: ['classes'], optional: ['particles'], settings: 'keep (the class numbers kept by cryosparc_2d_classes or chosen by the person, from 0)' },
   abinit: { label: 'Ab-Initio Reconstruction (1 class, C1)', inputs: ['particles'], settings: 'none' },
   nu_refine: { label: 'Non-Uniform Refinement (symmetry O)', inputs: ['particles', 'volume'], settings: 'ctf_refine (true/false)' },
   ctf_global: { label: 'Global CTF Refinement', inputs: ['particles', 'volume'], settings: 'none (defaults)' },
@@ -513,7 +558,7 @@ function jobSettings(type, given) {
     if (!SETTINGS_OF[type].includes(k)) throw new Error(`${k} cannot be set for ${JOB_TYPES[type].label}; it takes: ${JOB_TYPES[type].settings}`);
     const v = g[k];
     if (k === 'keep') {
-      if (!Array.isArray(v) || !v.length || v.some(n => !Number.isInteger(Number(n)) || Number(n) < 0)) throw new Error('keep: give the class numbers the person chose, e.g. [0, 3, 7]');
+      if (!Array.isArray(v) || !v.length || v.some(n => !Number.isInteger(Number(n)) || Number(n) < 0)) throw new Error('keep: give the class numbers to keep (from cryosparc_2d_classes, or the person\'s choice), e.g. [0, 3, 7]');
       out.keep = [...new Set(v.map(Number))].sort((a, b) => a - b);
     } else if (k === 'ctf_refine') {
       out.ctfRefine = v === true || v === 'true';
@@ -525,7 +570,7 @@ function jobSettings(type, given) {
   if (type === 'pick_blob' && (out.minDiameterA === undefined || out.maxDiameterA === undefined)) throw new Error('the Blob Picker needs min_diameter_A and max_diameter_A (Å)');
   if (type === 'pick_blob' && !(out.minDiameterA < out.maxDiameterA)) throw new Error('min_diameter_A must be smaller than max_diameter_A');
   if (type === 'extract' && out.boxPx === undefined) throw new Error('Extract needs box_px (an even number of pixels)');
-  if (type === 'select2d' && !out.keep) throw new Error('Select 2D needs keep: the class numbers the person chose (ask them with ask_user first)');
+  if (type === 'select2d' && !out.keep) throw new Error('Select 2D needs keep: the class numbers to keep (judge the classes with cryosparc_2d_classes first, or use the person\'s choice)');
   return out;
 }
 
@@ -717,7 +762,8 @@ const JOB_TOOLS = [
               ctf_refine: { type: 'boolean', description: 'Non-uniform refinement with its CTF refinement on' }
             }
           },
-          title: { type: 'string', description: 'Job title (optional)' }
+          title: { type: 'string', description: 'Job title (optional)' },
+          carry_on: { type: 'boolean', description: `${CARRY_ON_PARAM} Only for class2d and select2d.` }
         },
         required: ['project', 'workspace', 'type', 'inputs']
       }
@@ -750,13 +796,17 @@ const JOB_TOOLS = [
       }
       for (const name of Object.keys(given)) if (!t.inputs.includes(name) && !(t.optional || []).includes(name)) throw new Error(`${t.label} takes no ${name} input`);
       const params = jobSettings(type, args.settings);
-      const body = { type, inputs, params, ...(args.title ? { title: String(args.title).slice(0, 120) } : {}) };
+      if (args.carry_on === true && !['class2d', 'select2d'].includes(type)) throw new Error('carry_on: only a 2D Classification or a Select 2D can start a run that carries on by itself');
+      // Select 2D: the classes chosen with cryosparc_2d_classes carry their reasons into cryoSPARC.
+      const why = type === 'select2d' ? keepWhy(ctx, p, inputs.classes, params.keep) : null;
+      const body = { type, inputs, params, ...(args.title ? { title: String(args.title).slice(0, 120) } : {}), ...(why ? { why } : {}) };
       const d = await call(ctx, 'POST', `/external/cryosparc/projects/${p}/workspaces/${w}/job-plans`, { body });
       if (!d.planId) throw new Error(`the CryoEM module did not make a plan${(d.problems || []).length ? `: ${d.problems.join('; ')}` : ''}`);
-      plans.set(String(d.planId), { kind: 'job', userId: ctx.userId, chatId: ctx.chatId, at: Date.now(), used: false });
+      plans.set(String(d.planId), { kind: 'job', userId: ctx.userId, chatId: ctx.chatId, at: Date.now(), used: false, carryOn: args.carry_on === true, project: p, workspace: w });
       return [
         `PLAN ${d.planId} (checked by the CryoEM module; nothing is made yet, it expires in ${Math.round((d.expiresInSeconds || 900) / 60)} minutes): ${t.label} in ${p} ${w}`,
         jobPlanText(d.summary),
+        args.carry_on === true ? CARRY_ON_TEXT : '',
         (d.problems || []).length ? `Problems: ${d.problems.join('; ')}` : '',
         '',
         `Now show this plan to the person in a short list and call ask_user with the question "Queue this job in cryoSPARC?" and the choices "${CONFIRM}", "No, change something", "Cancel". Then stop: do not call cryosparc_job_start in this answer.`
@@ -797,7 +847,7 @@ const JOB_TOOLS = [
       let d;
       try {
         const clickToken = await clicks.record(pool, { userId: ctx.userId, planId: id, chatId: ctx.chatId, answerId: ctx.answerId, confirmation: said, clickedAt: askedAt });
-        d = await call(ctx, 'POST', `/external/cryosparc/job-plans/${encodeURIComponent(id)}/start`, { body: { confirmed: true, confirmation: said, answerId: ctx.answerId, clickToken } });
+        d = await call(ctx, 'POST', `/external/cryosparc/job-plans/${encodeURIComponent(id)}/start`, { body: { confirmed: true, confirmation: said, answerId: ctx.answerId, clickToken, ...(p.carryOn ? { carryOn: true } : {}) } });
       } catch (err) {
         // Only a start the CryoEM module refused before doing anything, with the plan still usable, may be
         // clicked again (a new click is recorded). Never after a 502 or a lost answer: the job may exist.
@@ -810,7 +860,8 @@ const JOB_TOOLS = [
       }
       const j = d.job || {};
       const at = j.project && j.workspace ? page(ctx, `/browse/${j.project}-${j.workspace}-J*`) : '';
-      return `QUEUED: ${j.uid || '?'} (${j.type || '?'}) in ${line(j.project, j.workspace)}, status ${j.status || '?'}. `
+      const runText = p.carryOn ? await runStarted(ctx, d, { project: j.project || p.project, workspace: j.workspace || p.workspace }) : '';
+      return `QUEUED: ${j.uid || '?'} (${j.type || '?'}) in ${line(j.project, j.workspace)}, status ${j.status || '?'}. ${runText}`
         + (at ? `cryoSPARC link of the workspace (give it exactly like this): ${at}. ` : '')
         + 'Its results: cryosparc_job_results when it is done; its state: cryosparc_jobs.';
     }
@@ -1195,6 +1246,92 @@ const BOX_TOOL = {
 TOOLS.push(MICROSCOPE_TOOL, CAMERA_TOOL, BOX_TOOL);
 TOOLS.push(...JOB_TOOLS);
 
+// --- 2D classes judged by the AI, and the runs that carry on by themselves ---
+const RUN_TOOLS = [
+  {
+    ...ro,
+    key: 'cryosparc_2d_classes',
+    risk: 'reads only (shows the class images to the AI model)',
+    name: 'cryoSPARC: judge 2D classes',
+    what: 'Reads the classes of a completed 2D Classification (class averages, particles and resolution per class) through the CryoEM module, shows each class image to the AI\'s vision model, and says which classes to keep and why (a real particle with clear structure, a reasonable resolution and particle count). Queues nothing.',
+    example: 'Which 2D classes of J12 in P5 should I keep?',
+    sees: 'Only projects the CryoEM module shows this person.',
+    definition: {
+      name: 'cryosparc_2d_classes',
+      description: 'Judges the classes of ONE completed 2D Classification job: the vision model looks at every class average and the numbers (particles, resolution) are checked; '
+        + 'returns each class with kept or dropped and the reason, and the classes to keep. Nothing is queued. To act on it, plan a select2d with keep = these classes '
+        + '(cryosparc_job_plan; the reasons go with it into cryoSPARC).',
+      parameters: { type: 'object', properties: { project: { type: 'string', description: 'Project uid, e.g. P12' }, job: { type: 'string', description: 'The 2D Classification job, e.g. J20' } }, required: ['project', 'job'] }
+    },
+    labelFor: a => `Judge the 2D classes of ${a.project} ${a.job}`,
+    maxResultChars: 14000,
+    run: async (args, ctx) => {
+      const p = String(args.project || '').trim().toUpperCase();
+      const j = String(args.job || '').trim().toUpperCase();
+      if (!UID_RE.test(p)) throw new Error('give the project as P<number>, e.g. P12');
+      if (!JUID_RE.test(j)) throw new Error('give the job as J<number>, e.g. J20');
+      const runs = require('./cryoRuns');
+      const r = await runs.judge(ctx.coreApi, ctx.userId, p, j);
+      await runs.saveDecisions(ctx.coreApi.pool, ctx.userId, null, r).catch(() => {});
+      const keep = r.decisions.filter(x => x.kept).map(x => x.number);
+      judged.set(`${ctx.userId}:${p}:${j}`, { at: Date.now(), keep, why: runs.whyText(r) });
+      return `${runs.decisionsText(r)}\nKEEP: ${keep.length ? `[${keep.join(', ')}]` : 'none'}`
+        + '\nGive the person the classes kept and dropped with the reasons (short). The reasons are recorded.';
+    }
+  },
+  {
+    ...ro,
+    key: 'cryosparc_runs',
+    name: 'cryoSPARC: the AI\'s runs',
+    what: 'Shows the runs the AI carries on by itself in cryoSPARC (started with one click): their steps, the jobs queued, the classes kept with the reasons, and whether they are running, stopped or done.',
+    example: 'How is the AI run on my data going?',
+    sees: 'Only this person\'s runs.',
+    definition: {
+      name: 'cryosparc_runs',
+      description: 'The person\'s AI runs in cryoSPARC (newest first), or one run in detail: status, project, workspace, each step (export, 2D Classification, Select 2D) with its job, status, kept classes and why.',
+      parameters: { type: 'object', properties: { run: { type: 'string', description: 'A run id for its details; leave out for the list' } } }
+    },
+    labelFor: a => (a.run ? `AI run ${a.run}` : 'The AI\'s cryoSPARC runs'),
+    maxResultChars: 10000,
+    run: async (args, ctx) => {
+      const stepLine = st => `  ${line(`${st.n}.`, st.kind, st.job, st.status, Array.isArray(st.keep) && st.keep.length && `kept ${st.keep.join(', ')}`, st.at && formatDateTime(st.at), st.why && `why: ${String(st.why).split('\n')[0].slice(0, 200)}`)}`;
+      if (args.run) {
+        const d = await call(ctx, 'GET', `/external/cryosparc/runs/${encodeURIComponent(String(args.run))}`);
+        const r = d.run || d;
+        const mine = await require('./cryoRuns').runOf(ctx.coreApi.pool, r.id || args.run).catch(() => null);
+        return [line(`Run ${r.id || args.run}`, r.status, r.project, r.workspace, r.datasetId && `dataset ${r.datasetId}`, mine && mine.note && `AI: ${mine.note}`),
+          ...(r.steps || []).map(stepLine)].join('\n');
+      }
+      const d = await call(ctx, 'GET', '/external/cryosparc/runs');
+      return `AI runs:\n${list(d.runs || [], r => [line(`run ${r.id}`, r.status, r.project, r.workspace, r.datasetId && `dataset ${r.datasetId}`), ...(r.steps || []).slice(-3).map(stepLine)].join('\n'), 10)}`;
+    }
+  },
+  {
+    key: 'cryosparc_run_stop',
+    kind: 'service',
+    risk: 'stops an AI run (queues nothing more; running jobs go on)',
+    status: 'done',
+    name: 'cryoSPARC: stop an AI run',
+    what: 'Stops a run the AI carries on by itself: nothing more is queued. Jobs already running in cryoSPARC are not killed.',
+    example: 'Stop the AI run',
+    sees: 'Only this person\'s runs.',
+    definition: {
+      name: 'cryosparc_run_stop',
+      description: 'Stops one of the person\'s AI runs (cryosparc_runs gives the ids) when the person asks: nothing more is queued; jobs already running are not killed.',
+      parameters: { type: 'object', properties: { run: { type: 'string', description: 'The run id' } }, required: ['run'] }
+    },
+    labelFor: a => `Stop AI run ${a.run}`,
+    run: async (args, ctx) => {
+      const id = String(args.run || '').trim();
+      if (!id) throw new Error('give the run id (cryosparc_runs)');
+      await call(ctx, 'POST', `/external/cryosparc/runs/${encodeURIComponent(id)}/stop`, { body: {} });
+      await ctx.coreApi.pool.query("UPDATE ai_cryo_runs SET state = 'stopped', note = 'stopped by the person', updated_at = NOW() WHERE run_id = ? AND user_id = ?", [id, ctx.userId]).catch(() => {});
+      return `STOPPED: run ${id}. Nothing more will be queued; jobs already running in cryoSPARC go on.`;
+    }
+  }
+];
+TOOLS.push(...RUN_TOOLS);
+
 // --- One project and one workspace in one go (CryoEM 0.1.135) ----------------------------------
 // GET /external/cryosparc/classification?project=  (datasets, people, MFF owner, validated, MFF project) and
 // GET /external/cryosparc/projects/:p/workspaces/:w/summary  (every job: inputs, changed settings,
@@ -1513,4 +1650,4 @@ const PROMPT = 'For any question about one cryoSPARC project or workspace (where
   + 'Never comment on the tool output itself (its length, a cut, what you will fetch next): call another tool if you need it, and answer.';
 const SUMMARY_TOOL = 'cryosparc_project_summary';
 
-module.exports = { TOOLS, CONFIRM, plans, JOB_TYPES, pendingFor, asksForJob, PROMPT, SUMMARY_TOOL };
+module.exports = { TOOLS, CONFIRM, plans, JOB_TYPES, pendingFor, asksForJob, PROMPT, SUMMARY_TOOL, call };

@@ -38,6 +38,8 @@ module.exports = function register(coreApi) {
   // The training-data bank: intake from MFF modules, its page and its Setup folder.
   router.use(buildTrainingBankRouter(moduleApi));
   cleanup.schedule(moduleApi);
+  // The AI's cryoSPARC runs: events waiting for a retry, and any left by a restart.
+  require('./lib/cryoRuns').schedule(moduleApi);
   // The module's own "who may switch the model" list is gone (core's page "switch" replaces it):
   // its stored row is removed once at start-up.
   // Likewise the skill groups that were always on (the chat's skill buttons are gone).

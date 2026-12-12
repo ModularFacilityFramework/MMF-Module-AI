@@ -9,7 +9,13 @@
 //   GET    /external/drafts?experimentId=    -> {drafts: [...]} newest first
 //   GET    /external/drafts/:id              -> {draft} (with text once done)
 //   DELETE /external/drafts/:id              -> 204 (stops it if still being written; its chat goes to the AI trash)
+//
+// The AI's cryoSPARC runs (lib/cryoRuns.js): the CryoEM module wakes the AI when a step of a run ends, as the
+// person whose run it is:
+//   POST   /external/cryoem/run-events  {runId, project, workspace, datasetId, exportId, step: {n, kind, job, status, error, jobs?}}
+//          -> 202 {stored, duplicate} once stored (handled afterwards); 404 for another person's run ends the retries.
 const express = require('express');
+const cryoRuns = require('../lib/cryoRuns');
 const clicks = require('../lib/clicks');
 const drafts = require('../lib/drafts');
 const storage = require('../lib/storage');
@@ -33,6 +39,18 @@ module.exports = function buildExternalRouter(coreApi) {
     } catch (err) {
       console.error(`[ai] click record could not be read: ${err.code || err.message}`);
       return res.status(500).json({ error: 'The click record could not be read.' });
+    }
+  });
+
+  router.post('/external/cryoem/run-events', coreApi.authenticateToken, express.json({ limit: '256kb' }), async (req, res) => {
+    if (caller(req) !== 'cryoem') return res.status(403).json({ error: 'Only the CryoEM module may send run events.' });
+    try {
+      res.status(202).json(await cryoRuns.receive(coreApi, req.user, req.body));
+    } catch (err) {
+      if (err.status === 403) return res.status(404).json({ error: 'No such run for this person.' });
+      if (err.status) return res.status(err.status).json({ error: err.message });
+      console.error(`[ai] cryoSPARC run event not stored: ${err.code || err.message}`);
+      return res.status(500).json({ error: 'The run event could not be stored.' });
     }
   });
 

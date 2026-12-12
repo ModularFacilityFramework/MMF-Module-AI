@@ -66,8 +66,9 @@
 - Number of classes: about 50 to 200; roughly one class per 1,000 to 3,000 particles in early rounds (so 100 to 150 for
   300k particles), fewer for a clean dataset. More classes split views better but each must keep enough particles.
 - Circular mask diameter: about 1.1 to 1.2 x the particle diameter.
-- Junk classes: few particles, blurry, off-centre, ice or carbon. Remove them with Select 2D; never choose classes for
-  the person.
+- Junk classes: few particles, blurry, off-centre, ice or carbon. Remove them with Select 2D. The AI judges the classes
+  itself (cryosparc_2d_classes: the class image and its numbers) and gives the reason for each class kept or dropped; the
+  person's own choice wins.
 
 ## Ab initio and heterogeneous refinement
 - Ab initio: 1 class for a clean single species; 3 to 6 classes to separate junk and states. Symmetry C1 at this stage.
