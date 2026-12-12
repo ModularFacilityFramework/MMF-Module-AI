@@ -275,7 +275,8 @@ const TOOLS = [
     run: async (args, ctx) => {
       const d = await call(ctx, 'GET', '/external/rawdata/datasets', { params: { search: String(args.search || '').slice(0, 100), limit: 20 } });
       const ds = d.datasets || [];
-      return `Datasets: ${ds.length}${d.total > ds.length ? ` shown of ${d.total} (say more of the name to narrow it)` : ''}\n${list(ds, s => line(`id ${s.id}`, s.name, s.path, s.scanState || s.scan, s.why,
+      return `Datasets: ${ds.length}${d.total > ds.length ? ` shown of ${d.total} (say more of the name to narrow it)` : ''}\n${list(ds, s => L(`id ${s.id}`, s.name, s.path, s.movies !== undefined && s.movies !== null && `${s.movies} movies`,
+        s.gridSquares !== undefined && s.gridSquares !== null && (s.gridSquares ? `${s.gridSquares} grid squares` : 'no GridSquare folders'), s.scanState || s.scan, s.why,
         s.latestExport && `latest export: ${line(s.latestExport.state ? s.latestExport.state.label : s.latestExport.status, s.latestExport.projectUid && `project ${s.latestExport.projectUid}`, s.latestExport.workspaceUid)}`))}`;
     }
   },
@@ -1202,7 +1203,7 @@ TOOLS.push(...JOB_TOOLS);
 // Like L(), and also leaves out the false and 0 of a `cond && text` part.
 const L = (...parts) => line(...parts.filter(x => x !== false && x !== 0));
 const big = n => (Number.isFinite(Number(n)) ? `${Number(n).toLocaleString('en-GB')}${Number(n) >= 100000 ? ` (${(Number(n) / 1e6).toFixed(2)} M)` : ''}` : String(n));
-const bytesText = b => (!Number.isFinite(Number(b)) ? '' : Number(b) >= 1e9 ? `${(Number(b) / 1e9).toFixed(1)} GB` : Number(b) >= 1e6 ? `${(Number(b) / 1e6).toFixed(0)} MB` : `${Math.round(Number(b) / 1e3)} kB`);
+const bytesText = b => (!Number.isFinite(Number(b)) ? '' : Number(b) >= 1e12 ? `${(Number(b) / 1e12).toFixed(1)} TB` : Number(b) >= 1e9 ? `${(Number(b) / 1e9).toFixed(1)} GB` : Number(b) >= 1e6 ? `${(Number(b) / 1e6).toFixed(0)} MB` : `${Math.round(Number(b) / 1e3)} kB`);
 const shortVal = v => { const s = Array.isArray(v) ? v.join(', ') : typeof v === 'object' && v !== null ? JSON.stringify(v) : String(v); return s.length > 40 ? `${s.slice(0, 40)}…` : s; };
 const resA = (a, above, ny) => (a !== null && a !== undefined ? `${num(a)} Å` : above ? `better than Nyquist${ny ? ` ${num(ny)} Å` : ''} (the curve never drops below 0.143)` : null);
 function filesText(f) {
@@ -1353,14 +1354,22 @@ TOOLS.push({
     const c = (cls.projects || []).find(x => String(x.uid).toUpperCase() === p);
     if (!c) return `${p}: not found, or not shared with this person in cryoSPARC.${cls.why ? ` (${cls.why})` : ''}`;
     const out = [classificationText(c, await mffSide(c, ctx))];
-    // Each dataset's size from the Raw data list (the movies when the list gives them).
+    // Each dataset's size from the Raw data list; its movies and grid squares (classification or list).
     const sizes = await Promise.all((c.datasets || []).slice(0, 3).map(d => call(ctx, 'GET', '/external/rawdata/datasets', { params: { search: String(d.name || '').slice(0, 100), limit: 10 } })
       .then(r => (r.datasets || []).find(x => Number(x.id) === Number(d.id))).catch(() => null)));
     sizes.forEach((r, k) => {
-      if (!r) return;
-      const movies = r.movies ?? r.movieCount ?? r.movieFiles;
       const d = c.datasets[k];
-      out.push(`Dataset ${d.id} ${d.name}: ${L(movies !== undefined && movies !== null ? `${big(movies)} movies` : r.files !== undefined && `${big(r.files)} files (all kinds; the movie count is not in the list)`, bytesText(r.bytes))}`);
+      // movies and gridSquares (CryoEM 0.1.149): from the classification first, else from the Raw data list.
+      const pick = f => (d[f] !== undefined ? d[f] : r ? r[f] : undefined);
+      const movies = pick('movies');
+      const squares = pick('gridSquares');
+      if (!r && movies === undefined) return;
+      const scanned = movies !== null && squares !== null;
+      out.push(`Dataset ${d.id} ${d.name}: ${L(
+        movies !== undefined && movies !== null ? `${big(movies)} movies` : r && r.files !== undefined && `${big(r.files)} files (all kinds${movies === null ? '; not scanned yet, so the movies are not counted' : '; the movie count is not in the list'})`,
+        squares !== undefined && squares !== null && (squares ? `${big(squares)} grid squares` : 'no GridSquare folders (not an EPU layout)'),
+        !scanned && movies !== undefined && r && r.files === undefined && 'not scanned yet',
+        r && bytesText(r.bytes))}`);
     });
     if (!w) {
       const d = await call(ctx, 'GET', `/external/cryosparc/projects/${p}/workspaces`);
