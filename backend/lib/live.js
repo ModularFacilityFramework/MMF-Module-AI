@@ -356,10 +356,15 @@ function publicView(s) {
 
 // The TemControl reference (what each action does, its checks, risks and undo) for a skill with TemControl actions:
 // the switched-on copy in Setup -> Skills when there is one for this level (staff may edit it), else the module's own.
+// The reference skill's text and its reference files (more actions), as one text for the live prompt.
 async function referenceOf(pool, level) {
-  try { return skillsLib.parse((await skillsLib.view(pool, level, REFERENCE_SKILL)).content).body; } catch (err) { /* the module's copy */ }
+  try {
+    const v = await skillsLib.view(pool, level, REFERENCE_SKILL);
+    const files = await pool.query('SELECT content FROM ai_skill_files WHERE skill_id = ? ORDER BY name', [v.id]);
+    return [skillsLib.parse(v.content).body, ...files.map(f => f.content)].join('\n\n');
+  } catch (err) { /* the module's copy */ }
   const own = skillsLib.ready().find(r => r.name === REFERENCE_SKILL);
-  return own ? skillsLib.parse(own.content).body : null;
+  return own ? [skillsLib.parse(own.content).body, ...own.files.map(f => f.content)].join('\n\n') : null;
 }
 
 // The live skill `name`, switched on and allowed at `level`, with its spec.
@@ -458,11 +463,16 @@ function parseTurn(b, s, limits) {
 // Where the target is, in pixels of the newest frame.
 function targetOf(t, spec) {
   const f = t.frames[t.frames.length - 1];
-  const p = point(t.measurements[spec.target]);
-  if (!p) return { x: f.width / 2, y: f.height / 2, from: 'the frame centre' };
+  const m = t.measurements || {};
+  // TemControl measures in px of its live picture (picture_width x picture_height), which may be larger than the frame
+  const W = num(m.picture_width) > 0 ? m.picture_width : f.width;
+  const H = num(m.picture_height) > 0 ? m.picture_height : f.height;
+  const own = point(m[spec.target]);
+  const p = own || point(m.target);
+  if (!p) return { x: W / 2, y: H / 2, from: 'the picture centre' };
   // fractions of the picture (0..1) or pixels
   const frac = p.x >= 0 && p.x <= 1 && p.y >= 0 && p.y <= 1;
-  return { x: frac ? p.x * f.width : p.x, y: frac ? p.y * f.height : p.y, from: spec.target };
+  return { x: frac ? p.x * W : p.x, y: frac ? p.y * H : p.y, from: own ? spec.target : 'target' };
 }
 
 // The offsets (target - measured point) for each moving action, in pixels.
@@ -688,7 +698,7 @@ function finishValues(s, r, type, out, t) {
       if (v < lim.min || v > lim.max) return refuse(`${type} ${k} ${v} is outside ${lim.min} to ${lim.max}${unit ? ` ${unit}` : ''}.`);
     }
   }
-  const unsafe = checks.stepRefused(s, type, dx, field, t);
+  const unsafe = checks.stepRefused(s, type, dx, field, t, dy);
   if (unsafe) return refuse(unsafe);
   // A px move longer than max_step_px is shortened to it, in the same direction (the measured offset is often longer).
   let shortened = null;

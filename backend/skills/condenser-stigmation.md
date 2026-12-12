@@ -6,9 +6,9 @@ values: model
 actions: stigmator_change, intensity_change, beam_shift, exposure
 done_check: round_through_focus 1.1 stigmator_change Condenser 0.01
 moves: beam_shift=centroid
-target: screen_centre
+target: target
 image: 1024 jpeg 90
-measurements: centroid, radius, major_axis, minor_axis, axis_angle, peak, saturated, screen_centre
+measurements: picture_width, picture_height, centroid, radius, target, ellipse, camera_max
 limits: max_step_px=300, max_steps=30, max_total_px=100000
 deadline_s: 20
 thinking: plan_and_check
@@ -29,8 +29,8 @@ unless the frame shows something wrong; when next.action is "done", answer done.
 measurements show the goal.
 
 Astigmatism shows as an elliptical beam on either side of focus, its long axis turning 90 degrees through focus, and
-at focus a line, not a point. TemControl measures the beam's long and short axis (major_axis, minor_axis, px) and the
-long axis's angle (axis_angle, degrees) on every frame.
+at focus a line, not a point. TemControl measures the beam's ellipse (its two semi-axes and angle) on every frame;
+the module gives you the long/short axis ratio.
 
 Procedure:
 1. Centre the beam with beam_shift (px) if it is far off centre.

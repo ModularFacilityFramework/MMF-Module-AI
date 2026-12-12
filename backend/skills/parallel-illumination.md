@@ -6,9 +6,9 @@ values: model
 actions: projector_mode, focus_change, intensity_change, exposure, beam_shift
 done_check: last projector_mode Imaging
 moves: beam_shift=centroid
-target: screen_centre
+target: target
 image: 1024 jpeg 90
-measurements: centroid, radius, peak, saturated, screen_centre
+measurements: picture_width, picture_height, centroid, radius, target, ellipse, camera_max
 limits: max_step_px=300, max_steps=30, max_total_px=100000
 deadline_s: 20
 thinking: plan_and_check

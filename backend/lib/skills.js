@@ -444,10 +444,10 @@ async function forAnswer(pool, level = 'standard') {
 // administrator adds one on Setup -> Skills; after that it is an ordinary skill.
 const READY_DIR = require('path').join(__dirname, '..', 'skills');
 // A folder of the skill's name (backend/skills/<name>/) holds its reference files.
-const READY_TAGS = { 'pdb-structure-gif': 'mx', 'cryosparc-standard-pipeline': 'cryoem', 'cryosparc-picking-2d': 'cryoem', 'cryosparc-ab-initio-refine': 'cryoem', 'cryosparc-validation': 'cryoem', 'cryoem-microscope': 'cryoem', 'cryoem-camera': 'cryoem', 'cryosparc-troubleshoot': 'cryoem', 'cryosparc-parameters': 'cryoem', 'cryosparc-assess': 'cryoem', 'cryoem-methods': 'cryoem', 'structure-literature-check': 'literature', 'mff-database': 'database', 'structural-biology-writing': 'writing', 'beam-centre': 'live', 'c2-centre': 'live', 'loop-locate': 'live', 'abcfold-debug': 'abcfold', 'cryosparc-read-workspace': 'cryoem', 'trackball-calibration': 'live', 'tem-control-reference': 'live', 'c2-centring': 'live', 'condenser-stigmation': 'live', 'parallel-illumination': 'live' };
+const READY_TAGS = { 'pdb-structure-gif': 'mx', 'cryosparc-standard-pipeline': 'cryoem', 'cryosparc-picking-2d': 'cryoem', 'cryosparc-ab-initio-refine': 'cryoem', 'cryosparc-validation': 'cryoem', 'cryoem-microscope': 'cryoem', 'cryoem-camera': 'cryoem', 'cryosparc-troubleshoot': 'cryoem', 'cryosparc-parameters': 'cryoem', 'cryosparc-assess': 'cryoem', 'cryoem-methods': 'cryoem', 'structure-literature-check': 'literature', 'mff-database': 'database', 'structural-biology-writing': 'writing', 'beam-centre': 'live', 'c2-centre': 'live', 'loop-locate': 'live', 'abcfold-debug': 'abcfold', 'cryosparc-read-workspace': 'cryoem', 'trackball-calibration': 'live', 'tem-control-reference': 'live', 'c2-centring': 'live', 'condenser-stigmation': 'live', 'parallel-illumination': 'live', 'gun-tilt': 'live', 'gun-shift': 'live', 'objective-aperture': 'live', 'vacuum-alignments': 'live' };
 // Database knowledge is for developers and administrators only (the user's rule).
 // Live camera skills run as an instrument's AI user (lib/live.js), never in a person's chat.
-const READY_AUDIENCE = { 'mff-database': 'advanced', 'beam-centre': 'advanced', 'c2-centre': 'advanced', 'loop-locate': 'advanced', 'trackball-calibration': 'advanced', 'tem-control-reference': 'advanced', 'c2-centring': 'advanced', 'condenser-stigmation': 'advanced', 'parallel-illumination': 'advanced' };
+const READY_AUDIENCE = { 'mff-database': 'advanced', 'beam-centre': 'advanced', 'c2-centre': 'advanced', 'loop-locate': 'advanced', 'trackball-calibration': 'advanced', 'tem-control-reference': 'advanced', 'c2-centring': 'advanced', 'condenser-stigmation': 'advanced', 'parallel-illumination': 'advanced', 'gun-tilt': 'advanced', 'gun-shift': 'advanced', 'objective-aperture': 'advanced', 'vacuum-alignments': 'advanced' };
 function ready() {
   const fs = require('fs');
   const path = require('path');
@@ -461,9 +461,17 @@ function ready() {
 }
 
 // Ready-made instrument skills the instruments need without anyone clicking: added and switched on at start-up when
-// missing, at their own level (Advanced). A skill that is there is never touched (switched off stays off), and one
-// that was ever deleted (the skill audit says so) is not added again.
-const AUTO_READY = ['trackball-calibration', 'tem-control-reference', 'beam-centre', 'c2-centring', 'condenser-stigmation', 'parallel-illumination'];
+// missing, at their own level (Advanced); one that was ever deleted (the skill audit says so) is not added again. One
+// that is there gets the newer text only while it is the module's own (added automatically and never saved by a
+// person, or word for word a text the module shipped before); switched on or off stays as it is.
+// sha256 of every text of these skills the module shipped before (backend/skills/shipped-ready.json, made from the
+// git history of backend/skills/<name>.md: add the old text's hash there whenever one of these skills changes)
+function shippedBefore(name, content) {
+  let list;
+  try { list = require('../skills/shipped-ready.json')[name] || []; } catch (err) { return false; }
+  return list.includes(require('crypto').createHash('sha256').update(String(content), 'utf8').digest('hex'));
+}
+const AUTO_READY = ['trackball-calibration', 'tem-control-reference', 'beam-centre', 'c2-centring', 'condenser-stigmation', 'parallel-illumination', 'gun-tilt', 'gun-shift', 'objective-aperture', 'vacuum-alignments'];
 async function addMissingReady(pool) {
   const added = [];
   const updated = [];
@@ -475,7 +483,8 @@ async function addMissingReady(pool) {
       // Our own unedited copy gets the module's newer text; once a person saved it, it is never changed again.
       // Switched on or off stays as it is.
       const [last] = await pool.query('SELECT action, saved_by FROM ai_skill_versions WHERE skill_id = ? ORDER BY version DESC LIMIT 1', [had.id]);
-      const ours = last && last.saved_by === null && /^(added|updated) automatically/.test(String(last.action));
+      // ...and so does a copy that is word for word a text the module shipped before (added by hand from the list)
+      const ours = (last && last.saved_by === null && /^(added|updated) automatically/.test(String(last.action))) || shippedBefore(name, had.content);
       if (ours && had.content !== r.content) {
         await save(pool, had.id, { content: r.content, files: r.files, tag: r.tag, audience: r.audience, enabled: Boolean(had.enabled), versionNote: 'updated automatically (newer ready-made version)' }, null);
         updated.push(name);

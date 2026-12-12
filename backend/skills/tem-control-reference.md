@@ -4,6 +4,7 @@ description: What every TemControl action does on a Thermo Fisher Tundra cryo-TE
 when: Questions about what a TemControl action or a microscope control (column valves, screen, beam stopper, blanker, exposure, intensity, spot size, magnification, focus, stigmators, stage, normalise) does, its risks, or how to undo it.
 ---
 # TemControl actions on a Tundra cryo-TEM
+(Gun and objective aperture actions: file gun-and-objective-aperture.md.)
 
 Before every action, give a one-line reason: why this action, and what you expect to see in the next frame. For
 actions marked RISK, the line also says "risk:" and the risk. If the next frame is not what you expected, find out
@@ -45,13 +46,13 @@ you stop and tell the operator: never force an action.
 - Use: first fix for a dim or saturated picture. Camera max is 4095: at or near it the picture is saturated and the
   beam centre cannot be measured.
 - Check first: the peak reading. Double or halve, not more, when unsure.
-- Risk: a saturated picture gives wrong positions.
+- Risk: saturation gives wrong positions.
 - Undo: set the previous value.
 
 ## intensity_change (at most 0.02 either way) / intensity_set (0 to 1)
 - Does: the condenser excitation: spreads or concentrates the beam. Near crossover the beam is small and very
   intense; far from it, large and dim.
-- Use: after exposure, to make the beam visible or to bring it to a size that fits the screen.
+- Use: after exposure, to make the beam visible or fit the screen.
 - Check first: which way crossover is (watch the beam shrink or grow after a small change).
 - Risk: dose rate rises sharply near crossover: beam damage, saturation. intensity_set jumps: prefer small changes.
 - Undo: the opposite change, or set the previous value.

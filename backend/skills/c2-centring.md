@@ -6,10 +6,10 @@ values: model
 actions: c2_aperture_move, intensity_change, beam_shift, exposure
 done_check: spread_centred 40 2 c2_aperture_move
 moves: beam_shift=centroid
-target: screen_centre
+target: target
 image: 1024 jpeg 90
-measurements: centroid, radius, peak, saturated, screen_centre
-limits: max_step_px=300, max_steps=30, max_total_px=100000
+measurements: picture_width, picture_height, centroid, radius, target, ellipse, camera_max
+limits: max_step_px=300, max_steps=40, max_total_px=100000
 deadline_s: 20
 thinking: plan_and_check
 min_confidence: 0
@@ -40,4 +40,4 @@ Procedure (a round):
 If the beam is saturated or dim, fix the exposure (ms) first.
 Stop for the operator (stop_reason "operator", action none, with advice) when there is no beam on the frame and
 exposure does not bring it back, or when the aperture move is refused or does not move the beam. The module stops
-the session after 30 actions.
+the session after 40 actions.

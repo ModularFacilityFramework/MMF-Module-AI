@@ -5,6 +5,7 @@
 // risk: the reply must name the action's risk (a reply without it is refused).
 // step: the most one move may be (the length of dx, dy); session: the most all its moves together may be in
 // one session (the sum of their lengths); beyond either it is refused with the reason.
+// net: the most the action's dx and dy may each add up to since the session start or the last gun_restore.
 // safe: projector_mode Diffraction is refused unless the exposure is known to be at most exposure_max_ms, and no
 // exposure above it is allowed while in Diffraction (lib/liveChecks.js), whatever the skill.
 // needs 'vacuum': refused when the turn says the column vacuum is not ready (state or measurements
@@ -25,6 +26,12 @@ const TEM_ACTIONS = {
   stigmator_change: { unit: 'fraction', xy: true, limit: { min: -0.05, max: 0.05 }, fields: ['Condenser', 'Objective', 'Diffraction'] },
   stage_move: { unit: 'm', xy: true, limit: { min: -2e-5, max: 2e-5 }, risk: true },
   c2_aperture_move: { unit: 'um', xy: true, limit: { min: -5, max: 5 }, step: 5, session: 100 },
+  gun_tilt_change: { unit: 'fraction', xy: true, limit: { min: -0.005, max: 0.005 }, net: 0.05, risk: true },     // net: since gun_restore
+  gun_shift_change: { unit: 'fraction', xy: true, limit: { min: -0.0001, max: 0.0001 }, net: 0.001, risk: true },
+  gun_restore: {},                                                                       // gun tilt and shift back to the run start
+  objective_aperture_insert: {},
+  objective_aperture_retract: {},
+  objective_aperture_move: { unit: 'um', xy: true, limit: { min: -5, max: 5 }, step: 5, session: 100 },
   projector_mode: { fields: ['Diffraction', 'Imaging'], risk: true, safe: { Diffraction: { exposure_max_ms: 2 } } }, // lib/liveChecks.js
   open_column_valves: { risk: true, needs: 'vacuum' },                                    // refused when the vacuum is not ready
   close_column_valves: { risk: true },
