@@ -1251,6 +1251,31 @@ function summaryJobLine(j, cleared) {
     done(j) && changed.length && `changed: ${changed.slice(0, 6).map(x => `${x.name}=${shortVal(x.value)}`).join('; ')}${changed.length > 6 ? ` (+${changed.length - 6} more)` : ''}`,
     clearedExtract(j) && !(j.files.outputsGone || []).length ? L('outputs GONE: particle images cleared (0 .mrc)', bytesText(j.files.bytes)) : filesText(j.files));
 }
+// The job lines within a budget, so the summary reaches the model whole: shortened by design, never cut.
+// Steps: full lines; without changed settings; inputs as job numbers only; jobs with no results left to the
+// lists above; then the earliest lines left out, named in one closing line.
+const SUMMARY_BUDGET = 30000;
+function jobLines(jobs, cleared, unknown, budget) {
+  const head = how => `Jobs (${how}${unknown ? '; for jobs whose defaults are unknown no settings are listed: read the job\'s details' : ''}):`;
+  const shortIn = j => ({ ...j, inputs: [...new Map((j.inputs || []).map(i => [i.job, { job: i.job }])).values()] });
+  const bare = j => ({ ...j, params: [] });
+  const tries = [
+    [head('"changed" = settings changed from the default'), jobs.map(j => summaryJobLine(j, cleared))],
+    [head('settings left out to keep the summary whole; read a job\'s details for them'), jobs.map(j => summaryJobLine(bare(j), cleared))],
+    [head('settings left out and inputs as job numbers, to keep the summary whole'), jobs.map(j => summaryJobLine(shortIn(bare(j)), cleared))],
+    [head('settings left out, inputs as job numbers; jobs with no results are only in the lists above'), jobs.filter(j => !noResults(j)).map(j => summaryJobLine(shortIn(bare(j)), cleared))]
+  ];
+  for (const [h, rows] of tries) {
+    const text = [h, ...rows].join('\n');
+    if (text.length <= budget) return text;
+  }
+  const [h, rows] = tries[tries.length - 1];
+  const kept = [];
+  let size = h.length + 200;
+  for (let k = rows.length - 1; k >= 0 && size + rows[k].length + 1 <= budget; k -= 1) { kept.unshift(rows[k]); size += rows[k].length + 1; }
+  const left = rows.length - kept.length;
+  return [h, `(The lines of the ${left} earliest jobs with results are left out by design; their files, resolutions and particles are in the lists above. Read one with the job details tool if needed.)`, ...kept].join('\n');
+}
 function summaryHead(s, cleared) {
   const jobs = s.jobs || [];
   const maps = jobs.filter(j => j.fsc && Number(j.fsc.looseA) > 0);
@@ -1266,6 +1291,7 @@ function summaryHead(s, cleared) {
   const ids = a => (a.length ? a.map(j => j.uid).join(', ') : 'none');
   return [
     `${jobs.length} jobs${jobs.length ? ` (${Object.entries(jobs.reduce((a, j) => ({ ...a, [j.status || '?']: (a[j.status || '?'] || 0) + 1 }), {})).map(([k, v]) => `${v} ${k}`).join(', ')})` : ''}.`,
+    particlesText(jobs, best),
     best ? `Best map (best loose-mask GSFSC at 0.143): ${best.uid} ${best.type}: ${fscText2(best.fsc)}.` : 'No map with a GSFSC resolution in this workspace.',
     above.length ? `No resolution at 0.143 (the loose-mask FSC stays above 0.143 up to Nyquist: the pixel size limits the map, or the mask inflates the FSC; compare the no-mask value): ${above.map(j => `${j.uid} (${fscText2(j.fsc)})`).join('; ')}.` : '',
     lowCfar.length ? `cFAR below 0.5 (orientation): ${lowCfar.map(j => `${j.uid} ${num(j.fsc.cfar)}`).join(', ')}.` : '',
@@ -1275,6 +1301,40 @@ function summaryHead(s, cleared) {
     (s.problems || []).length ? `Problems: ${s.problems.join('; ')}` : ''
   ].filter(Boolean).join('\n');
 }
+// The particle sets that matter: the last 2D selection, the largest refinement after it (the final particle
+// set), the particles of the best map, and the last refinements, so the answer never has to add them up.
+const jobNo = j => Number(String(j.uid || '').replace(/\D/g, '')) || 0;
+const particlesOf = (j) => {
+  const c = j.counts || {};
+  const v = c.particles ?? c.particles_all_classes ?? c.particlesUsed ?? c.particles_selected;
+  return Number.isFinite(Number(v)) && Number(v) > 0 ? Number(v) : null;
+};
+const isRefine = j => /refine/i.test(String(j.type || '')) && !/ctf/i.test(String(j.type || ''));
+function particlesText(jobs, best) {
+  const ok = jobs.filter(j => done(j) && !noResults(j)).sort((a, b) => jobNo(a) - jobNo(b));
+  const sel = ok.filter(j => /select_?2d/i.test(String(j.type || '')) && j.counts && Number(j.counts.particles_selected) > 0).pop();
+  const refs = ok.filter(j => isRefine(j) && particlesOf(j));
+  if (!sel && !refs.length) return '';
+  const after = sel ? refs.filter(j => jobNo(j) > jobNo(sel)) : refs;
+  const final = [...after].sort((a, b) => particlesOf(b) - particlesOf(a) || jobNo(b) - jobNo(a))[0];
+  const t = j => `${j.uid} ${j.type} ${big(particlesOf(j))}`;
+  return 'Particles: ' + L(
+    sel && `last 2D selection ${sel.uid} kept ${big(sel.counts.particles_selected)}`,
+    final && `final particle set (largest refinement after it) ${t(final)}`,
+    best && particlesOf(best) && `best map ${t(best)}`,
+    refs.length && `last refinements ${refs.slice(-3).map(t).join(', ')}`) + '.';
+}
+// The project's folder from cryoSPARC's project list (filtered to the projects shared with this person), with
+// its last two parts in words too: the output scan hides a server path for most people, not those words.
+async function folderText(p, ctx) {
+  const d = await call(ctx, 'GET', '/external/cryosparc/projects').catch(() => null);
+  const x = d && (d.projects || []).find(y => String(y.uid).toUpperCase() === p);
+  const f = x && placeOf(x.folder || x.dir || x.path || x.projectDir);
+  if (!f) return null;
+  const parts = String(f).split(/[\\/]+/).filter(Boolean);
+  return `Folder: ${f}${parts.length > 1 ? ` (last parts: ${parts.slice(-2).join(' › ')})` : ''}`;
+}
+
 // The MFF side of a project (CryoEM 0.1.137 / 0.1.146): the owner set by hand or proposed, the
 // validated mark, and the linked MFF project, read with core's membership check for this person.
 const mffProjectIdOf = c => c.mffProjectId ?? (c.mffProject && c.mffProject.id) ?? null;
@@ -1302,13 +1362,13 @@ function mffProjectText(c, m) {
   if (!m.project) return 'MFF project: linked to one you are not a member of (its number and title are not shown)';
   return `MFF project: ${m.project.number ?? m.project.id}${m.project.title ? ` "${m.project.title}"` : ''}${m.project.archived ? ' (archived)' : ''}`;
 }
-function classificationText(c, m = {}) {
+function classificationText(c, m = {}, folder = null) {
   const who = x => (x.login || x.name ? `${x.name || x.login}${x.login && x.name ? ` (${x.login})` : ''}` : 'name not available');
   const people = (c.people || []).map(x => L(who(x), x.level, x.mffUsername ? `MFF ${x.mffUsername}` : 'no MFF account matched')).join('; ');
   const owner = (c.people || []).find(x => x.level === 'owner');
   return [
     `Project ${c.uid}${c.title ? ` "${c.title}"` : ''}: ${L(c.state, c.createdAt && `made ${formatDate(c.createdAt)}`, `classification ${c.classification}`)}`,
-    c.folderId !== null && c.folderId !== undefined ? `Folder: cryoSPARC tab folder ${c.folderId} (the path is not shown)` : 'Folder: not recorded',
+    folder || (c.folderId !== null && c.folderId !== undefined ? `Folder: not in cryoSPARC's project list here (cryoSPARC tab folder ${c.folderId})` : 'Folder: not recorded'),
     mffProjectText(c, m),
     'owner' in c || 'validated' in c
       ? `MFF owner: ${c.owner && c.owner.mffUsername ? `${m.ownerLabel || c.owner.mffUsername} (${c.owner.how === 'set by hand' ? 'set by hand' : 'proposed, not confirmed'})` : 'not set'}; ${c.validated ? 'classification validated' : 'classification not validated yet'}`
@@ -1353,7 +1413,8 @@ TOOLS.push({
     const cls = await call(ctx, 'GET', '/external/cryosparc/classification', { params: { project: p } });
     const c = (cls.projects || []).find(x => String(x.uid).toUpperCase() === p);
     if (!c) return `${p}: not found, or not shared with this person in cryoSPARC.${cls.why ? ` (${cls.why})` : ''}`;
-    const out = [classificationText(c, await mffSide(c, ctx))];
+    const [m, folder] = await Promise.all([mffSide(c, ctx), folderText(p, ctx)]);
+    const out = [classificationText(c, m, folder)];
     // Each dataset's size from the Raw data list; its movies and grid squares (classification or list).
     const sizes = await Promise.all((c.datasets || []).slice(0, 3).map(d => call(ctx, 'GET', '/external/rawdata/datasets', { params: { search: String(d.name || '').slice(0, 100), limit: 10 } })
       .then(r => (r.datasets || []).find(x => Number(x.id) === Number(d.id))).catch(() => null)));
@@ -1388,9 +1449,8 @@ TOOLS.push({
     }
     const ws = s.workspace && typeof s.workspace === 'object' ? L(s.workspace.uid, s.workspace.title && `"${s.workspace.title}"`) : (s.workspace || w);
     const unknown = jobs.some(j => j.defaultsKnown === false);
-    out.push('', `Workspace ${ws}: ${summaryHead(s, cleared)}`, '',
-      `Jobs ("changed" = settings changed from the default${unknown ? '; for jobs whose defaults are unknown no settings are listed: read the job\'s details' : ''}):`, ...jobs.map(j => summaryJobLine(j, cleared)));
-    return out.join('\n');
+    out.push('', `Workspace ${ws}: ${summaryHead(s, cleared)}`, '');
+    return out.join('\n') + '\n' + jobLines(jobs, cleared, unknown, SUMMARY_BUDGET - out.join('\n').length);
   }
 });
 
@@ -1402,7 +1462,10 @@ const PROMPT = 'For any question about one cryoSPARC project or workspace (where
   + 'and build the answer from it: not from cryosparc_projects, cryosparc_jobs or rawdata_datasets. If the skill cryosparc-read-workspace is listed, load it for this '
   + 'kind of question rather than another cryoSPARC skill. Answer in this order: where (MFF project, MFF owner and whether it is validated, folder, datasets), '
   + 'what was done (exposures, picks, particles kept), best map (loose and no mask, Nyquist, cFAR), problems (low cFAR, a curve that never drops below 0.143), '
-  + 'files (cleared, outputs gone, outputs present). A cleared job has status "building" in cryoSPARC: say its results are gone, never that it is stale or still building.';
+  + 'files (cleared, outputs gone, outputs present). A cleared job has status "building" in cryoSPARC: say its results are gone, never that it is stale or still building. '
+  + 'Give the particle counts the summary names (last 2D selection, final particle set, best map); never add them up yourself. '
+  + 'For files, name the jobs whose outputs are gone; never describe the present ones as a range ("J6 to J123") or as "everything else", since gone jobs fall inside such a range. '
+  + 'Never comment on the tool output itself (its length, a cut, what you will fetch next): call another tool if you need it, and answer.';
 const SUMMARY_TOOL = 'cryosparc_project_summary';
 
 module.exports = { TOOLS, CONFIRM, plans, JOB_TYPES, pendingFor, asksForJob, PROMPT, SUMMARY_TOOL };

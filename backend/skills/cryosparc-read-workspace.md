@@ -25,6 +25,8 @@ examples:
 3. **Numbers that matter**, each with the job it comes from:
    - exposures imported, then accepted after curation;
    - particles picked, extracted, and kept after 2D selection (and the share kept);
+   - the final particle set: the summary's "Particles" line names it (the largest refinement after the last 2D
+     selection), with the particles of the best map; give both;
    - the best map: the refinement with the best GSFSC at 0.143, loose (or corrected) mask; also give the no-mask value;
      a large gap between them means the mask carries the resolution. A loose-mask FSC that never drops below 0.143
      (up to Nyquist) gives no resolution: never call that map the best; say the pixel size limits it or the mask
@@ -44,16 +46,20 @@ examples:
    their own outputs go too.
 5. **Answer** in this order, short:
    - **Where**: project, its MFF project (number and title), MFF owner (say when it is only proposed, and whether the
-     classification is validated), folder, datasets (name and movies);
-   - **What was done**: the main chain in one or two lines with the counts (exposures -> picks -> particles);
+     classification is validated), folder (as the summary gives it), datasets (name and movies);
+   - **What was done**: the main chain in one or two lines with the counts (exposures -> picks -> particles -> final
+     particle set);
    - **Best map**: job, resolution (loose and no mask), Nyquist, cFAR and what it says;
    - **Problems**: orientation, a resolution stuck at Nyquist, few particles kept, failed jobs that matter;
-   - **Files**: which jobs are gone, which are present and usable as inputs.
+   - **Files**: name the jobs that are cleared or whose outputs are gone, then the jobs of the main chain that are
+     present and usable as inputs. Never describe present jobs as a range ("J6 to J123") or as "everything else":
+     gone jobs fall inside such ranges.
    One question at the end at most (for example whether to plan a next job). Never plan a job here.
 
 ## Rules
 - Only what the tools return: no guessed job numbers, owners, folders or counts. Comparing resolutions, a smaller number
   in A is better.
-- Internal tool names never appear in the answer.
+- Internal tool names never appear in the answer, nor remarks about the tool output (its length, a cut, what you
+  will read next).
 - The person sees only projects shared with them; a project the tool does not return is "not found or not shared with
   you", never a guess about whether it exists.
