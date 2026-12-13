@@ -252,7 +252,9 @@ function dropToolEcho(text) {
 }
 function dropChatter(text) {
   const keep = [];
-  const noButtons = dropToolEcho(text).split('\n').filter(l => !/^\s*(?:\[[^\]\n]{2,60}\](?!\()\s*){2,}$/.test(l)).join('\n'); // "[Yes, plan it] [No] [Cancel]"
+  // A "(Skill: ...)" label is its own paragraph, also when the model ran it into a sentence ("...for it.(Skill: x)It was...").
+  const labelled = String(text || '').replace(/[ \t]*\**[ \t]*(\(Skill: [^)\n]{1,80}\))[ \t]*\**[ \t]*/g, '\n\n$1\n\n');
+  const noButtons = dropToolEcho(labelled).split('\n').filter(l => !/^\s*(?:\[[^\]\n]{2,60}\](?!\()\s*){2,}$/.test(l)).join('\n'); // "[Yes, plan it] [No] [Cancel]"
   for (const p of noButtons.split(/\n{2,}/)) {
     const t = p.trim();
     if (!t) continue;
