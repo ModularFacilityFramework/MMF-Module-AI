@@ -1382,6 +1382,131 @@ const RUN_TOOLS = [
 ];
 TOOLS.push(...RUN_TOOLS);
 
+// --- Why micrographs fail CTF estimation (Patch CTF "Invalid scale value (0.0) for PSA_trim normalization") ---------
+// GET /external/cryosparc/projects/:p/jobs/:j/exposure-failures[?movies=1] (CryoEM): raw numbers from the CTF job, its
+// upstream motion job and, on request, the raw movies; read only, queues nothing. The thresholds are applied here.
+const DIVERGED_PX = 1000;                // a rigid trajectory shift above this (px) means the alignment diverged
+const nf = x => (x === null || x === undefined || x === '' || !Number.isFinite(Number(x)) ? null : Number(x));
+const n0 = x => (nf(x) === null ? '?' : Math.round(nf(x)).toLocaleString('en-GB'));
+const px = (x) => { const v = nf(x); if (v === null) return '?'; if (v !== 0 && Math.abs(v) < 1) return String(Number(v.toPrecision(2))); return Math.abs(v) >= 1e5 ? v.toExponential(1) : v.toFixed(Math.abs(v) < 10 ? 1 : 0); };
+const pctOf = (a, b) => (b ? `${(100 * a / b).toFixed(a / b < 0.01 ? 2 : 1)} %` : '?');
+const names = (list, max = 6) => (list.length > max ? `${list.slice(0, max).join(', ')} and ${list.length - max} more` : list.join(', '));
+const med = (xs) => { const v = xs.map(nf).filter(x => x !== null).sort((a, b) => a - b); return v.length ? (v.length % 2 ? v[(v.length - 1) / 2] : (v[v.length / 2 - 1] + v[v.length / 2]) / 2) : null; };
+const range = (xs) => { const v = xs.map(nf).filter(x => x !== null); return v.length ? `${px(Math.min(...v))}-${px(Math.max(...v))}` : '?'; };
+
+function exposureDiagnosis(d) {
+  const ctf = d.ctf || null;
+  const mo = d.motion || null;
+  const failed = ctf && Array.isArray(ctf.failedNames) ? ctf.failedNames.map(String) : [];
+  const nFailed = ctf ? (nf(ctf.failed) ?? failed.length) : 0;
+  const total = ctf ? (nf(ctf.ok) ?? 0) + nFailed : nf(mo && mo.micrographs);
+  const blank = mo && mo.blank && Array.isArray(mo.blank.names) ? mo.blank.names.map(String) : [];
+  const nBlank = mo && mo.blank ? (nf(mo.blank.count) ?? blank.length) : null;
+  const blankSet = new Set(blank);
+  const failedBlank = failed.filter(x => blankSet.has(x));
+  const failedNotBlank = failed.filter(x => !blankSet.has(x));
+  const tr = (mo && mo.trajectories) || {};
+  const listed = Array.isArray(tr.listed) ? tr.listed : [];
+  const diverged = listed.filter(t => t.nonFinite || (nf(t.maxShiftPx) !== null && nf(t.maxShiftPx) > DIVERGED_PX));
+  const good = tr.goodSample || null;
+  const zero = Array.isArray(mo && mo.imageCheck) ? mo.imageCheck : [];
+  const allZero = zero.filter(x => x.allZero);
+  const warn = Array.isArray(mo && mo.logWarnings) ? mo.logWarnings : [];
+  const groups = (d.positions && Array.isArray(d.positions.groups) ? d.positions.groups : []).filter(g => nf(g.failed) > 0);
+  const movies = Array.isArray(d.movies) ? d.movies : [];
+  const bad = movies.filter(m => m.bad);
+  const ok = movies.filter(m => !m.bad);
+  const errs = ctf && ctf.errors ? ctf.errors : null;
+  const psa = errs && Array.isArray(errs.distinct) && errs.distinct.some(e => /PSA_trim|Invalid scale value/i.test(String(e.message)));
+
+  // Cause
+  let cause;
+  const blankCase = (ctf ? failed.length > 0 && failedNotBlank.length === 0 : nBlank > 0);
+  if (ctf && nFailed === 0 && !nBlank) cause = `No micrograph failed in ${d.uid}${errs && errs.count ? ` (but ${n0(errs.count)} errors were recorded)` : ''} and none is blank after motion correction.`;
+  else if (!ctf && nBlank === 0) cause = `No blank micrograph in ${mo ? mo.uid : d.uid}: none has vmin = vmax = 0, so CTF should not fail with "Invalid scale value (0.0) for PSA_trim normalization" because of motion correction.`;
+  else if (blankCase && diverged.length) cause = `Not a CTF problem: the upstream motion correction (${mo.uid}${mo.type ? `, ${mo.type}` : ''}) diverged on ${diverged.length === listed.length ? 'these' : `${diverged.length} of these`} movies. Their frames were shifted far off the image, so the motion-corrected micrograph is blank (all zeros), and ${ctf ? 'CTF estimation correctly drops it' : 'CTF estimation will fail on it ("Invalid scale value (0.0) for PSA_trim normalization")'}. The motion job still reports success: the failure is silent there.`;
+  else if (blankCase) cause = `Not a CTF problem: the micrographs that fail are blank (all zeros) after motion correction (${mo ? mo.uid : '?'}), but their motion trajectories ${listed.length ? 'did not diverge' : 'could not be read'}: the movies themselves may be empty or unreadable. ${ctf ? 'CTF estimation correctly drops them.' : ''}`;
+  else if (failedNotBlank.length) cause = `${failedNotBlank.length} of the ${nFailed} failing micrographs are not blank after motion correction, so ${failedBlank.length ? 'only part of the failure is' : 'this is not'} the blank-micrograph cause: ${failedNotBlank.length === nFailed ? 'they' : 'those'} have an image but too little signal for CTF estimation (look at them: empty or thick ice, carbon, a broken area, very low dose).`;
+  else cause = `The failing micrographs could not be matched to the motion job's output${(d.problems || []).length ? ' (see the problems below)' : ''}.`;
+
+  // Evidence
+  const ev = [];
+  if (errs) ev.push(`${d.uid}${d.type ? ` (${d.type})` : ''}: ${n0(errs.count)} errors${Array.isArray(errs.distinct) && errs.distinct.length ? `: ${errs.distinct.map(e => `"${String(e.message).slice(0, 200)}" x ${n0(e.count)}`).join('; ')}` : ''}; status ${d.status || '?'}.`);
+  if (errs && nf(errs.count) > 0 && !psa) ev.push('None of these errors is "Invalid scale value (0.0) for PSA_trim normalization": read them before blaming blank micrographs.');
+  if (ctf) ev.push(`${n0(nFailed)} micrographs failed (the "incomplete" output) and ${n0(ctf.ok)} are fine: ${pctOf(nFailed, total)} lost${failed.length ? ` (${names(failed)})` : ''}.`);
+  if (mo && nBlank !== null) {
+    ev.push(`${mo.uid}${mo.type ? ` (${mo.type})` : ''}, status ${mo.status || '?'} with ${n0(mo.errorCount)} errors: ${n0(nBlank)} of ${n0(mo.micrographs)} micrographs are blank (vmin = vmax = 0)${ctf ? (failed.length && failedNotBlank.length === 0 && nBlank === failed.length ? ', exactly the ones that failed CTF' : `; ${failedBlank.length} of the ${nFailed} failing ones are among them`) : ''}${!ctf && blank.length ? ` (${names(blank)})` : ''}. This check works before CTF runs.`);
+  }
+  if (zero.length) ev.push(`Motion-corrected images opened: ${allZero.length} of ${zero.length} are entirely zeros.`);
+  if (listed.length) {
+    ev.push(`Rigid trajectories of these micrographs: ${diverged.length} of ${listed.length} diverged (largest shift above ${DIVERGED_PX} px); their largest shifts ${diverged.some(t => t.nonFinite) ? 'include infinite or not-a-number values and range ' : 'range '}${range(diverged.map(t => t.maxShiftPx))} px.`
+      + (good && nf(good.n) ? ` In ${n0(good.n)} random good micrographs the largest shift is ${px(good.maxShiftPx)} px (median of their largest ${px(good.medianMaxShiftPx)} px).` : ''));
+  }
+  if (warn.length) ev.push(`The motion job's log: ${warn.map(w => `"${String(w.text).slice(0, 160)}"${nf(w.count) > 1 ? ` x ${n0(w.count)}` : ''}`).join('; ')} (Python prints each warning once per worker process, so there are fewer of them than bad movies).`);
+  if (groups.length) {
+    const top = groups[0];
+    const sumF = groups.reduce((n, g) => n + (nf(g.failed) || 0), 0);
+    const nGroups = nf(d.positions.total) ?? (d.positions.groups || []).length;
+    if (groups.length === 1) ev.push(`All ${n0(top.failed)} come from one acquisition position, ${top.key}: ${n0(top.failed)} of the ${n0(top.total)} movies there, none of the others${nGroups ? ` (${n0(nGroups)} positions or squares in all)` : ''}.`);
+    else ev.push(`By acquisition position or grid square: ${groups.slice(0, 5).map(g => `${g.key} ${n0(g.failed)} of ${n0(g.total)}`).join('; ')}${sumF && nf(top.failed) / sumF >= 0.5 ? ` (most in ${top.key})` : ''}.`);
+  }
+  if (bad.length && ok.length) {
+    const rise = bad.filter(m => nf(m.rateStart) !== null && nf(m.rateEnd) !== null && nf(m.rateEnd) > nf(m.rateStart));
+    ev.push(`Raw frames (binned), ${bad.length} failing vs ${ok.length} good movies: frame-to-frame step of the mean ${range(bad.map(m => m.meanStep))} vs ${range(ok.map(m => m.meanStep))} counts/px (median ${px(med(bad.map(m => m.meanStep)))} vs ${px(med(ok.map(m => m.meanStep)))}); the count rate rises during the exposure in ${rise.length} of ${bad.length} failing ones; the shift between the first and the last frames: ${range(bad.map(m => Math.abs(nf(m.driftPeakPx) || 0)))} px (peak SNR ${range(bad.map(m => m.peakSnr))}) vs ${range(ok.map(m => Math.abs(nf(m.driftPeakPx) || 0)))} px (peak SNR ${range(ok.map(m => m.peakSnr))}) in the good ones.`);
+  }
+  if ((d.problems || []).length) ev.push(`Not available: ${d.problems.join('; ')}`);
+
+  // What to do
+  const todo = [];
+  if (blankCase) {
+    todo.push(ctf ? `Downstream is safe: the failed micrographs stay in the "incomplete" output and go no further${total ? `; the loss is ${pctOf(nFailed, total)}` : ''}.` : 'Before CTF: these micrographs will fail CTF estimation; leaving them out loses nothing usable.');
+    if (groups.length === 1 || (groups.length && nf(groups[0].failed) >= 0.5 * groups.reduce((n, g) => n + (nf(g.failed) || 0), 0))) todo.push(`They cluster on ${groups[0].key}: a collection problem at that position of the hole template or that square (for example near the hole edge, the ice or the beam changing during the exposure). Check it at the next collection.`);
+    else todo.push('If many fail, check whether they cluster on one EPU acquisition position or grid square (then it is a template or position problem to fix at collection).');
+    todo.push('To avoid the CTF errors, take the blank micrographs (vmax = 0 after motion correction) out before CTF: Exposure Sets Tool or Manually Curate Exposures.');
+    todo.push('Re-running Patch Motion on only those exposures is optional; whether it recovers them is not known.');
+    if (!movies.length && diverged.length) todo.push('To see why those movies diverged, run this check again with the raw movies (movies: true).');
+  } else if (failedNotBlank.length) {
+    todo.push('Look at the failing micrographs and their power spectra (Manually Curate Exposures); exclude them if they are empty, thick or carbon. The others are unaffected.');
+  }
+  return { cause, evidence: ev, todo, blankCase, diverged: diverged.length };
+}
+
+const DIAG_TOOLS = [
+  {
+    ...ro,
+    key: 'cryosparc_exposure_failures',
+    name: 'cryoSPARC: why micrographs fail CTF',
+    what: 'Finds why micrographs fail CTF estimation (for example Patch CTF\'s "Invalid scale value (0.0) for PSA_trim normalization"): reads the CTF job\'s errors and failed micrographs, the motion job before it (blank micrographs, motion trajectories, warnings in its log), where on the grid the failing movies were taken and, if asked, the raw movies. Read only, queues nothing. Also works on a motion job alone, before CTF.',
+    example: 'Patch CTF J165 in P12 says "Invalid scale value (0.0) for PSA_trim normalization". Why?',
+    sees: 'Only projects the CryoEM module shows this person.',
+    definition: {
+      name: 'cryosparc_exposure_failures',
+      description: 'Diagnoses micrographs that fail CTF estimation, above all "ValueError: Invalid scale value (0.0) for PSA_trim normalization. Micrograph may have insufficient signal". '
+        + 'Give a CTF job (Patch CTF, CTFFIND) or a motion job (Patch Motion, Full-frame; the check before CTF). Returns CAUSE, EVIDENCE and WHAT TO DO from: the CTF job\'s errors and failed micrographs; '
+        + `blank micrographs (vmin = vmax = 0) in the motion job's output; the motion-corrected images; rigid trajectories (largest shift above ${DIVERGED_PX} px = diverged) against a sample of good ones; `
+        + 'overflow / invalid-value warnings in the motion log; failures by EPU acquisition position and grid square; with movies true, the raw frames of the failing movies against good ones (slower). Read only.',
+      parameters: { type: 'object', properties: {
+        project: { type: 'string', description: 'Project uid, e.g. P12' },
+        job: { type: 'string', description: 'The CTF job, or the motion job for the check before CTF, e.g. J165' },
+        movies: { type: 'boolean', description: 'Also read the raw movies of the failing micrographs and of as many good ones (up to a minute). Use it when the motion alignment diverged, to say why.' }
+      }, required: ['project', 'job'] }
+    },
+    labelFor: a => `Why micrographs fail CTF in ${a.project} ${a.job}${a.movies ? ' (with the raw movies)' : ''}`,
+    maxResultChars: 9000,
+    run: async (args, ctx) => {
+      const p = String(args.project || '').trim().toUpperCase();
+      const j = String(args.job || '').trim().toUpperCase();
+      if (!UID_RE.test(p)) throw new Error('give the project as P<number>, e.g. P12');
+      if (!JUID_RE.test(j)) throw new Error('give the job as J<number>, e.g. J165');
+      const d = await call(ctx, 'GET', `/external/cryosparc/projects/${p}/jobs/${j}/exposure-failures`, { ...(args.movies ? { params: { movies: 1 } } : {}), timeoutMs: args.movies ? 300000 : 120000 });
+      const r = exposureDiagnosis(d);
+      return [`CAUSE: ${r.cause}`, 'EVIDENCE:', ...r.evidence.map(x => `- ${x}`), 'WHAT TO DO:', ...r.todo.map(x => `- ${x}`),
+        'Answer in this order: the cause, the evidence (numbers), what to do. Do not call it a CTF problem when the cause above says it is not.'].join('\n');
+    }
+  }
+];
+TOOLS.push(...DIAG_TOOLS);
+
 // --- One project and one workspace in one go (CryoEM 0.1.135) ----------------------------------
 // GET /external/cryosparc/classification?project=  (datasets, people, MFF owner, validated, MFF project) and
 // GET /external/cryosparc/projects/:p/workspaces/:w/summary  (every job: inputs, changed settings,
@@ -1700,4 +1825,4 @@ const PROMPT = 'For any question about one cryoSPARC project or workspace (where
   + 'Never comment on the tool output itself (its length, a cut, what you will fetch next): call another tool if you need it, and answer.';
 const SUMMARY_TOOL = 'cryosparc_project_summary';
 
-module.exports = { TOOLS, CONFIRM, plans, JOB_TYPES, pendingFor, asksForJob, PROMPT, SUMMARY_TOOL, call };
+module.exports = { exposureDiagnosis, DIVERGED_PX, TOOLS, CONFIRM, plans, JOB_TYPES, pendingFor, asksForJob, PROMPT, SUMMARY_TOOL, call };

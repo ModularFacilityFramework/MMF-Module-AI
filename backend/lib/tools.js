@@ -274,7 +274,7 @@ async function getState(pool) {
 
 // New tools that belong with an installed one are installed once with its switch, roles and audience
 // (the AI's 2D class judge and runs with the cryoSPARC job tools, 0.1.192); one removed later stays removed.
-const COMPANIONS = { cryosparc_2d_classes: 'cryosparc_job_plan', cryosparc_runs: 'cryosparc_job_start', cryosparc_run_stop: 'cryosparc_job_start' };
+const COMPANIONS = { cryosparc_2d_classes: 'cryosparc_job_plan', cryosparc_runs: 'cryosparc_job_start', cryosparc_run_stop: 'cryosparc_job_start', cryosparc_exposure_failures: 'cryosparc_job_results' };
 async function companions(pool, state) {
   const done = await getSetting(pool, 'tools.companionsAdded', []).catch(() => []);
   const doneSet = new Set(Array.isArray(done) ? done : []);

@@ -46,6 +46,7 @@ Estimate the CTF of each motion-corrected micrograph. Patch CTF first fits a rou
 ## Traps
 - Many fits stuck around 25 Å or split into two groups: check the import first. Forum cases traced this to a wrong spherical aberration value or a wrong gain reference (fixing the gain raised the kept share from about 15% to 55%).
 - Thick ice, carbon, crystalline ice and failed motion correction all give poor fits; plot "Average defocus (A)" and acquisition order against fit to spot patterns.
+- "ValueError: Invalid scale value (0.0) for PSA_trim normalization. Micrograph may have insufficient signal": the micrograph is usually blank because the motion correction before it diverged; diagnose it with skill cryosparc-error-psa-trim (tool cryosparc_exposure_failures), not as a CTF setting.
 - Overfocus and underfocus give similar scores; Patch CTF cannot reliably tell them apart.
 - Ice thickness numbers differ between microscopes and setups; never carry a cutoff from one dataset to another.
 - Defaults above come from an older forum dump; check the job builder of your version.

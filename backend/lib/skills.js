@@ -456,7 +456,7 @@ function ready() {
     const p = parse(content);
     const dir = path.join(READY_DIR, f.slice(0, -3));
     const files = fs.existsSync(dir) ? fs.readdirSync(dir).filter(x => FILE_RE.test(x)).sort().map(x => ({ name: x, content: fs.readFileSync(path.join(dir, x), 'utf8') })) : [];
-    return { name: p.name, description: p.description, content, files, tag: READY_TAGS[p.name] || (/^cryosparc-job-/.test(p.name) ? 'cryoem' : null), audience: READY_AUDIENCE[p.name] || 'standard' };
+    return { name: p.name, description: p.description, content, files, tag: READY_TAGS[p.name] || (/^cryosparc-(job|error)-/.test(p.name) ? 'cryoem' : null), audience: READY_AUDIENCE[p.name] || 'standard' };
   });
 }
 
@@ -473,9 +473,9 @@ function shippedBefore(name, content) {
 }
 const AUTO_READY = ['trackball-calibration', 'tem-control-reference', 'beam-centre', 'c2-centring', 'condenser-stigmation', 'parallel-illumination', 'gun-tilt', 'gun-shift', 'objective-aperture', 'vacuum-alignments', 'fine-alignment-carbon'];
 // The ready-made cryoSPARC and cryo-EM skills (tag cryoem) are also kept up to date at start-up while nobody edited
-// them (0.1.193); the cryoSPARC job skills (cryosparc-job-*) are also added when missing, since the AI's runs rely on them.
-const updateOnly = () => ready().filter(r => r.tag === 'cryoem' && !AUTO_READY.includes(r.name) && !/^cryosparc-job-/.test(r.name)).map(r => r.name);
-const autoAdded = () => [...AUTO_READY, ...ready().filter(r => /^cryosparc-job-/.test(r.name)).map(r => r.name)];
+// them (0.1.193); the cryoSPARC job and error skills (cryosparc-job-*, cryosparc-error-*) are also added when missing, since the AI's runs and diagnoses rely on them.
+const updateOnly = () => ready().filter(r => r.tag === 'cryoem' && !AUTO_READY.includes(r.name) && !/^cryosparc-(job|error)-/.test(r.name)).map(r => r.name);
+const autoAdded = () => [...AUTO_READY, ...ready().filter(r => /^cryosparc-(job|error)-/.test(r.name)).map(r => r.name)];
 async function addMissingReady(pool) {
   const added = [];
   const updated = [];
@@ -508,7 +508,7 @@ async function addMissingReady(pool) {
     const [gone] = await pool.query("SELECT id FROM ai_skill_audit WHERE skill = ? AND action = 'delete' LIMIT 1", [name]);
     if (gone) continue;
     try {
-      await save(pool, 0, { content: r.content, files: r.files, tag: r.tag, audience: r.audience, enabled: true, versionNote: `added automatically (ready-made ${/^cryosparc-job-/.test(name) ? 'cryoSPARC job' : 'instrument'} skill)` }, null);
+      await save(pool, 0, { content: r.content, files: r.files, tag: r.tag, audience: r.audience, enabled: true, versionNote: `added automatically (ready-made ${/^cryosparc-job-/.test(name) ? 'cryoSPARC job' : /^cryosparc-error-/.test(name) ? 'cryoSPARC error' : 'instrument'} skill)` }, null);
       added.push(name);
     } catch (err) {
       if (err.code !== 'name_taken') throw err; // added meanwhile by another start
