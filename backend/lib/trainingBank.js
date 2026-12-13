@@ -404,7 +404,7 @@ async function py(job, timeoutMs = 180000) {
 }
 function runPy(job, timeoutMs) {
   return new Promise((resolve, reject) => {
-    const p = job.mode === 'ingest'
+    const p = job.mode === 'ingest' || job.mode === 'remark'
       ? spawn('nice', ['-n', '10', 'python3', '-I', SCRIPT], { stdio: ['pipe', 'pipe', 'pipe'] })
       : spawn('python3', ['-I', SCRIPT], { stdio: ['pipe', 'pipe', 'pipe'] });
     let out = '';
@@ -425,6 +425,82 @@ function runPy(job, timeoutMs) {
     });
     p.stdin.end(JSON.stringify(job));
   });
+}
+
+// --- cryoEM pictures from before cryoEM 0.1.174 ------------------------------------------------------
+// cryoEM before 0.1.174 drew its marked pictures clipped at mean +- 3 SD (the inside of a particle pure white).
+// The bank draws them again from the raw image with cryoEM 0.1.174's recipe (0.5-99.5 % stretch, doubled
+// when 160 px wide or less, a 6 px-per-step frame outside: green for selected/accepted, red for rejected):
+// at intake, and once for the examples already in the bank. Labels and raw images are not touched.
+const REMARK = { app: 'cryoem', below: '0.1.174', batch: 50, key: 'trainingBank.remarkCryoem0174' };
+const FRAME = { selected: [22, 163, 74], accepted: [22, 163, 74], kept: [22, 163, 74], rejected: [220, 38, 38] };
+// true when version is below the given one (numbers compared part by part); a missing version counts as below
+function versionBelow(version, than) {
+  if (version === null || version === undefined || version === '') return true;
+  const a = String(version).split(/[.+-]/).map(x => parseInt(x, 10));
+  const b = String(than).split('.').map(x => parseInt(x, 10));
+  for (let i = 0; i < b.length; i++) {
+    const x = Number.isFinite(a[i]) ? a[i] : 0;
+    if (x !== b[i]) return x < b[i];
+  }
+  return false;
+}
+// The frame colour for a cryoEM example's label, or null (no redraw) for another source, a newer cryoEM or another label.
+function remarkFrame(app, version, label) {
+  if (app !== REMARK.app || !versionBelow(version, REMARK.below)) return null;
+  const cls = label && label.kind === 'classes' && Array.isArray(label.classes) && label.classes.length === 1 ? label.classes[0] : null;
+  return cls && FRAME[cls] ? FRAME[cls] : null;
+}
+// The pass over the bank: every cryoEM example from before 0.1.174 whose marked.jpg the bank has not drawn yet.
+// marked.jpg and meta.json are replaced by rename, so frozen dataset versions (hard links) keep their pictures.
+// Answers and stores {redrawn, already, skipped, failed, examples, at}; it runs again at each start-up and finds
+// nothing left after the first full pass.
+async function remarkOld(pool) {
+  const t0 = Date.now();
+  const counts = { examples: 0, redrawn: 0, already: 0, skipped: 0, failed: 0 };
+  const rows = await pool.query('SELECT id, source_version, raw_file, raw_type, folder FROM ai_tb_examples WHERE source_app = ?', [REMARK.app]);
+  const todo = [];
+  for (const r of rows) {
+    if (!versionBelow(r.source_version, REMARK.below)) continue;
+    counts.examples += 1;
+    let meta;
+    try { meta = JSON.parse(await fsp.readFile(path.join(r.folder, 'meta.json'), 'utf8')); } catch (err) { counts.failed += 1; continue; }
+    if (meta.image && meta.image.remarked) { counts.already += 1; continue; }
+    const frame = remarkFrame(REMARK.app, r.source_version, meta.label);
+    if (!frame) { counts.skipped += 1; continue; }
+    todo.push({ r, meta, frame });
+  }
+  for (let i = 0; i < todo.length; i += REMARK.batch) {
+    const part = todo.slice(i, i + REMARK.batch);
+    let res;
+    try {
+      res = await runPy({ mode: 'remark', items: part.map(x => ({ raw: path.join(x.r.folder, x.r.raw_file), rawType: x.r.raw_type, frame: x.frame, out: path.join(x.r.folder, 'marked.jpg.new') })) }, 600000);
+    } catch (err) {
+      counts.failed += part.length;
+      console.error(`[ai] training bank: cryoEM pictures not redrawn (${err.message})`);
+      continue;
+    }
+    for (let k = 0; k < part.length; k++) {
+      const { r, meta } = part[k];
+      const out = res.items && res.items[k];
+      if (!out || !out.ok) { counts.failed += 1; await fsp.rm(path.join(r.folder, 'marked.jpg.new'), { force: true }).catch(() => {}); continue; }
+      try {
+        await fsp.rename(path.join(r.folder, 'marked.jpg.new'), path.join(r.folder, 'marked.jpg'));
+        meta.image.marked = { file: 'marked.jpg', width: out.width, height: out.height };
+        meta.image.markedBy = 'bank';
+        meta.image.remarked = { by: 'bank', recipe: 'cryoEM 0.1.174', was: 'clipped picture from the source', date: new Date().toISOString().slice(0, 10) };
+        const file = path.join(r.folder, 'meta.json');
+        await fsp.writeFile(`${file}.new`, `${JSON.stringify(meta, null, 2)}\n`, { mode: 0o640 });
+        await fsp.rename(`${file}.new`, file);
+        counts.redrawn += 1;
+      } catch (err) { counts.failed += 1; }
+    }
+  }
+  const result = { ...counts, seconds: Math.round((Date.now() - t0) / 1000), at: new Date().toISOString() };
+  const before = await getSetting(pool, REMARK.key, null);
+  result.redrawnInAll = (before && before.redrawnInAll ? before.redrawnInAll : 0) + counts.redrawn;
+  await setSetting(pool, REMARK.key, result, null);
+  return result;
 }
 
 // --- the writer ---------------------------------------------------------------------------------
@@ -485,7 +561,9 @@ async function addExample(coreApi, via, caller, body, parts = {}) {
     let inMarked = null;
     if (marked) { inMarked = path.join(work, 'in-marked'); await fsp.writeFile(inMarked, marked.bytes, { mode: 0o600 }); }
     t = lap('files', t);
-    const img = await py({ mode: 'ingest', raw: inRaw, rawType: raw.type, marked: inMarked, markedType: marked && marked.type, blank: clean.blank, label: clean.label, outDir: dir });
+    // A cryoEM picture from before cryoEM 0.1.174: its marked picture is drawn here from the raw (the source's was clipped).
+    const frame = remarkFrame(clean.app, clean.version, clean.label);
+    const img = await py({ mode: 'ingest', raw: inRaw, rawType: raw.type, marked: frame ? null : inMarked, markedType: marked && marked.type, frame, blank: clean.blank, label: clean.label, outDir: dir });
     tm.queue = img.waitMs;
     t = lap('image', t + img.waitMs);
     await fsp.rm(work, { recursive: true, force: true });
@@ -510,7 +588,8 @@ async function addExample(coreApi, via, caller, body, parts = {}) {
         raw: { ...img.raw, bytes: rawBytes.length, sha256: sha(rawBytes) },
         marked: img.marked,
         blankedAreas: clean.blank.length,
-        markedBy: marked ? 'source' : 'bank'
+        markedBy: marked && !frame ? 'source' : 'bank',
+        ...(frame ? { remarked: { by: 'bank', recipe: 'cryoEM 0.1.174', was: marked ? 'clipped picture from the source' : 'none sent', date: new Date().toISOString().slice(0, 10) } } : {})
       },
       label: clean.label,
       labelledBy: clean.labelledBy,
@@ -741,5 +820,6 @@ async function datasetFolder(pool, id) {
 module.exports = {
   SCHEMA_VERSION, AREAS, SOURCES, MODULE_CALLERS, KINDS, LABELLED_BY, STATUSES, LIMITS, BankError,
   cleanExample, startUpload, addChunk, addExample, uploadsFolder, exampleStatus, describe,
+  remarkOld, remarkFrame, versionBelow,
   rootStatus, setRoot, summary, list, getExample, image, review, listDatasets, makeDataset, datasetFolder, splitOf
 };

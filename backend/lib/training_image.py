@@ -14,6 +14,10 @@
 #   marked.jpg: the source's marked image (blanked at the same places, scaled to its size), or,
 #   without one, drawn here from the label. Answers {raw: {file, type, width, height, channels,
 #   dtype, bitDepth}, marked: {file, width, height}}.
+#   With frame: [r, g, b] (cryoEM pictures from before cryoEM 0.1.174, whose own marked image was
+#   clipped), marked.jpg is drawn from the raw image by framed() instead, and the source's is not used.
+# mode "remark": {items: [{raw, rawType, frame: [r, g, b], out}]} -> writes framed(raw) to each out;
+#   answers {items: [{ok, width, height} | {ok: false, error}]}.
 # mode "preview": {file, max} -> an 8-bit PNG (contrast-stretched, at most max px) as base64.
 import io
 import json
@@ -32,9 +36,12 @@ except ImportError:  # optional
 Image.MAX_IMAGE_PIXELS = 400_000_000
 
 
+class Fail(Exception):
+    pass
+
+
 def fail(msg):
-    print(json.dumps({'error': msg}))
-    sys.exit(0)
+    raise Fail(msg)
 
 
 MRC_MODES = {0: np.int8, 1: np.int16, 2: np.float32, 6: np.uint16, 12: np.float16}
@@ -75,7 +82,7 @@ def read(path, kind):
                 a = np.asarray(im)
                 return a.astype(np.uint16) if im.mode in ('I;16', 'I;16B') else a
             return np.asarray(im.convert('RGBA' if 'A' in im.mode else 'RGB'))
-        except SystemExit:
+        except Fail:
             raise
         except Exception:  # noqa: BLE001 - try tifffile when it is there
             if tifffile is None:
@@ -134,6 +141,55 @@ def pil8(a):
     if b.shape[2] == 4:
         return Image.fromarray(b, 'RGBA').convert('RGB')
     return Image.fromarray(b[..., :3], 'RGB')
+
+
+def framed(a, colour):
+    """cryoEM 0.1.174's marked picture, to the pixel: grey = the raw stretched between its 0.5 and 99.5
+    percentiles (over the finite pixels, linear interpolation; min and max when 99.5 is not above 0.5;
+    non-finite pixels black), rounded and clamped; doubled (nearest) when 160 px wide or less; then a
+    frame of 6 px per scale step OUTSIDE the picture, in the label's colour."""
+    if a.ndim == 3:
+        a = a[..., 0] if a.shape[2] == 1 else None
+    if a is None:
+        fail('a framed picture needs a grey raw image')
+    f = a.astype(np.float64)
+    ok = np.isfinite(f)
+    g = np.zeros(f.shape, dtype=np.uint8)
+    if ok.any():
+        v = f[ok]
+        lo, hi = np.percentile(v, 0.5), np.percentile(v, 99.5)
+        if not hi > lo:
+            lo, hi = v.min(), v.max()
+        if hi > lo:
+            g = np.clip(np.rint((np.where(ok, f, lo) - lo) / (hi - lo) * 255), 0, 255).astype(np.uint8)
+        g[~ok] = 0
+    s = 2 if g.shape[1] <= 160 else 1
+    if s > 1:
+        g = np.repeat(np.repeat(g, s, axis=0), s, axis=1)
+    b = 6 * s
+    out = np.empty((g.shape[0] + 2 * b, g.shape[1] + 2 * b, 3), dtype=np.uint8)
+    out[...] = np.array(colour, dtype=np.uint8)
+    out[b:b + g.shape[0], b:b + g.shape[1], :] = g[..., None]
+    return Image.fromarray(out, 'RGB')
+
+
+def save_framed(im, dst):
+    im.save(dst, 'JPEG', quality=90, subsampling=0)
+
+
+def remark(job):
+    res = []
+    for it in job.get('items') or []:
+        try:
+            a = read(it['raw'], it['rawType'])
+            im = framed(a, it['frame'])
+            save_framed(im, it['out'])
+            res.append({'ok': True, 'width': im.size[0], 'height': im.size[1]})
+        except Fail as e:  # one item fails, not the batch
+            res.append({'ok': False, 'error': str(e)})
+        except Exception as e:  # noqa: BLE001
+            res.append({'ok': False, 'error': type(e).__name__})
+    return {'items': res}
 
 
 def strip_jpeg(src, dst):
@@ -285,6 +341,10 @@ def ingest(job):
     else:
         write_tif(a, ch, os.path.join(out, 'raw.tif'))
         info.update(file='raw.tif', type='image/tiff')
+    if job.get('frame'):
+        mk = framed(a, job['frame'])
+        save_framed(mk, os.path.join(out, 'marked.jpg'))
+        return {'raw': info, 'marked': {'file': 'marked.jpg', 'width': mk.size[0], 'height': mk.size[1]}}
     if job.get('marked'):
         m = read(job['marked'], job['markedType'])
         mh, mw = m.shape[:2]
@@ -309,9 +369,10 @@ def preview(job):
 if __name__ == '__main__':
     try:
         job = json.loads(sys.stdin.read())
-        res = ingest(job) if job.get('mode') == 'ingest' else preview(job)
+        mode = job.get('mode')
+        res = ingest(job) if mode == 'ingest' else remark(job) if mode == 'remark' else preview(job)
         print(json.dumps(res))
-    except SystemExit:
-        raise
+    except Fail as e:
+        print(json.dumps({'error': str(e)}))
     except Exception as e:  # noqa: BLE001 - one message back to the writer
         fail(f'the image could not be read: {type(e).__name__}')

@@ -52,6 +52,11 @@ module.exports = function register(coreApi) {
       if (added.updated && added.updated.length) console.log(`[ai] ready-made skills updated (never edited by a person): ${added.updated.join(', ')}`);
     })
     .catch(err => console.error(`[ai] ready-made skills not added: ${err.code || err.message}`)), 8000).unref();
+  // The training bank's cryoEM pictures from before cryoEM 0.1.174 (clipped by the source) drawn again from their raw
+  // images, at low CPU priority; the count is logged and kept in the setting trainingBank.remarkCryoem0174.
+  setTimeout(() => require('./lib/trainingBank').remarkOld(moduleApi.pool)
+    .then((r) => { if (r.examples) console.log(`[ai] training bank: cryoEM pictures redrawn ${r.redrawn}, already redrawn ${r.already}, skipped ${r.skipped}, failed ${r.failed}, of ${r.examples} from before cryoEM 0.1.174 (${r.seconds} s)`); })
+    .catch(err => console.error(`[ai] training bank: cryoEM pictures not redrawn: ${err.code || err.message}`)), 120000).unref();
   // Tool servers named in MODULE_AI_MCP_SERVERS: added once, after start-up,
   // then tried again every 10 minutes until their default tools are in use.
   const preload = () => require('./lib/mcp').preload(moduleApi)
