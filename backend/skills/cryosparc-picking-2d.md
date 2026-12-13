@@ -21,9 +21,9 @@ Only these jobs, through the cryoSPARC job tools, in an existing workspace the p
 - `select2d` (Select 2D Classes): input classes = the 2D Classification job (particles optional, the same job); keep = the classes
   `cryosparc_2d_classes` kept, or the person's own choice.
 - `cryosparc_2d_classes`: judges a completed 2D Classification (reads only; queues nothing).
-Each job: call `cryosparc_job_plan` at once (it makes nothing; only its PLAN is a plan, never write one yourself) -> show that plan -> `ask_user` with "Yes, queue it", "No, change something", "Cancel" -> stop.
-Only after the person's click: `cryosparc_job_start`. One job per plan; the next job needs the previous one **completed**
-(check with `cryosparc_jobs`, or ask the person to come back when it is done). At most 4 AI jobs per person run at once.
+Each job the person asks for: call `cryosparc_job_plan` at once; it queues the job straight away (no confirmation; never write a plan yourself).
+Then say what was queued (job, lane, settings). One job per plan; the next job needs the previous one **completed**
+(check with `cryosparc_jobs`; if it is still running, say so and that the person can tell you to go on when it is done). At most 4 AI jobs per person run at once.
 You never create other job types, never change other settings, and never kill, clear or delete anything.
 
 ## Find the inputs first
@@ -53,7 +53,7 @@ You never create other job types, never change other settings, and never kill, c
 ## Carry on by itself (one click)
 When the person asks the AI to carry on (or to do the 2D by itself), set `carry_on: true` on the plan (`cryosparc_export_plan`
 with picking diameters, or `cryosparc_job_plan` for a 2D Classification). The plan you show must say that the AI then carries
-on by itself. After the one click on "Yes, queue it", the CryoEM module keeps a run, and the AI goes on without asking, in two
+on by itself. Once it is queued (at the person's request, no click), the CryoEM module keeps a run, and the AI goes on without asking, in two
 2D stages, each tuned by iteration (the skill `cryosparc-job-2d-classification` says what each setting does):
 - Stage A removes junk: 2D with many classes (on a random subset of 100,000 first when there are more than 200,000 particles,
   then once on all of them with the best settings); a faint particle class is kept here, since it may be a rare view.

@@ -1,6 +1,6 @@
 ---
 name: cryosparc-standard-pipeline
-description: Queueing the standard cryoSPARC pre-processing of a raw data session (Import Movies, Patch Motion Correction, Patch CTF, Curate Exposures with a CTF-fit cut-off, Micrograph Denoiser), always after the person confirms.
+description: Queueing the standard cryoSPARC pre-processing of a raw data session (Import Movies, Patch Motion Correction, Patch CTF, Curate Exposures with a CTF-fit cut-off, Micrograph Denoiser), queued as soon as the person asks for it.
 command: cryosparc
 when: The person wants the movies of a cryo-EM session (a dataset on the CryoEM module's Raw data tab) imported and pre-processed in cryoSPARC - motion correction, CTF, curation, denoising - or asks how an export is going. Not for where a project is or what was done in a workspace: that is cryosparc-read-workspace.
 examples:
@@ -43,16 +43,16 @@ After it: picking and 2D classes are the skill cryosparc-picking-2d (/pick), ab 
 ## Defaults (change them here)
 Used for everything the person does not say:
 - **Project:** a new workspace in the project of the dataset's latest export (rawdata_datasets shows it).
-  A dataset never exported goes to a new project; ask which folder, with the offered folders as choices.
+  A dataset never exported goes to a new project, in the folder the module proposes; ask which folder only when it proposes none.
 - **Workspace title:** the dataset name.
 - **Movies:** the suggested set. **Gain:** the one on record.
 - **CTF fit cut-off:** 7 Å.
 - **Micrograph Denoiser:** on. **Junk Detector:** off.
 
 ## Quick start
-When the person gives only a dataset (for example "/cryosparc Demo_Session_1") or a short request, go straight to the plan with the Defaults and ask only for what is missing:
-- no dataset or several matching: rawdata_datasets (an empty search lists the most recent), then ask_user with the names as choices;
-- a new project's folder, or a value that cannot be read: ask_user with choices.
+When the person gives only a dataset (for example "/cryosparc Demo_Session_1") or a short request, go straight to the export with the Defaults; it is queued at once. Ask only what no tool can settle:
+- several datasets match and none matches the name exactly: ask_user with the names as choices (one exact match: use it);
+- a value that cannot be read anywhere (pixel size, voltage, dose, Cs): ask_user.
 
 ## Questions about a project or workspace ("where is P12?", "what was done in P12 W3?")
 Not this skill's task: call `cryosparc_project_summary` first (and follow the skill cryosparc-read-workspace if it is listed).
@@ -67,21 +67,18 @@ Answer with what they return, and the cryoSPARC link (`/browse/P12-W*`). Never l
 in a database (no queries on the CryoEM module's cryoem_* tables) or in the docs; if a tool above is not switched on, say so.
 
 ## Steps when the person wants a session processed
-1. **Find the data.** `rawdata_datasets` with the session name (e.g. Demo_Session_1). If several match, ask with `ask_user` (the names as choices).
+1. **Find the data.** `rawdata_datasets` with the session name (e.g. Demo_Session_1). One exact match: use it. Several and none exact: ask with `ask_user` (the names as choices).
 2. **Find the project** if they name one: `cryosparc_projects` (check it exists and that they can add a workspace).
    "New workspace" means a workspace in that existing project; "new project" needs a folder (one of the offered folders).
 3. **Read the options:** `cryosparc_export_options` with the dataset id. Stop and explain if it is blocked.
    If pixel size, voltage, dose or Cs is missing, ask for it with `ask_user`.
-4. **Prepare:** `cryosparc_export_plan` with the dataset, the project (or none for a new project), the workspace title, the cut-off, and the Denoiser on. Nothing is made yet.
-5. **Confirm:** show the plan in a short list (dataset, movies and how many, gain, project and workspace, the five jobs with pixel size, voltage, dose, Cs and the cut-off, GPUs) and call `ask_user`:
-   question "Queue this in cryoSPARC?", choices "Yes, queue it", "No, change something", "Cancel". **Stop there.**
-6. **Only after the person clicks "Yes, queue it":** `cryosparc_export_start` with the plan id. Then say what was queued and where to follow it.
-   "No, change something": ask what to change, make a new plan, confirm again. "Cancel": do nothing.
-7. **Progress:** `cryosparc_export_progress` with the dataset id; also the CryoEM module's Raw data tab (the dataset's export history) and the e-mails sent when it finishes or needs someone.
+4. **Queue:** `cryosparc_export_plan` with the dataset, the project (or none for a new project), the workspace title, the cut-off, and the Denoiser on. It is queued at once; no confirmation is asked.
+5. **Say what was queued** in a short list (dataset, movies and how many, gain, project and workspace, the five jobs with pixel size, voltage, dose, Cs and the cut-off, GPUs) and where to follow it. If the CryoEM module refused, say why.
+6. **Progress:** `cryosparc_export_progress` with the dataset id; also the CryoEM module's Raw data tab (the dataset's export history) and the e-mails sent when it finishes or needs someone.
    Give the cryoSPARC link of the workspace (`/browse/P12-W3-J*`).
 
 ## Never
-- Never start an export without the person's click on "Yes, queue it" for that plan.
+- Never start an export the person did not ask for. Never change sharing unless their message asks for it.
 - Never delete, clear, kill or re-queue anything, and never change sharing: the CryoEM module does not let the AI, and these tools cannot.
 - Never put a project in a home folder or on a scratch disk; the module proposes the right folder.
 

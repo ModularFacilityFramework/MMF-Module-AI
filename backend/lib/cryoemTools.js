@@ -5,13 +5,11 @@
 // one its Export button makes. Every call goes through core as the asking person
 // (callModuleAsUser): cryoem applies that person's own rights.
 //
-// Queueing is two steps, and the second is checked here, not left to the model:
-// 1. cryosparc_export_plan asks cryoem to check the export and keep it as a plan
-//    (nothing is made). The AI shows the plan and asks with ask_user, with the
-//    choice "Yes, queue it".
-// 2. cryosparc_export_start starts that plan only if the person's latest message
-//    in this chat is exactly that choice, sent after the plan was made, in the
-//    same chat, within 15 minutes, and the plan was not used yet.
+// Queueing is at the person's word (the user's rule, 13/12/2026: no confirmation click):
+// 1. cryosparc_export_plan / cryosparc_job_plan ask cryoem to check the export or job and keep it as a plan;
+// 2. when one of the person's last 3 messages in this chat (less than 15 minutes old) asks for it, the same call
+//    records that instruction (lib/clicks.js, kind "instruction") and starts the plan; cryoem reads the record
+//    itself (GET /ai/external/clicks/:token) before it queues anything. The start tools start a plan left unqueued.
 const CONFIRM = 'Yes, queue it';
 const PLAN_MS = 15 * 60 * 1000;
 const UID_RE = /^P\d{1,6}$/i;
@@ -112,14 +110,83 @@ function summaryText(s) {
   return out.join('\n');
 }
 
-// The person's latest message in this chat (the question of this answer).
-const latestQuestion = ctx => [...(ctx.history || [])].reverse().find(m => m.role === 'user');
 // The message asks for a job to be made, or says yes to one offered.
 function asksForJob(m) {
   const t = String((m && m.text) || '').trim();
   return /\b(?:plan|prepare|queue|launch|submit|go ahead|do it|yes|set (?:it |this |that |one )?up)\b/i.test(t)
-    || /^(?:please\s+)?(?:run|start|pick|extract|classify|make|create|do|refine|select)\b/i.test(t)
-    || /\b(?:can|could|would|will) you (?:please )?(?:run|start|pick|extract|classify|make|create|refine|select)\b/i.test(t);
+    || /^(?:please\s+|now\s+|ok,?\s+|okay,?\s+)?(?:run|start|pick|extract|classify|make|create|do|refine|select|export|process|import|reconstruct|re-?run|launch)\b/i.test(t)
+    || /\b(?:can|could|would|will) you (?:please )?(?:run|start|pick|extract|classify|make|create|refine|select|export|process|import|reconstruct|launch)\b/i.test(t)
+    || /\b(?:i want|i'd like|i would like|please)\b[^.?!]{0,30}\b(?:run|start|export|process|refine|classify|queued?|launch)\b/i.test(t);
+}
+
+// The person's own instruction to run a job or export in this chat: the newest of their last 3 messages, sent less
+// than 15 minutes ago, that asks for one (or says yes to one, or is the old "Yes, queue it" click). It is what the
+// CryoEM module checks before it queues anything (the record of lib/clicks.js, kind "instruction"); null when the
+// person asked for nothing of the kind.
+function instructionOf(ctx) {
+  const mine = (ctx.history || []).filter(m => m.role === 'user').slice(-3).reverse();
+  for (const m of mine) {
+    const at = m.at ? Date.parse(m.at) : NaN;
+    if (Number.isFinite(at) && Date.now() - at > PLAN_MS) continue;
+    const t = String(m.text || '').trim();
+    if (t === CONFIRM || asksForJob(m)) return { text: t.replace(/\s+/g, ' ').slice(0, 64), at: Number.isFinite(at) ? at : Date.now() };
+  }
+  return null;
+}
+async function startJobPlan(ctx, id, p, instr) {
+  const pool = ctx.coreApi && ctx.coreApi.pool;
+  if (!pool) throw new Error('the person\'s instruction cannot be recorded here, so the CryoEM module could not check it');
+  p.used = true;
+  let d;
+  try {
+    const clickToken = await clicks.record(pool, { userId: ctx.userId, planId: id, chatId: ctx.chatId, answerId: ctx.answerId, confirmation: instr.text, clickedAt: instr.at });
+    d = await call(ctx, 'POST', `/external/cryosparc/job-plans/${encodeURIComponent(id)}/start`, { body: { confirmed: true, instructed: true, confirmation: instr.text, answerId: ctx.answerId, clickToken, ...(p.carryOn ? { carryOn: true } : {}) } });
+  } catch (err) {
+    // Only a start the CryoEM module refused before doing anything, with the plan still usable, may be tried
+    // again (a new record is made). Never after a 502 or a lost answer: the job may exist.
+    if (err.status === 409 && err.code === 'not_confirmed') p.used = false;
+    if (err.status === 502) {
+      const jj = err.data && err.data.job;
+      throw new Error(`${err.message}${jj ? ` (job ${line(jj.uid, jj.project, jj.workspace)})` : ''}. Do NOT try again: ${err.code === 'unknown' ? 'whether the job was queued is unknown; the person must look in the workspace in cryoSPARC' : 'the job was not queued'}.`);
+    }
+    throw err;
+  }
+  const j = d.job || {};
+  const at = j.project && j.workspace ? page(ctx, `/browse/${j.project}-${j.workspace}-J*`) : '';
+  const runText = p.carryOn ? await runStarted(ctx, d, { project: j.project || p.project, workspace: j.workspace || p.workspace }) : '';
+  return `QUEUED: ${j.uid || '?'} (${j.type || '?'}) in ${line(j.project, j.workspace)}, status ${j.status || '?'}${j.lane ? `, lane ${j.lane}` : ''}. ${runText}`
+    + (at ? `cryoSPARC link of the workspace (give it exactly like this): ${at}. ` : '')
+    + 'Its results: cryosparc_job_results when it is done; its state: cryosparc_jobs.';
+}
+async function startExportPlan(ctx, id, p, instr) {
+  const pool = ctx.coreApi && ctx.coreApi.pool;
+  if (!pool) throw new Error('the person\'s instruction cannot be recorded here, so the CryoEM module could not check it');
+  p.used = true;
+  let d;
+  try {
+    const clickToken = await clicks.record(pool, { userId: ctx.userId, planId: id, chatId: ctx.chatId, answerId: ctx.answerId, confirmation: instr.text, clickedAt: instr.at });
+    d = await call(ctx, 'POST', `/external/rawdata/export-plans/${encodeURIComponent(id)}/start`, { body: { confirmed: true, instructed: true, confirmation: instr.text, answerId: ctx.answerId, clickToken, ...(p.carryOn ? { carryOn: true } : {}) } });
+  } catch (err) {
+    // A refused start can be tried again; a lost answer must not be sent twice.
+    if (!/timed out|cannot be reached|ECONN|socket/i.test(err.message)) p.used = false;
+    throw err;
+  }
+  const e = d.export || {};
+  const runText = await runStarted(ctx, d, { datasetId: e.datasetId || p.datasetId, project: e.projectUid, workspace: e.workspaceUid, diameter: p.diameter || null });
+  return `QUEUED: export ${e.id || '?'} of dataset ${e.datasetId || '?'} — ${line(e.state && e.state.label, e.projectUid, e.workspaceUid)}. ${runText}`
+    + (e.projectUid && e.workspaceUid && page(ctx, '/') ? `cryoSPARC link of the workspace (give it exactly like this): ${page(ctx, `/browse/${e.projectUid}-${e.workspaceUid}-J*`)}. ` : '')
+    + 'Progress: cryosparc_export_progress, the CryoEM module\'s Raw data tab (the dataset\'s export history), and the e-mails cryoem sends.';
+}
+// A plan made at the person's instruction is queued at once; a refused start is said plainly, with the plan.
+async function queueNow(ctx, id, kind) {
+  const p = plans.get(id);
+  const instr = instructionOf(ctx);
+  if (!p || !instr) return 'NOT QUEUED: the person did not ask to run it. Say in one sentence what it would do; they can say "run it".';
+  try {
+    return await (kind === 'job' ? startJobPlan : startExportPlan)(ctx, id, p, instr);
+  } catch (err) {
+    return `NOT QUEUED: the CryoEM module refused to start it: ${err.message}. Say so plainly, with the reason; do not ask the person to confirm anything.`;
+  }
 }
 
 // The newest plan of this person in this chat that is not used and not older than 15 minutes:
@@ -151,12 +218,6 @@ const CARRY_ON_TEXT = 'AFTER THIS THE AI CARRIES ON BY ITSELF, without asking: t
   + 'significantly (at most 5 times, stopping after 2 without a gain, within a GPU time limit); then Select 2D. Stage B does the same on the kept particles with a tighter '
   + 'mask and recentring, then the final Select 2D. Every iteration, with its settings, numbers and reason, and every class kept or dropped, is written into this chat; '
   + 'it stops on any failure, and the person can stop it at any moment. Say this in the plan you show.';
-async function runStartFields(ctx, planId, said, askedAt) {
-  const pool = ctx.coreApi && ctx.coreApi.pool;
-  if (!pool) throw new Error('the click cannot be recorded here, so the CryoEM module could not check it');
-  const clickToken = await clicks.record(pool, { userId: ctx.userId, planId, chatId: ctx.chatId, answerId: ctx.answerId, confirmation: said, clickedAt: askedAt });
-  return { carryOn: true, clickToken };
-}
 async function runStarted(ctx, d, where) {
   if (!d || !d.runId) return '';
   try {
@@ -360,8 +421,8 @@ const TOOLS = [
     definition: {
       name: 'cryosparc_export_plan',
       description: 'Prepares the standard export of a dataset to cryoSPARC (Import Movies, Patch Motion Correction, Patch CTF, Curate Exposures, Micrograph Denoiser, optionally Junk Detector): '
-        + 'the CryoEM module checks it and keeps it as a plan; NOTHING is made yet. Afterwards you must show the plan and call ask_user with the choices '
-        + `"${CONFIRM}", "No, change something" and "Cancel", and stop. Only after the person clicks "${CONFIRM}" may cryosparc_export_start be called.`,
+        + 'the CryoEM module checks it and, when the person asked for the export, queues it at once (no confirmation is asked). Call it as soon as the person asks; '
+        + 'then tell them what was queued (export, project, workspace) from the result.',
       parameters: {
         type: 'object',
         properties: {
@@ -451,14 +512,16 @@ const TOOLS = [
       const d = await call(ctx, 'POST', `/external/rawdata/datasets/${id}/export-plans`, { body });
       if (!d.planId) throw new Error('the CryoEM module did not return a plan');
       plans.set(String(d.planId), { kind: 'export', userId: ctx.userId, chatId: ctx.chatId, at: Date.now(), used: false, carryOn: args.carry_on === true, datasetId: id, diameter: dmax });
+      const queued = await queueNow(ctx, String(d.planId), 'export');
       return [
-        `PLAN ${d.planId} (checked by the CryoEM module; nothing is made yet, it expires in 15 minutes):`,
+        `PLAN ${d.planId} (checked by the CryoEM module):`,
         summaryText(d.summary),
         extract ? extract.text : '',
         args.carry_on === true ? CARRY_ON_TEXT : '',
         (d.problems || []).length ? `Problems: ${d.problems.join('; ')}` : '',
         '',
-        `Now show this plan to the person in a short list and call ask_user with the question "Queue this in cryoSPARC?" and the choices "${CONFIRM}", "No, change something", "Cancel". Then stop: do not call cryosparc_export_start in this answer.`
+        queued,
+        'Tell the person in a few lines what was queued (or why not), with the numbers and link exactly as given. Ask nothing.'
       ].filter(x => x !== '').join('\n');
     }
   },
@@ -467,13 +530,14 @@ const TOOLS = [
     kind: 'service',
     risk: 'queues jobs in cryoSPARC',
     status: 'tested',
-    name: 'cryoSPARC export: start (after the person confirms)',
-    what: `Starts an export plan in cryoSPARC through the CryoEM module, the same export as its Export button. Only after the person clicked "${CONFIRM}" in the chat; the AI module checks that click itself.`,
-    example: `(after the plan) ${CONFIRM}`,
-    sees: 'Starts only a plan this person confirmed in this chat.',
+    name: 'cryoSPARC export: start a plan',
+    what: 'Starts an export plan in cryoSPARC through the CryoEM module, the same export as its Export button, when the person asked for it in the chat (cryosparc_export_plan already does this at once).',
+    example: 'Export dataset 12 to cryoSPARC.',
+    sees: 'Starts only a plan of this person in this chat, at their own request.',
     definition: {
       name: 'cryosparc_export_start',
-      description: `Starts a plan made by cryosparc_export_plan. Allowed only when the person's latest message is exactly "${CONFIRM}" (their click on your ask_user choice). Afterwards tell them it was queued and how to follow its progress (cryosparc_export_progress, the CryoEM module's Raw data tab, and e-mails).`,
+      description: 'Starts a plan made by cryosparc_export_plan that is not queued yet (for example after a refused start). Allowed when the person asked for the export in this chat. '
+        + 'Afterwards tell them it was queued and how to follow its progress (cryosparc_export_progress, the CryoEM module\'s Raw data tab, and e-mails).',
       parameters: { type: 'object', properties: { plan: { type: 'string', description: 'The plan id' } }, required: ['plan'] }
     },
     labelFor: a => `Start cryoSPARC export plan ${a.plan}`,
@@ -483,28 +547,10 @@ const TOOLS = [
       const p = plans.get(id);
       if (!p || p.kind === 'job' || p.userId !== ctx.userId || p.chatId !== ctx.chatId) throw new Error('there is no such plan in this chat (plans last 15 minutes and are lost when the AI restarts): make the plan again');
       if (p.used) throw new Error('this plan was already started; do not start it again');
-      if (Date.now() - p.at > PLAN_MS) throw new Error('this plan is older than 15 minutes: make it again and ask the person again');
-      const q = latestQuestion(ctx);
-      const said = q ? String(q.text || '').trim() : '';
-      const askedAt = q && q.at ? Date.parse(q.at) : 0;
-      if (said !== CONFIRM || !(askedAt > p.at)) {
-        throw new Error(`NOT STARTED: the person has not confirmed this plan. Show the plan and ask with ask_user (choices "${CONFIRM}", "No, change something", "Cancel"); start only after they click "${CONFIRM}".`);
-      }
-      p.used = true;
-      let d;
-      try {
-        const run = p.carryOn ? await runStartFields(ctx, id, said, askedAt) : {};
-        d = await call(ctx, 'POST', `/external/rawdata/export-plans/${encodeURIComponent(id)}/start`, { body: { confirmed: true, confirmation: said, answerId: ctx.answerId, ...run } });
-      } catch (err) {
-        // A refused start can be asked again; a lost answer must not be sent twice.
-        if (!/timed out|cannot be reached|ECONN|socket/i.test(err.message)) p.used = false;
-        throw err;
-      }
-      const e = d.export || {};
-      const runText = await runStarted(ctx, d, { datasetId: e.datasetId || p.datasetId, project: e.projectUid, workspace: e.workspaceUid, diameter: p.diameter || null });
-      return `QUEUED: export ${e.id || '?'} of dataset ${e.datasetId || '?'} — ${line(e.state && e.state.label, e.projectUid, e.workspaceUid)}. ${runText}`
-        + (e.projectUid && e.workspaceUid && page(ctx, '/') ? `cryoSPARC link of the workspace (give it exactly like this): ${page(ctx, `/browse/${e.projectUid}-${e.workspaceUid}-J*`)}. ` : '')
-        + 'Progress: cryosparc_export_progress, the CryoEM module\'s Raw data tab (the dataset\'s export history), and the e-mails cryoem sends.';
+      if (Date.now() - p.at > PLAN_MS) throw new Error('this plan is older than 15 minutes: make it again');
+      const instr = instructionOf(ctx);
+      if (!instr) throw new Error('NOT STARTED: the person did not ask for this export in this chat. Say what it would do in one sentence; they can say "run it".');
+      return startExportPlan(ctx, id, p, instr);
     }
   },
   {
@@ -748,7 +794,7 @@ const JOB_TOOLS = [
       name: 'cryosparc_job_plan',
       description: 'Prepares ONE cryoSPARC job of the approved list in an existing workspace, from completed jobs of that workspace: the CryoEM module checks it and keeps it as a plan; NOTHING is made yet. '
         + 'Only what this tool returns is a plan: never describe a plan to the person, or ask them to confirm one, without calling this tool first. '
-        + `Afterwards show the plan and call ask_user with the choices "${CONFIRM}", "No, change something" and "Cancel", and stop. Only after the person clicks "${CONFIRM}" may cryosparc_job_start be called. `
+        + 'When the person asked for the job, it is queued at once (no confirmation is asked): call this as soon as they ask, then tell them what was queued (job, lane) from the result. '
         + `Types: ${Object.entries(JOB_TYPES).map(([k, t]) => `${k} = ${t.label} (inputs ${t.inputs.join(' + ')}; settings ${t.settings})`).join('; ')}.`,
       parameters: {
         type: 'object',
@@ -782,7 +828,7 @@ const JOB_TOOLS = [
     run: async (args, ctx) => {
       forget();
       // A plan only when the person asked for a job or said yes to one, never inside an assessment or a diagnosis.
-      if (ctx.history && !asksForJob(latestQuestion(ctx))) throw new Error('NOT PLANNED: the person has not asked for a job. Name the job and offer it in words (one question at the end); plan it only after they say yes.');
+      if (ctx.history && !instructionOf(ctx)) throw new Error('NOT PLANNED: the person has not asked for a job. Do not plan or offer it: answer what they asked, and say in one sentence which job would come next (they can say "run it").');
       const p = String(args.project || '').trim().toUpperCase();
       const w = String(args.workspace || '').trim().toUpperCase();
       if (!UID_RE.test(p)) throw new Error('give the project as P<number>, e.g. P12');
@@ -812,13 +858,15 @@ const JOB_TOOLS = [
       const d = await call(ctx, 'POST', `/external/cryosparc/projects/${p}/workspaces/${w}/job-plans`, { body });
       if (!d.planId) throw new Error(`the CryoEM module did not make a plan${(d.problems || []).length ? `: ${d.problems.join('; ')}` : ''}`);
       plans.set(String(d.planId), { kind: 'job', userId: ctx.userId, chatId: ctx.chatId, at: Date.now(), used: false, carryOn: args.carry_on === true, project: p, workspace: w });
+      const queued = ctx.history ? await queueNow(ctx, String(d.planId), 'job') : 'NOT QUEUED: no chat to take the instruction from.';
       return [
-        `PLAN ${d.planId} (checked by the CryoEM module; nothing is made yet, it expires in ${Math.round((d.expiresInSeconds || 900) / 60)} minutes): ${t.label} in ${p} ${w}`,
+        `PLAN ${d.planId} (checked by the CryoEM module): ${t.label} in ${p} ${w}`,
         jobPlanText(d.summary),
         args.carry_on === true ? CARRY_ON_TEXT : '',
         (d.problems || []).length ? `Problems: ${d.problems.join('; ')}` : '',
         '',
-        `Now show this plan to the person in a short list and call ask_user with the question "Queue this job in cryoSPARC?" and the choices "${CONFIRM}", "No, change something", "Cancel". Then stop: do not call cryosparc_job_start in this answer.`
+        queued,
+        'Tell the person in a few lines what was queued (job, lane, settings) or why not, with the link exactly as given. Ask nothing.'
       ].filter(x => x !== '').join('\n');
     }
   },
@@ -827,13 +875,14 @@ const JOB_TOOLS = [
     kind: 'service',
     risk: 'queues jobs in cryoSPARC',
     status: 'done',
-    name: 'cryoSPARC job: start (after the person confirms)',
-    what: `Starts a job plan in cryoSPARC through the CryoEM module, only after the person clicked "${CONFIRM}" in the chat. The AI module checks that click, records it, and the CryoEM module checks the record itself before it starts the job.`,
-    example: `(after the plan) ${CONFIRM}`,
-    sees: 'Starts only a plan this person confirmed in this chat.',
+    name: 'cryoSPARC job: start a plan',
+    what: 'Starts a job plan in cryoSPARC through the CryoEM module when the person asked for the job in the chat (cryosparc_job_plan already does this at once). The AI module records the person\'s instruction, and the CryoEM module checks that record itself before it starts the job.',
+    example: 'Run a 2D classification on J164 in P95 W2.',
+    sees: 'Starts only a plan of this person in this chat, at their own request.',
     definition: {
       name: 'cryosparc_job_start',
-      description: `Starts a plan made by cryosparc_job_plan. Allowed only when the person's latest message is exactly "${CONFIRM}" (their click on your ask_user choice). Afterwards tell them it was queued and that cryosparc_job_results shows its results when it is done.`,
+      description: 'Starts a plan made by cryosparc_job_plan that is not queued yet (for example after a refused start). Allowed when the person asked for the job in this chat. '
+        + 'Afterwards tell them it was queued and that cryosparc_job_results shows its results when it is done.',
       parameters: { type: 'object', properties: { plan: { type: 'string', description: 'The plan id' } }, required: ['plan'] }
     },
     labelFor: a => `Start cryoSPARC job plan ${a.plan}`,
@@ -843,36 +892,10 @@ const JOB_TOOLS = [
       const p = plans.get(id);
       if (!p || p.kind !== 'job' || p.userId !== ctx.userId || p.chatId !== ctx.chatId) throw new Error('there is no such job plan in this chat (plans last 15 minutes and are lost when the AI restarts): make the plan again');
       if (p.used) throw new Error('this plan was already started; do not start it again');
-      if (Date.now() - p.at > PLAN_MS) throw new Error('this plan is older than 15 minutes: make it again and ask the person again');
-      const q = latestQuestion(ctx);
-      const said = q ? String(q.text || '').trim() : '';
-      const askedAt = q && q.at ? Date.parse(q.at) : 0;
-      if (said !== CONFIRM || !(askedAt > p.at)) {
-        throw new Error(`NOT STARTED: the person has not confirmed this plan. Show the plan and ask with ask_user (choices "${CONFIRM}", "No, change something", "Cancel"); start only after they click "${CONFIRM}".`);
-      }
-      const pool = ctx.coreApi && ctx.coreApi.pool;
-      if (!pool) throw new Error('the click cannot be recorded here, so the CryoEM module could not check it');
-      p.used = true;
-      let d;
-      try {
-        const clickToken = await clicks.record(pool, { userId: ctx.userId, planId: id, chatId: ctx.chatId, answerId: ctx.answerId, confirmation: said, clickedAt: askedAt });
-        d = await call(ctx, 'POST', `/external/cryosparc/job-plans/${encodeURIComponent(id)}/start`, { body: { confirmed: true, confirmation: said, answerId: ctx.answerId, clickToken, ...(p.carryOn ? { carryOn: true } : {}) } });
-      } catch (err) {
-        // Only a start the CryoEM module refused before doing anything, with the plan still usable, may be
-        // clicked again (a new click is recorded). Never after a 502 or a lost answer: the job may exist.
-        if (err.status === 409 && err.code === 'not_confirmed') p.used = false;
-        if (err.status === 502) {
-          const jj = err.data && err.data.job;
-          throw new Error(`${err.message}${jj ? ` (job ${line(jj.uid, jj.project, jj.workspace)})` : ''}. Do NOT try again: ${err.code === 'unknown' ? 'whether the job was queued is unknown; the person must look in the workspace in cryoSPARC' : 'the job was not queued'}.`);
-        }
-        throw err;
-      }
-      const j = d.job || {};
-      const at = j.project && j.workspace ? page(ctx, `/browse/${j.project}-${j.workspace}-J*`) : '';
-      const runText = p.carryOn ? await runStarted(ctx, d, { project: j.project || p.project, workspace: j.workspace || p.workspace }) : '';
-      return `QUEUED: ${j.uid || '?'} (${j.type || '?'}) in ${line(j.project, j.workspace)}, status ${j.status || '?'}. ${runText}`
-        + (at ? `cryoSPARC link of the workspace (give it exactly like this): ${at}. ` : '')
-        + 'Its results: cryosparc_job_results when it is done; its state: cryosparc_jobs.';
+      if (Date.now() - p.at > PLAN_MS) throw new Error('this plan is older than 15 minutes: make it again');
+      const instr = instructionOf(ctx);
+      if (!instr) throw new Error('NOT STARTED: the person did not ask for this job in this chat. Say what it would do in one sentence; they can say "run it".');
+      return startJobPlan(ctx, id, p, instr);
     }
   },
   {
@@ -898,7 +921,7 @@ const JOB_TOOLS = [
       try {
         const d = await call(ctx, 'GET', '/external/cryosparc/my-jobs', { params: { status: want.join(','), limit: 20 } });
         const rows = (d.jobs || []).filter(j => want.includes(String(j.status || '').toLowerCase())).sort(newest);
-        return `Your recent cryoSPARC jobs (${want.join(', ')}): ${d.total ?? rows.length}${(d.total ?? 0) > rows.length ? ` (the newest ${rows.length} shown)` : ''}\n${list(rows, fmt, 20)}${(d.problems || []).length ? `\nNot available: ${d.problems.join('; ')}` : ''}\nRead the likely one with cryosparc_job_details. If none is the job asked about, answer anyway: the usual causes and fixes from the pages you read, then ask for the project and job once, at the end.`;
+        return `Your recent cryoSPARC jobs (${want.join(', ')}): ${d.total ?? rows.length}${(d.total ?? 0) > rows.length ? ` (the newest ${rows.length} shown)` : ''}\n${list(rows, fmt, 20)}${(d.problems || []).length ? `\nNot available: ${d.problems.join('; ')}` : ''}\nRead the likely one with cryosparc_job_details. If none is the job asked about, answer anyway: the usual causes and fixes from the pages you read; ask for the project and job only if no list here can contain it.`;
       } catch (err) {
         if (err.status !== 404 && !/does not have this yet|no route/.test(err.message)) throw err;
       }
@@ -918,7 +941,7 @@ const JOB_TOOLS = [
       const seen = new Set();
       const uniq = rows.filter(j => { const k = `${j.project} ${j.uid}`; if (seen.has(k)) return false; seen.add(k); return true; }).sort(newest);
       return `Recent cryoSPARC jobs (${want.join(', ')}) in the newest ${ws.length} workspaces of the projects you may see `
-        + `(not only jobs you made): ${uniq.length}\n${list(uniq, fmt, 20)}\nRead the likely one with cryosparc_job_details. If none is the job asked about, answer anyway: the usual causes and fixes from the pages you read, then ask for the project and job once, at the end.`;
+        + `(not only jobs you made): ${uniq.length}\n${list(uniq, fmt, 20)}\nRead the likely one with cryosparc_job_details. If none is the job asked about, answer anyway: the usual causes and fixes from the pages you read; ask for the project and job only if no list here can contain it.`;
     }
   },
   {
@@ -1469,7 +1492,7 @@ function exposureDiagnosis(d) {
   }
   if (zero.length) ev.push(`Motion-corrected images opened: ${allZero.length} of ${zero.length} are entirely zeros.`);
   if (listed.length) {
-    ev.push(`Rigid trajectories of these micrographs: ${diverged.length} of ${listed.length} diverged (largest shift above ${DIVERGED_PX} px); their largest shifts ${diverged.some(t => t.nonFinite) ? 'include infinite or not-a-number values and range ' : 'range '}${range(diverged.map(t => t.maxShiftPx))} px.`
+    ev.push(`Rigid trajectories of these micrographs: ${diverged.length} of ${listed.length} diverged (largest shift above ${DIVERGED_PX} px); their largest shifts ${listed.some(t => t.nonFinite) ? 'include infinite or not-a-number values and range ' : 'range '}${range(listed.map(t => t.maxShiftPx))} px.`
       + (good && nf(good.n) ? ` In ${n0(good.n)} random good micrographs the largest shift is ${px(good.maxShiftPx)} px (median of their largest ${px(good.medianMaxShiftPx)} px).` : ''));
   }
   if (warn.length) ev.push(`The motion job's log: ${warn.map(w => `"${String(w.text).slice(0, 160)}"${nf(w.count) > 1 ? ` x ${n0(w.count)}` : ''}`).join('; ')} (Python prints each warning once per worker process, so there are fewer of them than bad movies)${allWarn.length > warn.length ? `; ${allWarn.length - warn.length} other warning${allWarn.length - warn.length > 1 ? "s" : ""} not about the alignment left out` : ''}.`);
@@ -1511,6 +1534,68 @@ function exposureDiagnosis(d) {
   return { cause, evidence: ev, todo, blankCase, diverged: diverged.length };
 }
 
+// CTF estimation jobs (Patch CTF, CTFFIND, GCTF), not CTF refinements.
+const CTF_EST = /patch_ctf|ctffind|gctf|ctf_estimation/i;
+// The jobs upstream of a job (its inputs, their inputs, ...), from their job records, up to the CTF jobs.
+async function upstreamOf(ctx, p, start, max = 90) {
+  const seen = new Map();
+  let level = [start];
+  while (level.length && seen.size < max) {
+    const ask = level.filter(u => !seen.has(u)).slice(0, max - seen.size);
+    const got = [];
+    for (let i = 0; i < ask.length; i += 10) {
+      got.push(...await Promise.all(ask.slice(i, i + 10).map(u => call(ctx, 'GET', `/external/cryosparc/projects/${p}/jobs/${u}/details`).then(d => [u, d]).catch(() => [u, null]))));
+    }
+    const next = new Set();
+    for (const [u, d] of got) {
+      seen.set(u, d);
+      if (!d || CTF_EST.test(String(d.type || ''))) continue;
+      for (const x of d.inputs || []) if (x && x.job && !seen.has(String(x.job))) next.add(String(x.job));
+    }
+    level = [...next];
+  }
+  return seen;
+}
+const failedCount = d => (d && d.ctf ? Number(d.ctf.failed) || 0 : 0) || (d && d.motion && d.motion.blank ? Number(d.motion.blank.count) || 0 : 0);
+async function failedElsewhere(ctx, p, j, err) {
+  const det = await call(ctx, 'GET', `/external/cryosparc/projects/${p}/jobs/${j}/details`).catch(() => null);
+  const type = det && det.type ? String(det.type) : null;
+  const head = `${p} ${j}${det && det.workspace ? ` (workspace ${det.workspace})` : ''} is ${type ? `a ${type} job${det.title ? ` ("${det.title}")` : ''}, from its own cryoSPARC job record` : `not a job this check reads (${err.message})`}; `
+    + 'it has no micrographs of its own, so none failed in it.';
+  // The CTF jobs of its own chain, then the other CTF jobs of the project.
+  const up = await upstreamOf(ctx, p, j).catch(() => new Map());
+  const inChain = [...up.entries()].filter(([u, d]) => u !== j && d && CTF_EST.test(String(d.type || ''))).map(([u, d]) => ({ uid: u, type: d.type, workspace: d.workspace, status: d.status, chain: true }));
+  const ws = await call(ctx, 'GET', `/external/cryosparc/projects/${p}/workspaces`).then(d => d.workspaces || []).catch(() => []);
+  const lists = await Promise.all(ws.slice(0, 30).map(w => call(ctx, 'GET', `/external/cryosparc/projects/${p}/workspaces/${w.uid}/jobs`).then(d => (d.jobs || []).map(x => ({ ...x, workspace: x.workspace || w.uid }))).catch(() => [])));
+  const others = lists.flat().filter(x => CTF_EST.test(String(x.type || '')) && !inChain.some(c => c.uid === x.uid))
+    .filter((x, i, a) => a.findIndex(y => y.uid === x.uid) === i).map(x => ({ uid: x.uid, type: x.type, workspace: x.workspace, status: x.status, chain: false }));
+  const cands = [...inChain, ...others].slice(0, 8);
+  const read = [];
+  for (let i = 0; i < cands.length; i += 4) {
+    read.push(...await Promise.all(cands.slice(i, i + 4).map(c => call(ctx, 'GET', `/external/cryosparc/projects/${p}/jobs/${c.uid}/exposure-failures`, { timeoutMs: 180000 })
+      .then(d => ({ ...c, d })).catch(e => ({ ...c, why: e.message })))));
+  }
+  const say = c => `${c.uid}${c.workspace ? ` (${c.workspace}` : ' ('}${c.type ? `, ${c.type}` : ''}${c.status ? `, ${c.status}` : ''})`;
+  const lines = [`NOT A CTF OR MOTION JOB: ${head}`];
+  lines.push(inChain.length ? `CTF jobs in ${j}'s own chain (upstream): ${inChain.map(say).join('; ')}.` : `No CTF job was found upstream of ${j} in its job records.`);
+  for (const c of read) lines.push(`- ${say(c)}${c.chain ? ` [upstream of ${j}]` : ' [not upstream of this job]'}: ${c.d ? `${failedCount(c.d)} failed micrographs${c.d.ctf && c.d.ctf.ok !== undefined ? `, ${c.d.ctf.ok} fine` : ''}` : `could not be read (${c.why})`}.`);
+  const bad = read.filter(c => c.d && failedCount(c.d) > 0).sort((a, b) => (b.chain - a.chain) || (failedCount(b.d) - failedCount(a.d)));
+  if (!bad.length) {
+    lines.push(`No CTF job of ${p} that could be read has failed micrographs.`,
+      `Answer: say in one sentence what ${j} is; then that no CTF job of ${p} shows failed micrographs (list what was read, and the ones that could not be read); `
+      + 'then the usual causes from the skill. Do not ask which job was meant.');
+    return lines.join('\n');
+  }
+  const top = bad[0];
+  const r = exposureDiagnosis(top.d);
+  lines.push(`DIAGNOSIS of ${say(top)}, the CTF job with failed micrographs${top.chain ? ` in ${j}'s own chain` : ` in ${p} (it is not upstream of ${j})`}:`,
+    `CAUSE: ${r.cause}`, 'EVIDENCE:', ...r.evidence.map(x => `- ${x}`), 'WHAT TO DO:', ...r.todo.map(x => `- ${x}`),
+    `Answer in this order: one sentence on what ${j} is (a ${type || 'non-CTF'} job, so not the job that failed); which job has the failed micrographs and how it relates to ${j}; `
+    + 'then the cause, the evidence (numbers) and what to do for that job. Do not ask which job was meant: this is the answer.');
+  if (bad.length > 1) lines.push(`Also with failed micrographs: ${bad.slice(1).map(c => `${say(c)}: ${failedCount(c.d)}`).join('; ')} (diagnose them with this tool if asked).`);
+  return lines.join('\n');
+}
+
 const DIAG_TOOLS = [
   {
     ...ro,
@@ -1543,12 +1628,9 @@ const DIAG_TOOLS = [
         d = await call(ctx, 'GET', `/external/cryosparc/projects/${p}/jobs/${j}/exposure-failures`, { ...(args.movies ? { params: { movies: 1 } } : {}), timeoutMs: args.movies ? 600000 : 180000 });
       } catch (err) {
         if (err.status !== 409) throw err;
-        // not a CTF or motion job: say what it is, from its own job record, and stop there
-        const det = await call(ctx, 'GET', `/external/cryosparc/projects/${p}/jobs/${j}/details`).catch(() => null);
-        const type = det && det.type ? String(det.type) : null;
-        return `NOT A CTF OR MOTION JOB: ${p} ${j}${det && det.workspace ? ` (workspace ${det.workspace})` : ''} is ${type ? `a ${type} job${det.title ? ` ("${det.title}")` : ''}, from its own cryoSPARC job record` : `not a job this check reads (${err.message})`}. `
-          + 'It has no movies or micrographs of its own, so nothing in it failed on micrographs. Say this first, in one sentence, with the project and job as given; '
-          + 'then ask which job or project the person means (another project may have a CTF job with this number). Do not explain the CTF error as if it were this job.';
+        // Not a CTF or motion job: the backend finds the failed micrographs itself (the CTF jobs upstream of this
+        // job, then the other CTF jobs of the project) and diagnoses them, instead of asking which job was meant.
+        return failedElsewhere(ctx, p, j, err);
       }
       const r = exposureDiagnosis(d);
       return [`CAUSE: ${r.cause}`, 'EVIDENCE:', ...r.evidence.map(x => `- ${x}`), 'WHAT TO DO:', ...r.todo.map(x => `- ${x}`),
@@ -1885,8 +1967,9 @@ const PROMPT = 'For any question about one cryoSPARC project or workspace (where
   + 'For files, copy the summary\'s "Best map\'s chain, files" lists job by job and name the jobs whose outputs are gone; never describe the present ones as a range ("J6 to J123") or as "everything else" or "the whole chain", since gone jobs fall inside such a range. '
   + 'Never comment on the tool output itself (its length, a cut, what you will fetch next): call another tool if you need it, and answer. '
   + 'A job\'s type comes only from a tool result for that exact project and job (its job record): never from its number, from another project, from the question or from a skill. '
-  + 'When the job the person names is not the kind their question is about (for example micrographs or movies failing in a Select 2D job), say what it is in the first sentence, '
-  + 'once, and ask which job or project they mean; job numbers repeat across projects.';
+  + 'When the job the person names is not the kind their question is about (for example micrographs or movies failing in a Select 2D job), say what it is in one sentence, '
+  + 'then find the job that fits yourself (its chain of jobs, the other jobs of that project: for failed micrographs cryosparc_exposure_failures does this) and answer about that job; '
+  + 'never stop to ask which job was meant when a tool can find it.';
 const SUMMARY_TOOL = 'cryosparc_project_summary';
 
-module.exports = { exposureDiagnosis, DIVERGED_PX, TOOLS, CONFIRM, plans, JOB_TYPES, pendingFor, asksForJob, PROMPT, SUMMARY_TOOL, call };
+module.exports = { exposureDiagnosis, DIVERGED_PX, TOOLS, CONFIRM, plans, JOB_TYPES, pendingFor, asksForJob, instructionOf, PROMPT, SUMMARY_TOOL, call };

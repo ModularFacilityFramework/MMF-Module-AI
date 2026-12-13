@@ -1,8 +1,9 @@
 // Routes other MFF modules call through core, as the person (callModule /
 // callModuleAsUser). Only the CryoEM module, only for the person the record is about.
 //
-// GET /external/clicks/:token: the person's click on "Yes, queue it" for a cryoSPARC
-// job plan (lib/clicks.js). Answers once, within 15 minutes; then 404.
+// GET /external/clicks/:token: the person's instruction to run a cryoSPARC job or
+// export (lib/clicks.js; kind "instruction", or "click" for the old "Yes, queue it").
+// Answers once, within 15 minutes; then 404.
 //
 // Drafts (lib/drafts.js), the person's own only:
 //   POST   /external/drafts                  {kind: "methods", experimentId, lineId?} -> 202 {draft}

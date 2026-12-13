@@ -1,8 +1,9 @@
-// The person's click on "Yes, queue it" for a cryoSPARC job plan, kept so the
-// CryoEM module can check it itself before it starts the job. The AI backend
-// writes a record only after its own check (cryoemTools.js: the person's latest
-// message in that chat is exactly the choice, sent after the plan, within 15
-// minutes, once) and sends cryoem the record's token with the start request.
+// The person's instruction to run a cryoSPARC job or export (their own message
+// in the chat asking for it; formerly a click on "Yes, queue it"), kept so the
+// CryoEM module can check it itself before it starts anything. The AI backend
+// writes a record only after its own check (cryoemTools.js instructionOf: one of
+// the person's last 3 messages in that chat, sent less than 15 minutes ago, asks
+// for the job) and sends cryoem the record's token with the start request.
 // cryoem reads it once, as the same person, through
 // GET /ai/external/clicks/:token (routes/externalRoutes.js).
 const crypto = require('crypto');
@@ -31,7 +32,8 @@ async function take(pool, token, userId, by) {
   const rows = await pool.query('SELECT user_id, plan_id, answer_id, confirmation, clicked_at FROM ai_click_confirmations WHERE token = ?', [token]);
   const r = (Array.isArray(rows[0]) ? rows[0] : rows)[0];
   if (!r) return null;
-  return { userId: Number(r.user_id), planId: r.plan_id, confirmation: r.confirmation, clickedAt: new Date(r.clicked_at).toISOString(), answerId: r.answer_id };
+  // kind: "instruction" is the person's own message asking for it (sent before the plan); "click" the old button.
+  return { userId: Number(r.user_id), planId: r.plan_id, confirmation: r.confirmation, clickedAt: new Date(r.clicked_at).toISOString(), answerId: r.answer_id, kind: r.confirmation === 'Yes, queue it' ? 'click' : 'instruction' };
 }
 
 module.exports = { record, take, TOKEN_RE };

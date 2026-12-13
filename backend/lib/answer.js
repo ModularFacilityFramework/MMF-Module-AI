@@ -883,9 +883,13 @@ function scopesUnverified(text, entries) {
   const seen = new Set();
   return found.filter((w) => { const k = w.toLowerCase(); if (seen.has(k)) return false; seen.add(k); return true; });
 }
-const ASK_RULE = 'When you need the person to choose or to give a missing detail before you can go on, call the ask_user tool with your question '
-  + '(and a few short choices when there are clear options), and stop there. Every question to the person goes through ask_user, also a yes/no one (choices "Yes" and "No"), '
-  + 'so they can answer with a click. Never ask the person a question and then keep using other tools in the same answer.';
+// The user's rule (13/12/2026): the AI does what it is told, and asks only what no tool can settle.
+const DO_RULE = 'Do what the person tells you, at once and in full: never ask a question your tools can answer, never ask them to confirm, never offer to do it '
+  + '("Would you like me to ...?", "Shall I ...?") and never end with a question you could settle yourself. Find the project, workspace, job, dataset or file with your tools. '
+  + 'When what they named does not fit (for example the job is of another kind than the question is about), say so in one sentence, then find the one that fits yourself '
+  + '(the job chain, the other jobs of that project) and answer about it. When they tell you to run, start, queue or export something, do it with the tools now and say what was done.';
+const ASK_RULE = `${DO_RULE} Only when no tool can settle it (a choice that is the person's alone, or nothing to look in), call the ask_user tool with one question `
+  + '(and a few short choices when there are clear options), and stop there. Every question to the person goes through ask_user. Never ask the person a question and then keep using other tools in the same answer.';
 const DRAFT_RULE = 'This is a draft for a page of MFF, written while nobody waits: never ask the person anything and never offer to do more. '
   + 'Write the whole text with what the tools give; anything missing goes in as [to check: ...]. If a tool fails, do not look for the record another way '
   + 'and do not write about it: the values it would have given are [to check: ...]. The text starts with its first heading.';
@@ -902,6 +906,26 @@ function askOf(args) {
 }
 // The text of one round ends with a question to the person.
 const endsWithQuestion = text => /\?\s*(\*\*|_|\))?\s*$/.test(text.trim()) && text.trim().length > 0;
+// The question(s) at the end of a text and the text without them: the last paragraph's closing sentences that end
+// with "?" (a paragraph that is only questions goes whole, with a lead-in line such as "Could you tell me:").
+function splitTrailingQuestion(text) {
+  const t = String(text || '').replace(/\s+$/, '');
+  if (!endsWithQuestion(t)) return { kept: t, question: '' };
+  const cut = t.lastIndexOf('\n\n');
+  const head = cut < 0 ? '' : t.slice(0, cut);
+  const last = cut < 0 ? t : t.slice(cut + 2);
+  if (/\n/.test(last.trim())) return { kept: head, question: last.trim() };
+  const parts = last.split(/(?<=[.!?:](?:["”')]|[*_]{1,2})?)(?<!\b(?:e\.g|i\.e|etc|vs|cf|approx)\.)\s+(?=[A-Z*(])/);
+  let k = parts.length;
+  while (k > 0 && /\?\s*(?:\*\*|_|\))?\s*$/.test(parts[k - 1])) k -= 1;
+  const kept = parts.slice(0, k).join(' ');
+  return { kept: [head, kept].filter(x => x.trim()).join('\n\n'), question: parts.slice(k).join(' ').trim() };
+}
+const DO_NUDGE = q => `(System note: you ended with a question to the person: "${q.replace(/\s+/g, ' ').slice(0, 300)}". Do not ask it. `
+  + 'Settle it with your tools (look up the project, job, chain, files or records), do what the person asked and finish the answer, continuing from where you stopped. '
+  + 'Only if no tool can settle it, ask it with ask_user. Never offer to do more ("Would you like me to ...?"). No narration; do not mention this note.)';
+// An offer to do more at the very end ("Would you like me to look at the CTF job?"): the answer is complete without it.
+const OFFER_RE = /^[*_]*(?:would you like(?: me)? to|do you want(?: me)? to|shall i|should i|want me to|can i (?:also )?(?:help|look|check|run)|if you(?:'d| would) like,? i can|let me know if you(?:'d| would) like)\b/i;
 const DEFAULT_SYSTEM = 'You are a helpful assistant for the members of a research facility. Answer clearly and say when you are not sure. Format answers in Markdown.';
 
 // The first line of every system prompt, for every model, made fresh for each
@@ -1226,6 +1250,7 @@ function startAnswer(coreApi, { user, root, chatId, think, limits, draft = false
       let numNudged = 0;
       let srcNudged = false;
       let askNudged2 = false;
+      let doNudged = false; // ended with a question it could settle itself: sent back once
       let askOnlyNudged = false;
       const procSkill = () => g.tools.some(t => t.ok && t.fn === 'load_skill' && /cryosparc-(troubleshoot|assess|parameters)/.test(t.call || ''))
         || /cryosparc-(troubleshoot|assess|parameters)/.test(String((started && started.name) || ''));
@@ -1233,15 +1258,16 @@ function startAnswer(coreApi, { user, root, chatId, think, limits, draft = false
       const askOnly = t => String(t).trim().length < 900 && !/\n\s*(?:[-*]\s|\d+[.)]\s|#|\|)/.test(`\n${String(t).trim()}`);
       const ASK_ONLY_NOTE = '(System note: do not ask yet. Write the answer now from the skill, the processing rules and the pages you read: '
         + 'for a number or symptom the verdict first (from the rules), then the usual causes, what to check and what to do, with the links of the pages read; '
-        + 'only then one question for the project and job, at the end. No narration; do not mention this note.)';
+        + 'and if a project or job is named, look it up with your tools now and apply the answer to it. Do not ask the person anything. No narration; do not mention this note.)';
       const needsSearch = () => !srcNudged && !clickHandled && !g.tools.some(t => t.ok && t.fn === 'cryoem_search')
         && (body.tools || []).some(d => d.function && d.function.name === 'cryoem_search')
         && (g.tools.some(t => t.ok && t.fn === 'load_skill' && /cryosparc-(troubleshoot|assess|parameters)/.test(t.call || ''))
           || /cryosparc-(troubleshoot|assess|parameters)/.test(String((started && started.name) || ''))
           || Boolean(skillSet.group && /cryoem/i.test(skillSet.group.label || '') && !provRun.length));
       // The answer written so far stays: the model searches and adds the sources (and corrects what the pages contradict).
-      const ASK_SEARCH_NUDGE = '(System note: before asking, search the cryoSPARC forum and guide with cryoem_search, then write the whole answer first - for a problem the usual causes and fixes, '
-        + 'for a parameter question the values (box table from cryoem_box_plan) - with the links of the pages you read, and only then your question (with ask_user). No narration; do not mention this note.)';
+      const ASK_SEARCH_NUDGE = '(System note: do not ask. Find what you were going to ask with your tools (the person\'s jobs, projects, the job chain), search the cryoSPARC forum and guide with cryoem_search, '
+        + 'then write the whole answer - for a problem the cause, the usual causes and fixes, for a parameter question the values (box table from cryoem_box_plan) - with the links of the pages you read. '
+        + 'Ask only what no tool can settle. No narration; do not mention this note.)';
       const SEARCH_NUDGE = '(System note: your answer above stays as it is. Now search the cryoSPARC forum and guide with cryoem_search for this problem or choice, '
         + 'then write only the additions (no heading for them): a short "Sources" part with the links of the pages you used and what they say (quote their numbers as written; do not compute, '
         + 'convert or compare any numbers), and a correction if a page contradicts the answer above (if nothing needs correcting, say nothing about it) '
@@ -1287,9 +1313,8 @@ function startAnswer(coreApi, { user, root, chatId, think, limits, draft = false
         && !g.tools.some(t => t.ok && planFns.includes(t.fn))
         && ((ask && Array.isArray(ask.choices) && ask.choices.includes(cryoemTools.CONFIRM))
           || (endsWithQuestion(text) && /\b(queue|start|launch|submit)\b/i.test(text.slice(-400)) && /cryosparc|job|picker|extract|refine|class|export/i.test(text)));
-      const PLAN_NUDGE = '(System note: you asked the person to confirm a cryoSPARC job or export, but no plan tool was called, so there is '
-        + `nothing for their click to start. Call ${planFns.join(' or ')} now with exactly those settings, then ask with ask_user `
-        + `("${cryoemTools.CONFIRM}", "No, change something", "Cancel"). Do not repeat the plan before the tool has returned it.)`;
+      const PLAN_NUDGE = '(System note: the person told you to run this, so do not ask them to confirm. '
+        + `Call ${planFns.join(' or ')} now with exactly those settings: it queues the job at once. Then say what was queued. Ask nothing.)`;
       // The model names a microscope, camera or site for someone's data that no verdict of cryoem_microscope or
       // cryoem_camera supports (in this answer or earlier in the chat), for example "Talos Arctica at eBIC": once per
       // answer it is sent back to check, or to say it cannot tell; what is still left is flagged after the answer.
@@ -1378,6 +1403,15 @@ function startAnswer(coreApi, { user, root, chatId, think, limits, draft = false
           body.messages.push({ role: 'assistant', content: g.content.slice(roundFrom) || '(asked the person)' }, { role: 'user', content: ASK_ONLY_NOTE });
           continue;
         }
+        // The answer ends with a question to the person or an offer: once, back to settle it with the tools and finish.
+        if (!r.toolCalls.length && status !== 'length' && body.tools && !doNudged && !clickHandled && !draft && endsWithQuestion(g.content)) {
+          doNudged = true;
+          gens.flush(g);
+          const sp = splitTrailingQuestion(g.content);
+          gens.set(g, 'content', sp.kept ? `${sp.kept}\n\n` : '');
+          body.messages.push({ role: 'assistant', content: g.content.slice(Math.min(roundFrom, g.content.length)) || sp.question }, { role: 'user', content: DO_NUDGE(sp.question) });
+          continue;
+        }
         if (!r.toolCalls.length || status === 'length') break;
         if (!body.tools) break; // a tool call although none were offered: ignore it
         // The AI asks the person something: the answer ends here, and the reply is the next message.
@@ -1406,7 +1440,7 @@ function startAnswer(coreApi, { user, root, chatId, think, limits, draft = false
             gens.flush(g);
             replaceFrom = roundFrom;
             body.messages.push({ role: 'assistant', content: `${g.content.slice(roundFrom)}\n\n${ask.question || ''}`.trim() || '(asked the person)' },
-              { role: 'user', content: '(System note: do not ask yet. Write the answer now - for a problem the usual causes and fixes, for a parameter question the values from cryoem_box_plan - with the links of the pages you read, and only then your question with ask_user. No narration; do not mention this note.)' });
+              { role: 'user', content: '(System note: do not ask. Find what you wanted to ask with your tools, then write the answer now - for a problem the cause and fixes, for a parameter question the values from cryoem_box_plan - with the links of the pages you read. Ask only what no tool can settle. No narration; do not mention this note.)' });
             continue;
           }
           if (ask && needsSearch()) {
@@ -1426,6 +1460,15 @@ function startAnswer(coreApi, { user, root, chatId, think, limits, draft = false
             }
             continue;
           }
+          // A question the tools could settle: once, back to settle it and finish (it may still ask after that).
+          if (ask && !doNudged && !clickHandled && !draft) {
+            doNudged = true;
+            gens.flush(g);
+            const sp = splitTrailingQuestion(g.content);
+            if (sp.question) gens.set(g, 'content', sp.kept ? `${sp.kept}\n\n` : '');
+            body.messages.push({ role: 'assistant', content: `${g.content.slice(Math.min(roundFrom, g.content.length))}`.trim() || '(asked the person)' }, { role: 'user', content: DO_NUDGE(ask.question || sp.question || '') });
+            continue;
+          }
           if (ask) {
             gens.flush(g);
             if (!g.content.includes(ask.question)) gens.add(g, 'content', `${g.content.trim() ? '\n\n' : ''}${ask.question}`);
@@ -1436,7 +1479,11 @@ function startAnswer(coreApi, { user, root, chatId, think, limits, draft = false
         // It wrote a question to the person and also asked for tools: stop before the tools,
         // or the person would see the question while the answer goes on without them.
         gens.flush(g);
-        if (endsWithQuestion(g.content.slice(roundFrom))) { g.ask = { question: null, choices: [] }; break; }
+        // It wrote a question and also asked for tools: the question goes, and the tools run (they may settle it).
+        if (endsWithQuestion(g.content.slice(roundFrom))) {
+          const sp = splitTrailingQuestion(g.content);
+          gens.set(g, 'content', sp.kept ? `${sp.kept}\n\n` : '');
+        }
         const last = r.usage || { prompt_tokens: built.promptTokens, completion_tokens: 0 };
         spent.completion_tokens += last.completion_tokens;
 
@@ -1499,20 +1546,12 @@ function startAnswer(coreApi, { user, root, chatId, think, limits, draft = false
         const cleaned = dropChatter(g.content).trim();
         if (cleaned && cleaned !== g.content.trim()) gens.set(g, 'content', cleaned);
       }
-      // A cryoSPARC plan was made but the model did not ask: the backend asks, with the click choices,
-      // so the person can confirm (the start tools need exactly that click as the next message).
-      const planned = g.tools.some(t => t.ok && (t.fn === 'cryosparc_job_plan' || t.fn === 'cryosparc_export_plan'));
-      const startedNow = g.tools.some(t => t.ok && (t.fn === 'cryosparc_job_start' || t.fn === 'cryosparc_export_start'));
-      if (planned && !startedNow && !(g.ask && g.ask.question)) {
-        // A question already written at the end is kept; otherwise the backend writes one.
-        const askText = endsWithQuestion(g.content) ? null : 'Queue this in cryoSPARC?';
-        if (askText) gens.add(g, 'content', `${g.content.trim() ? '\n\n' : ''}${askText}`);
-        g.ask = { question: askText, choices: [cryoemTools.CONFIRM, 'No, change something', 'Cancel'] };
-        gens.flush(g);
-      } else if (planned && !startedNow && Array.isArray(g.ask.choices) && !g.ask.choices.includes(cryoemTools.CONFIRM)) {
-        // It asked something else after the plan: the click to confirm is offered too.
-        g.ask = { ...g.ask, choices: [cryoemTools.CONFIRM, ...g.ask.choices].slice(0, 8) };
+      // An offer to do more at the end ("Would you like me to ...?") goes: the person tells the AI what to do.
+      if (g.content && status !== 'length' && !(g.ask && g.ask.question)) {
+        const sp = splitTrailingQuestion(g.content);
+        if (sp.question && sp.kept.trim() && sp.question.split(/(?<=\?)\s+/).every(x => OFFER_RE.test(x.trim()))) gens.set(g, 'content', sp.kept.trim());
       }
+      // A cryoSPARC plan is queued by its plan tool at the person's instruction: no click is offered (user, 13/12/2026).
       // Links no tool returned in this chat are made up: removed, and the person is told.
       if (g.content) {
         const known = new Set([...searchRead.map(x => x.url), ...[...toolTexts, ...history.flatMap(h => (h.tools || []).map(t => t.result || '')), ...g.tools.map(t => t.result || '')].flatMap(t => String(t).match(/https?:\/\/[^\s)\]>"']+/g) || []),
@@ -1729,4 +1768,4 @@ function startAnswer(coreApi, { user, root, chatId, think, limits, draft = false
   return created;
 }
 
-module.exports = { goneRanges, startAnswer, requireReady, DEFAULT_SYSTEM, dateLine, askOf, endsWithQuestion, scopesVerified, scopesUnverified, numberProblems, knownPixels, dropChatter, unknownLinks, stripLinks, unreadQuotes, fixResolutionWords, hideToolNames, unsourcedClaims, noCropClaims, dropToolEcho, adminFixesOut, leakedLists, namedJob, renumber };
+module.exports = { splitTrailingQuestion, OFFER_RE, goneRanges, startAnswer, requireReady, DEFAULT_SYSTEM, dateLine, askOf, endsWithQuestion, scopesVerified, scopesUnverified, numberProblems, knownPixels, dropChatter, unknownLinks, stripLinks, unreadQuotes, fixResolutionWords, hideToolNames, unsourcedClaims, noCropClaims, dropToolEcho, adminFixesOut, leakedLists, namedJob, renumber };

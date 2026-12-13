@@ -28,7 +28,7 @@ examples:
 3. **Answer in this order**: (a) the existing extraction and whether it is sensible (the tool's verdict); (b) what to use
    for 2D / ab initio and for refinement, from the table, and why; (c) other parameters from `processing-rules.md`
    (read_skill_file) when asked. Use `cryoem_search` for anything not routine.
-4. Offer to plan the job (approved job types only, after the person's click).
+4. If the person asked to run it, queue it with `cryosparc_job_plan` (approved job types only; it queues at once). Otherwise name the job in one sentence; they can say "run it".
 
 ## Do not
 - take the pixel size or the microscope from a title or from what is usual;

@@ -21,8 +21,10 @@ and only shows in CTF. The CTF job goes on with the other micrographs and comple
 ## The checks (all read only; nothing is queued)
 First the job itself: its type comes from its own job record (the tool's result), never from its number or the
 question. Job numbers repeat across projects. If the job named is not a CTF or motion job (for example a Select 2D),
-say so in the first sentence with the project and job as given, and ask which job or project the person means; do not
-explain this error as if it were that job.
+say so in one sentence with the project and job as given, then go on: `cryosparc_exposure_failures` on that job finds
+the CTF jobs upstream of it and the other CTF jobs of the project with failed micrographs, and diagnoses the one that
+failed. Answer about that job (say how it relates to the one named). Never ask which job was meant; never explain this
+error as if it were the job named.
 
 Run `cryosparc_exposure_failures` with the project and the CTF job. It does the whole chain:
 1. The CTF job's errors (how many, all the same message?) and its failed micrographs against the fine ones.

@@ -17,8 +17,8 @@ examples:
    select, ab initio, refinement, CTF refinement).
 2. `cryosparc_job_results` for each step that has numbers: micrographs accepted, particles picked, extracted, selected,
    in the map; GSFSC 0.143 resolution and the FSC summary; Guinier B-factor; local resolution (min, median, max).
-3. Local resolution: if none exists, offer `local_resolution` (inputs volume and mask = both the refinement job; defaults)
-   with `cryosparc_job_plan`, the click ("Yes, queue it") and `cryosparc_job_start`, then read it when completed.
+3. Local resolution: if none exists and the person asked for it, queue `local_resolution` (inputs volume and mask = both the refinement job; defaults)
+   with `cryosparc_job_plan` (it queues at once), then read it when completed; if they did not ask, say in one sentence that it is the next job (they can say "run it").
 4. Compare with general expectations: the typical resolution and B-factor for the sample and the voltage (the
    cryosparc-parameters skill's `processing-rules.md`, read_skill_file: Resolution words, B-factor, Data quality; the
    voltage from `cryoem_microscope`), and Nyquist from the pixel size. Give pass or fail per check. A run the person

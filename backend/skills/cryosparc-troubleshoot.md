@@ -16,7 +16,7 @@ examples:
 If the person describes a problem but names no project or job: first call `cryosparc_my_jobs` once (their own recent
 failed, queued and running jobs, in one call; never walk projects and workspaces one by one) and read the likely one
 with `cryosparc_job_details`. Search `cryoem_search` with the error words or the symptom. Give the causes and fixes from what
-you read, with links; if you found the job, apply them to it. Ask for the project and job only if you found none, and
+you read, with links; if you found the job, apply them to it. Ask for the project and job only if no tool finds one, and
 only after the answer.
 
 ## Terms
@@ -48,8 +48,8 @@ only after the answer.
 4. **Answer**, short:
    - **What happened** (from the job's own lines, quoted briefly);
    - **Why** (most likely cause first; say what makes you think so: a line of the log, a parameter, a source);
-   - **What to do**: concrete steps with parameter names and values; if a new job is needed, say which and offer to
-     plan it (cryoSPARC job tools, only after the person's click). Never kill, clear or delete anything;
+   - **What to do**: concrete steps with parameter names and values; if a new job is needed, say which (the person can
+     say "run it"; queue it only when they asked). Never kill, clear or delete anything;
    - **Sources**: the forum posts or guide pages used, as links, with their date and cryoSPARC version if given.
 5. If nothing explains it, say so, give what you checked, and suggest what to send to the facility (job report, log).
 

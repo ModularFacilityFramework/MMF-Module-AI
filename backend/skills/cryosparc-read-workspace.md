@@ -17,7 +17,7 @@ examples:
    project (owner, folder, datasets with their movie counts) and, for the workspace, every job: type, status, inputs,
    settings changed from the default, counts, resolutions, cFAR, Nyquist and whether its outputs are still on disk.
    Read single jobs (`cryosparc_job_details`, `cryosparc_job_results`) only for a question this summary does not answer.
-   No workspace named: give the project and list its workspaces, then ask which one (one question at the end).
+   No workspace named: read the one with the most recent jobs (or the one the question is about), say which you read and list the others; do not ask.
 2. **Follow the chain** from the inputs, not from the job numbers: Import -> Motion correction -> CTF -> Curate ->
    Picking -> Extract -> 2D -> Select 2D -> Ab initio -> Refinement(s) -> Local resolution. Several branches are common
    (two pickers, re-extractions, several refinements): the branch that leads to the best map is the summary's "Best map's
@@ -57,7 +57,7 @@ examples:
    - **Files**: name the jobs that are cleared or whose outputs are gone, then copy the summary's "Best map's chain,
      files" list of the jobs usable as inputs, job by job. Never describe present jobs as a range ("J6 to J123"), as
      "everything else" or as "the whole chain": gone jobs fall inside such ranges.
-   One question at the end at most (for example whether to plan a next job). Never plan a job here.
+   No question and no offer at the end. Never plan a job here unless the person asked to run one.
 
 ## Rules
 - Only what the tools return: no guessed job numbers, owners, folders or counts. Comparing resolutions, a smaller number

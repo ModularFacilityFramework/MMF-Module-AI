@@ -19,7 +19,7 @@ Before writing, gather the facts with the tools and skills of the module concern
 - sample: construct, expression, purification, grid or crystallisation conditions, if the records hold them.
 Write only what a tool, a record or the person gave. Everything else goes in as **[to check]**, never a guess.
 Do not stop to ask first: write the full draft at once with what you found, [to check] for the rest, then list the
-[to check] items in one place and offer to fill them in when the person gives them (or a tool can find them).
+[to check] items in one place (they are filled in when the person gives them, or a tool can find them). No offer, no question.
 
 ## 2. Materials and methods
 Past tense, passive or "we", one paragraph per stage (sample, grids or crystals, data collection, processing, model building and
