@@ -293,6 +293,8 @@ function dropChatter(text) {
     + '(?:there (?:is|are|were) )?(?:no|nothing)\\b[^.!?\\n]{0,40}\\b(?:correct\\w*|chang\\w*|amend\\w*|fix\\w*|updat\\w*|add\\w*)\\b[^.!?\\n]{0,40}\\b(?:the|my) (?:answer|reply)\\b'
     // "The answer above stands." / "My answer above is correct."
     + '|(?:the|my) (?:answer|reply)(?: given)?(?: above)? (?:stands|still (?:stands|holds)|holds|is (?:correct|unchanged|right|accurate|complete)|needs no|remains (?:correct|unchanged|valid))'
+    // "Nothing in these pages contradicts the answer above." / "None of the pages read contradicts my answer."
+    + '|(?:nothing|none) (?:in|of) (?:these|the|those)(?: \\w+)? (?:pages?|sources?|threads?|posts?)(?: read)? (?:contradicts?|changes?|conflicts? with)\\b[^.!?\\n]{0,40}\\b(?:answer|above)\\b'
     // "No correction is needed: the pages agree." / "Nothing to add."
     + '|(?:no|nothing)\\s+(?:further\\s+)?(?:corrections?|amendments?|additions?|changes?)?\\s*(?:is |are )?(?:needed|necessary|required|to (?:add|correct|change|amend))\\s*(?:[:;,\\u2013\\u2014-][^.!?\\n]{0,80}\\b(?:pages?|sources?|answer|forum|guide|search\\w*)\\b[^.!?\\n]*)?[.!]?\\s*$'
     + ')', 'i');
@@ -355,8 +357,16 @@ function dropRepeats(keep) {
     const same = pre.some(x => { const X = new Set(x); const both = k.filter(w => X.has(w)).length; return k.length >= 4 && both / k.length >= 0.5; })
       || (ids && neg && preIds.some(x => x.neg && ids.split(' ').some(id => x.ids.includes(id))));
     preIds.push({ ids, neg });
-    if (same) keep[i] = '';
-    else pre.push(all);
+    if (same) {
+      // Only what was said before goes: a sentence with something new ("It ran in about 2 minutes.") stays.
+      const said = new Set(pre.flat());
+      const left = t.split(/(?<=[.!?])(?<!\b(?:e\.g|i\.e|etc|vs|cf|approx)\.)\s+(?=[A-Z*(])/).filter((x) => {
+        const kx = sentenceKey(x);
+        return kx.length >= 3 && kx.filter(w => said.has(w)).length / kx.length < 0.6;
+      });
+      keep[i] = left.join(' ');
+      if (left.length) pre.push(sentenceKey(keep[i]));
+    } else pre.push(all);
   }
   // A list later in the answer with the same items as an earlier one (the causes listed twice) goes.
   const listKeys = [];
@@ -405,11 +415,17 @@ function oneClosingQuestion(keep) {
     // A request for the project or job inside a prose paragraph that is not the last one: the sentence moves to the end.
     if (i < keep.length - 1 && !/\n/.test(t) && !/^\s*(?:[|#>]|```|\(Skill: |[-*]\s|\d+[.)]\s)/.test(t)) {
       const parts = t.split(/(?<=[.!?](?:["”')]|[*_]{1,2})?)(?<!\b(?:e\.g|i\.e|etc|vs|cf|approx)\.)\s+(?=[A-Z*(])/);
-      const ask = parts.filter(x => /\?[*_)]*$/.test(x.trim()) && forJob(t) && /\b(?:could|can|would) you|\bwhich\b|\bplease\b|\bdo you (?:have|know)\b/i.test(x));
+      const isQ = x => /\?[*_)]*$/.test(x.trim()) && forJob(t) && /\b(?:could|can|would) you|\bwhich\b|\bplease\b|\bdo you (?:have|know)\b/i.test(x);
+      // A sentence that goes on from the question ("Or, if you can name the motion job, ...") moves with it.
+      const ask = [];
+      parts.forEach((x, k) => { if (isQ(x) || (k && ask.includes(parts[k - 1]) && /^[*_]*(?:or|otherwise|alternatively)\b/i.test(x.trim()))) ask.push(x); });
       if (ask.length) {
-        found.push(...ask);
+        found.push(ask.join(' '));
         // "..., but I need to know which project ..." before the question goes with it.
-        keep[i] = parts.filter(x => !ask.includes(x) && !/\bI (?:need|would need) (?:to know |to see )?(?:the |your |which )/i.test(x)).join(' ');
+        const rest = parts.filter(x => !ask.includes(x) && !/\bI (?:need|would need) (?:to know |to see )?(?:the |your |which )/i.test(x));
+        // A question that leads into what follows ("... which job you mean? For example:" and a list) stays where it is.
+        if (rest.length && /:[*_]*$/.test(rest[rest.length - 1].trim())) { found.pop(); continue; }
+        keep[i] = rest.join(' ');
       }
     }
   }
@@ -471,11 +487,12 @@ function oneClosingQuestion(keep) {
     const lastIsAsk = keep.length && (/\?[*_)]*\s*(?:\([^)]*\))?$/.test(keep[keep.length - 1].trim()) || isAsk(keep[keep.length - 1].trim()));
     keep.splice(lastIsAsk ? keep.length - 1 : keep.length, 0, `**Sources:**\n${[...new Set(srcItems)].join('\n')}`);
   }
-  // "**Sources:** the facility's rules" (a Sources line with no link) goes.
-  for (let k = keep.length - 1; k >= 0; k--) if (/^\s*\**\s*Sources:?\s*\**:?\s+\S[^\n]*$/i.test(keep[k]) && !/https?:\/\/|\]\(/.test(keep[k])) keep.splice(k, 1);
+  // "**Sources:** the facility's rules" (a Sources line with no link) goes; one that names the job records the answer
+  // read ("the job's records (J165's errors, J164's output images)") stays.
+  for (let k = keep.length - 1; k >= 0; k--) if (/^\s*\**\s*Sources:?\s*\**:?\s+\S[^\n]*$/i.test(keep[k]) && !/https?:\/\/|\]\(/.test(keep[k]) && !/\b[JP]\d+\b|\brecords?\b/.test(keep[k])) keep.splice(k, 1);
   // A "Sources" heading followed by no link: it goes.
   for (let k = keep.length - 1; k >= 0; k--) {
-    if (/^\s*(?:#+\s*)?\**\s*Sources\b[^\n]*$/i.test(keep[k]) && !/https?:\/\/|\]\(/.test(keep[k + 1] || '')) keep.splice(k, 1);
+    if (/^\s*(?:#+\s*)?\**\s*Sources\b[^\n]*$/i.test(keep[k]) && !/https?:\/\/|\]\(/.test(keep[k + 1] || '') && !/\b[JP]\d+\b|\brecords?\b/.test(keep[k])) keep.splice(k, 1);
   }
   // A heading with nothing under it ("**What to add**" and then the next heading) goes.
   // Levels: # 1 to #### 4, a bold line 5; a heading followed by one of the same or a higher level is empty.
@@ -543,7 +560,7 @@ function fixResolutionWords(text) {
 // Internal tool and file names never reach the person ("check the queue message in cryosparc_job_details").
 const TOOL_WORDS = {
   cryosparc_job_details: "the job's details", cryosparc_job_results: "the job's results", cryosparc_jobs: 'the job list',
-  cryosparc_my_jobs: 'your recent jobs', cryosparc_projects: 'your projects', cryosparc_project_summary: 'the project summary', cryoem_methods_facts: 'the experiment records', cryosparc_job_chain: 'the cryoSPARC job records', slurm_cluster: 'the cluster status',
+  cryosparc_my_jobs: 'your recent jobs', cryosparc_exposure_failures: 'the check of failed micrographs', cryosparc_projects: 'your projects', cryosparc_project_summary: 'the project summary', cryoem_methods_facts: 'the experiment records', cryosparc_job_chain: 'the cryoSPARC job records', slurm_cluster: 'the cluster status',
   abcfold_jobs: 'your ABCFold jobs', abcfold_job_diagnosis: "the job's diagnosis",
   cryoem_box_plan: 'the box plan', cryoem_search: 'a search of the cryoSPARC forum and guide', cryoem_microscope: 'the microscope records',
   cryoem_camera: 'the camera records', rawdata_datasets: 'your datasets', read_skill_file: 'the AI\'s notes', load_skill: 'the AI\'s notes',
@@ -554,51 +571,105 @@ function hideToolNames(text, names) {
   let t = String(text);
   for (const n of all.sort((a, b) => b.length - a.length)) {
     const esc = n.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    // "the diagnostic tool cryosparc_x": the name goes, the words before it already say what it is
+    t = t.replace(new RegExp(`\\b(tool|tools|function|check|command)\\s+(?:\`${esc}\`|${esc})(?![\\w-])`, 'g'), '$1');
     const say = TOOL_WORDS[n] || 'the AI\'s tools';
     t = t.replace(new RegExp(`\`${esc}\``, 'g'), say).replace(new RegExp(`(?<![\\w/.-])${esc}(?![\\w-])`, 'g'), say);
   }
   // "with the AI's tools / your recent jobs" leftovers such as "(the job list / the job's details)" read fine; "the the" does not.
   return t.replace(/\bthe the\b/gi, 'the').replace(/\b(?:in|from|with) the AI's notes\b/g, 'in the AI\'s notes');
 }
+// Takes out of one line of an answer what a check found unsupported, never more than needed: a part can be shortened
+// (fix returns the shorter sentence) or goes as a whole sentence; a list item keeps its bullet, and an item whose first
+// sentence goes is dropped whole (the rest would hang on nothing). Returns the line, '' or null (the line goes).
+const SENT_SPLIT = /(?<=[.!?])(?<!\b(?:e\.g|i\.e|etc|vs|cf|approx)\.)\s+(?=[A-Z*(\[])/;
+function dropSentences(line, bad, fix) {
+  const lead = /^(\s*(?:[-*]|\d+[.)])\s+)?/.exec(line)[0];
+  const parts = line.slice(lead.length).split(SENT_SPLIT);
+  const kept = [];
+  for (let i = 0; i < parts.length; i++) {
+    if (!bad(parts[i])) { kept.push(parts[i]); continue; }
+    const shorter = fix ? fix(parts[i]) : null;
+    if (shorter && !bad(shorter)) { kept.push(shorter); continue; }
+    if (lead && i === 0) return null;
+  }
+  if (!kept.length) return lead ? null : '';
+  return lead + kept.join(' ');
+}
+// The numbers written in a sentence ("353,564", "0.47 M" as written), for percentages worked out from them.
+const numsIn = s => [...String(s).matchAll(/(?<![\w.])(\d{1,3}(?:,\d{3})+|\d+(?:\.\d+)?)(?![\d%])/g)].map(m => Number(m[1].replace(/,/g, ''))).filter(n => n > 0);
+// A percentage that is the share of one number of the sentence in another (or its rest), within half a point.
+function pctFromSentence(sent, pct) {
+  const ns = numsIn(sent.replace(/~?\s*\d+(?:\.\d+)?\s*%/g, ' '));
+  for (const a of ns) for (const b of ns) if (a < b && (Math.abs(100 * a / b - pct) <= 0.6 || Math.abs(100 - 100 * a / b - pct) <= 0.6)) return true;
+  return false;
+}
+// The sentence without the part that holds what is unsupported: a bracket, a dash clause or a comma clause that holds
+// it, when what is left still reads as a sentence; null when no such part.
+function withoutPart(sent, re) {
+  const tries = [
+    s => s.replace(/\s*\([^()]*\)/g, m => (re.test(m) ? '' : m)),
+    s => s.replace(/\s[—–-]\s[^—–.!?]*?(?=\s[—–-]\s|[.!?]?$)/g, m => (re.test(m) ? '' : m)),
+    s => s.replace(/,\s[^,;.!?]*?(?=[,;]|[.!?]?$)/g, m => (re.test(m) ? '' : m))
+  ];
+  for (const t of tries) {
+    const out = t(sent).replace(/\s+([.,;!?])/g, '$1').trim();
+    if (out !== sent && !re.test(out) && out.replace(/[*_]/g, '').length >= 20) return /[.!?]["”*_)]*$/.test(out) ? out : `${out.replace(/[,;:]$/, '')}.`;
+  }
+  return null;
+}
 // Numbers that need a source: a percentage, or a status or message text quoted as what cryoSPARC "says", that is in
 // nothing read for this answer. The sentence (or, after a dash, the clause) goes.
 const nrm = s => String(s).toLowerCase().replace(/[‘’“”"'`]/g, '').replace(/\s+/g, ' ');
+// The first quotation in a sentence given as a message, status or log text ('the log says "Job is unresponsive"'):
+// quote marks are paired from the left, so the text between two code spans is never taken for one.
+const STATUS_WORD = /\b(?:queue message|status|message|log|error|says?|shows?|reads?|reports?|displays?)\b[^.!?\n|]{0,40}$/i;
+function quotedStatus(sent) {
+  let outside = '';
+  let last = 0;
+  for (const m of String(sent).matchAll(/"([^"\n|]{1,200})"|“([^”\n|]{1,200})”|`([^`\n|]{1,200})`/g)) {
+    outside += sent.slice(last, m.index);
+    last = m.index + m[0].length;
+    const q = m[1] || m[2] || m[3];
+    if (q.length >= 3 && q.length <= 60 && /[a-z]\s+[a-z]/i.test(q) && STATUS_WORD.test(outside.slice(-60))) return q;
+    outside += ' ';
+  }
+  return null;
+}
 function unsourcedClaims(text, sources, records) {
   const hay = nrm(sources.join(' \n '));
   // A status or message quoted as what cryoSPARC shows must be in a record (job details, job lists), not only in a page;
   // a sentence that names the page ("the forum thread says ...") may quote the page.
   const recHay = nrm((records || sources).join(' \n '));
   const removed = [];
-  const STATUS_Q = /\b(?:queue message|status|message|log|error|says?|shows?|reads?|reports?|displays?)\b[^.!?\n|]{0,40}?["“`]([^"”`\n|]{3,60})["”`]/i;
   const out = String(text).split('\n').map((line) => {
     // A table row: a cell's sentence quoting a status no source has goes (the cell stays).
     if (/^\s*\|/.test(line) && !/^\s*\|[\s:|-]+$/.test(line)) {
       return line.split('|').map((c) => {
         const sents = c.split(/(?<=[.!?;])\s+/);
-        const left = sents.filter((x) => { const q = STATUS_Q.exec(x); if (q && /[a-z]\s+[a-z]/i.test(q[1]) && !(/\b(?:forum|guide|thread|post|page)\b/i.test(x) ? hay : recHay).includes(nrm(q[1]))) { removed.push(q[1]); return false; } return true; });
+        const left = sents.filter((x) => { const q = quotedStatus(x); if (q && !(/\b(?:forum|guide|thread|post|page)\b/i.test(x) ? hay : recHay).includes(nrm(q))) { removed.push(q); return false; } return true; });
         return left.length === sents.length ? c : ` ${left.join(' ').trim()} `;
       }).join('|');
     }
     if (/^\s*(?:\||```|>)/.test(line)) return line;
-    const lead = /^(\s*(?:[-*]|\d+[.)])\s+)?/.exec(line)[0];
-    const parts = line.slice(lead.length).split(/(?<=[.!?])(?<!\b(?:e\.g|i\.e|etc|vs|cf|approx)\.)\s+(?=[A-Z*(])/);
-    const kept = parts.map((sent) => {
-      // A percentage not found in the sources.
-      for (const m of sent.matchAll(/~?\s*(\d+(?:\.\d+)?)\s*%/g)) {
-        const n = m[1];
-        if (new RegExp(`(?<![\\d.])${n.replace('.', '\\.')}\\s*(?:%|percent)`).test(hay)) continue;
-        removed.push(m[0].trim());
-        const dash = sent.search(/\s[—–-]\s/);
-        if (dash > 20 && dash < m.index) return `${sent.slice(0, dash).trimEnd()}${/[.!?]$/.test(sent.slice(0, dash).trim()) ? '' : '.'}`;
-        return null;
-      }
-      // A message or status quoted as cryoSPARC's words.
-      const q = /\b(?:queue message|status|message|log|error|says?|shows?|reads?|reports?|displays?)\b[^.!?\n]{0,40}?["“`]([^"”`\n]{3,60})["”`]/i.exec(sent);
-      if (q && /[a-z]\s+[a-z]/i.test(q[1]) && !(/\b(?:forum|guide|thread|post|page)\b/i.test(sent) ? hay : recHay).includes(nrm(q[1]))) { removed.push(q[1]); return null; }
-      return sent;
-    }).filter(x => x !== null);
-    if (!kept.length) return lead ? null : '';
-    return lead + kept.join(' ');
+    // A percentage in no source and not the share of two numbers of its own sentence; a message quoted as cryoSPARC's words
+    // that no record has (a page may be quoted when the sentence names it).
+    const badPct = sent => [...sent.matchAll(/~?\s*(\d+(?:\.\d+)?)\s*%/g)].filter(m => !new RegExp(`(?<![\\d.])${m[1].replace('.', '\\.')}\\s*(?:%|percent)`).test(hay) && !pctFromSentence(sent, Number(m[1])));
+    // A message given as an example ("errors like ...", "if the error mentions ...") may come from any page or skill read;
+    // one said to be in this person's job or log must be in a record.
+    const GENERIC = /\b(?:forum|guide|thread|post|page|skill|like|such as|e\.g\.|for example|for instance|typically|usually|would|could|if (?:the|it|its|you)|whether|mentions?)\b/i;
+    const badQuote = (sent) => { const q = quotedStatus(sent); return q && !(GENERIC.test(sent) ? hay : recHay).includes(nrm(q)) ? q : null; };
+    return dropSentences(line, (sent) => {
+      const p = badPct(sent);
+      const q = badQuote(sent);
+      if (p.length) removed.push(...p.map(m => m[0].trim()));
+      if (q) removed.push(q);
+      return Boolean(p.length || q);
+    }, (sent) => {
+      if (badQuote(sent)) return null;
+      const nums = badPct(sent).map(m => m[1].replace('.', '\\.'));
+      return withoutPart(sent, new RegExp(`(?<![\\d.])(?:${nums.join('|')})\\s*%`));
+    });
   }).filter(l => l !== null).join('\n');
   return { text: out, removed };
 }
@@ -692,15 +763,17 @@ function goneRanges(text, sources) {
   }).join('\n');
 }
 // "from J52 or J51" when the person named J52: the named job.
-function namedJob(text, question) {
+function namedJob(text, question, sources) {
   const named = new Set(String(question || '').toUpperCase().match(/\bJ\d+\b/g) || []);
   if (!named.size) return text;
-  let t = String(text).replace(/\b(J\d+)\s+or\s+(J\d+)\b/g, (m, a, b) => (named.has(a) && !named.has(b) ? a : named.has(b) && !named.has(a) ? b : m));
+  // A job a tool result of this answer names (the named job's real input, J164 for J165) is a fact: never replaced.
+  const real = new Set(String((sources || []).join('\n')).toUpperCase().match(/\bJ\d+\b/g) || []);
+  let t = String(text).replace(/\b(J\d+)\s+or\s+(J\d+)\b/g, (m, a, b) => (named.has(a) && !named.has(b) && !real.has(b) ? a : named.has(b) && !named.has(a) && !real.has(a) ? b : m));
   // One job named: the next job's inputs ("particles from J51 and the volume from J51") are that job's.
   if (named.size === 1) {
     const [only] = [...named];
     t = t.replace(/\b((?:particles|volume|map|mask)s?(?: and (?:the )?(?:particles|volume|map))? from )(J\d+)((?: and (?:the )?(?:particles|volume|map) from )(J\d+))?/gi,
-      (m, a, j1, rest, j2) => `${a}${only}${rest ? rest.replace(j2, only) : ''}`);
+      (m, a, j1, rest, j2) => (real.has(j1) || (j2 && real.has(j2)) ? m : `${a}${only}${rest ? rest.replace(j2, only) : ''}`));
   }
   return t;
 }
@@ -1146,6 +1219,10 @@ function startAnswer(coreApi, { user, root, chatId, think, limits, draft = false
       const toolTexts = []; // results of this answer's tools: the micrograph pixel sizes the number check uses
       const recordTexts = []; // the same without pages read from the web (records only)
       let lastRoundStart = 0;
+      // Where this round's text starts in g.content; moved back when a draft is cut away, and a round's text always
+      // starts a new paragraph (two rounds never run into one line).
+      let roundFrom = 0;
+      let roundFresh = false;
       let numNudged = 0;
       let srcNudged = false;
       let askNudged2 = false;
@@ -1178,7 +1255,22 @@ function startAnswer(coreApi, { user, root, chatId, think, limits, draft = false
           arm(limits.idleTimeoutS, 'The AI stopped in the middle of the answer.');
           if (!d.reasoning && !d.content) return;
           // A draft sent back by the answer check stays on screen until the checked answer starts.
-          if (d.content && replaceFrom !== null) { gens.set(g, 'content', g.content.slice(0, replaceFrom)); replaceFrom = null; }
+          if (d.content && replaceFrom !== null) {
+            gens.flush(g);
+            gens.set(g, 'content', g.content.slice(0, replaceFrom));
+            if (roundFrom > replaceFrom) { roundFrom = replaceFrom; lastRoundStart = roundFrom; }
+            replaceFrom = null;
+          }
+          if (d.content && roundFresh && d.content.trim()) {
+            roundFresh = false;
+            gens.flush(g);
+            if (g.content.trim() && !/\n\s*\n\s*$/.test(g.content)) {
+              gens.add(g, 'content', /\n\s*$/.test(g.content) ? '\n' : '\n\n');
+              gens.flush(g);
+              roundFrom = g.content.length;
+              lastRoundStart = roundFrom;
+            }
+          }
           if (!firstAt) firstAt = Date.now();
           if (d.content && g.reasoning && !thinkEndAt) thinkEndAt = Date.now();
           gens.add(g, 'reasoning', d.reasoning);
@@ -1234,8 +1326,9 @@ function startAnswer(coreApi, { user, root, chatId, think, limits, draft = false
       };
       for (let round = 0; ; round++) {
         arm(limits.firstTokenTimeoutS, 'The AI did not start answering in time.');
-        const roundFrom = g.content.length + (g.pending.content || '').length;
+        roundFrom = g.content.length + (g.pending.content || '').length;
         lastRoundStart = roundFrom;
+        roundFresh = true;
         const r = await vllm.streamChat(o.cfg, body, handlers);
         if (r.finishReason === 'length') status = 'length';
         if (!r.toolCalls.length && status !== 'length' && body.tools) {
@@ -1401,6 +1494,7 @@ function startAnswer(coreApi, { user, root, chatId, think, limits, draft = false
       gens.flush(g);
       // The answer is the last round's text: narration written before tool calls ("Let me check ...") is dropped,
       // and so is narration at its start.
+      if (g.content && process.env.MFF_AI_DEBUG_RAW) console.error(`[ai] debug: raw answer:\n${g.content}\n[ai] debug: end of raw answer`); // tests only
       if (g.content && status !== 'length') {
         const cleaned = dropChatter(g.content).trim();
         if (cleaned && cleaned !== g.content.trim()) gens.set(g, 'content', cleaned);
@@ -1457,10 +1551,13 @@ function startAnswer(coreApi, { user, root, chatId, think, limits, draft = false
       }
       // Better/worse between resolutions; internal tool names; unsourced percentages and status texts.
       if (g.content) {
-        const srcs = [...toolTexts, ...provRun.map(x => x.res.text), String(question || ''), ...history.filter(h => h.role === 'user').map(h => String(h.text || ''))];
+        // What the model was given counts as read too: its instructions and its tools' descriptions (an error text such as
+        // Patch CTF's is quoted there), next to the tool results, the question and the person's earlier messages.
+        const given = [fullSystem, ...(body.tools || []).map(d => (d.function ? `${d.function.description || ''} ${JSON.stringify(d.function.parameters || {})}` : ''))];
+        const srcs = [...toolTexts, ...provRun.map(x => x.res.text), String(question || ''), ...history.filter(h => h.role === 'user').map(h => String(h.text || '')), ...given];
         let t = hideToolNames(fixResolutionWords(g.content), [...available.map(x => x.definition.name), ...skills.SKILL_TOOLS]);
         if (level !== 'advanced') t = adminFixesOut(t);
-        t = namedJob(t, question);
+        t = namedJob(t, question, toolTexts);
         if (toolTexts.length) t = leakedLists(t, toolTexts);
         if (toolTexts.length) t = goneRanges(t, toolTexts);
         if (toolTexts.length) {
@@ -1482,17 +1579,21 @@ function startAnswer(coreApi, { user, root, chatId, think, limits, draft = false
       // Quotations not found in anything read in this answer: the line or sentence goes, and the person is told.
       if (g.content && toolTexts.length) {
         // The sources: what the tools returned in this answer, and the person's own words in this chat.
-        const bad = unreadQuotes(g.content, [...toolTexts, ...provRun.map(x => x.res.text), String(question || ''), ...history.filter(h => h.role === 'user').map(h => String(h.text || ''))]);
+        const bad = unreadQuotes(g.content, [...toolTexts, ...provRun.map(x => x.res.text), String(question || ''), ...history.filter(h => h.role === 'user').map(h => String(h.text || '')), fullSystem, ...(body.tools || []).map(d => (d.function ? d.function.description || '' : ''))]);
         if (bad.length && process.env.MFF_AI_DEBUG_QUOTES) console.error(`[ai] debug: quotations removed: ${JSON.stringify(bad).slice(0, 2000)}`); // tests only
-        if (bad.length) {
-          let t = g.content;
-          for (const q of bad) {
-            if (/^\s*>/.test(q)) t = t.split('\n').filter(l => l !== q).join('\n');
-            else {
-              const inner = q.slice(1, -1);
-              t = t.split('\n').map(l => (l.includes(inner) ? l.split(/(?<=[.!?])(?<!\b(?:e\.g|i\.e|etc|vs|cf|approx)\.)\s+(?=[A-Z*\[])/).filter(x => !x.includes(inner)).join(' ') : l)).join('\n');
-            }
+        let t = g.content;
+        for (const q of bad) {
+          if (/^\s*>/.test(q)) t = t.split('\n').filter(l => l !== q).join('\n');
+          else {
+            // The quotation is one piece while the line is cut into sentences ("... normalization. Micrograph may ..."
+            // holds a full stop), so the sentence that holds it goes whole and no other.
+            const inner = q.slice(1, -1);
+            const PH = '\u0001quotation\u0001';
+            t = t.split('\n').map(l => (l.includes(inner) && !/^\s*(?:\||```)/.test(l) ? dropSentences(l.split(inner).join(PH), x => x.includes(PH)) : l))
+              .filter(l => l !== null).map(l => l.split(PH).join(inner)).join('\n');
           }
+        }
+        if (t !== g.content) {
           gens.set(g, 'content', t);
           gens.add(g, 'content', `\n\n(Checked by the system: ${bad.length === 1 ? 'a quotation' : `${bad.length} quotations`} not found in the pages read for this answer ${bad.length === 1 ? 'was' : 'were'} removed.)`);
           gens.flush(g);
