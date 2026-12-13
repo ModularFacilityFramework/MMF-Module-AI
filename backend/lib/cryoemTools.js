@@ -1434,7 +1434,9 @@ function exposureDiagnosis(d) {
   const good = tr.goodSample || null;
   const zero = Array.isArray(mo && mo.imageCheck) ? mo.imageCheck : [];
   const allZero = zero.filter(x => x.allZero);
-  const warn = Array.isArray(mo && mo.logWarnings) ? mo.logWarnings : [];
+  // only the numeric warnings of a diverging alignment; others (plotting and the like) are only counted
+  const allWarn = Array.isArray(mo && mo.logWarnings) ? mo.logWarnings : [];
+  const warn = allWarn.filter(w => /overflow encountered|invalid value encountered/i.test(String(w.text)));
   const pos = d.positions || {};
   const failing = list => (Array.isArray(list) ? list : []).filter(g => nf(g.failed) > 0).sort((a, b) => nf(b.failed) - nf(a.failed));
   const groups = failing(pos.groups);
@@ -1470,7 +1472,7 @@ function exposureDiagnosis(d) {
     ev.push(`Rigid trajectories of these micrographs: ${diverged.length} of ${listed.length} diverged (largest shift above ${DIVERGED_PX} px); their largest shifts ${diverged.some(t => t.nonFinite) ? 'include infinite or not-a-number values and range ' : 'range '}${range(diverged.map(t => t.maxShiftPx))} px.`
       + (good && nf(good.n) ? ` In ${n0(good.n)} random good micrographs the largest shift is ${px(good.maxShiftPx)} px (median of their largest ${px(good.medianMaxShiftPx)} px).` : ''));
   }
-  if (warn.length) ev.push(`The motion job's log: ${warn.map(w => `"${String(w.text).slice(0, 160)}"${nf(w.count) > 1 ? ` x ${n0(w.count)}` : ''}`).join('; ')} (Python prints each warning once per worker process, so there are fewer of them than bad movies).`);
+  if (warn.length) ev.push(`The motion job's log: ${warn.map(w => `"${String(w.text).slice(0, 160)}"${nf(w.count) > 1 ? ` x ${n0(w.count)}` : ''}`).join('; ')} (Python prints each warning once per worker process, so there are fewer of them than bad movies)${allWarn.length > warn.length ? `; ${allWarn.length - warn.length} other warning${allWarn.length - warn.length > 1 ? "s" : ""} not about the alignment left out` : ''}.`);
   for (const [label, list, count] of clusters) {
     const top = list[0];
     const sumF = list.reduce((n, g) => n + (nf(g.failed) || 0), 0);
