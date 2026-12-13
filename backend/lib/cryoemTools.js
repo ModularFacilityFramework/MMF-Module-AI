@@ -1538,7 +1538,18 @@ const DIAG_TOOLS = [
       const j = String(args.job || '').trim().toUpperCase();
       if (!UID_RE.test(p)) throw new Error('give the project as P<number>, e.g. P12');
       if (!JUID_RE.test(j)) throw new Error('give the job as J<number>, e.g. J165');
-      const d = await call(ctx, 'GET', `/external/cryosparc/projects/${p}/jobs/${j}/exposure-failures`, { ...(args.movies ? { params: { movies: 1 } } : {}), timeoutMs: args.movies ? 600000 : 180000 });
+      let d;
+      try {
+        d = await call(ctx, 'GET', `/external/cryosparc/projects/${p}/jobs/${j}/exposure-failures`, { ...(args.movies ? { params: { movies: 1 } } : {}), timeoutMs: args.movies ? 600000 : 180000 });
+      } catch (err) {
+        if (err.status !== 409) throw err;
+        // not a CTF or motion job: say what it is, from its own job record, and stop there
+        const det = await call(ctx, 'GET', `/external/cryosparc/projects/${p}/jobs/${j}/details`).catch(() => null);
+        const type = det && det.type ? String(det.type) : null;
+        return `NOT A CTF OR MOTION JOB: ${p} ${j}${det && det.workspace ? ` (workspace ${det.workspace})` : ''} is ${type ? `a ${type} job${det.title ? ` ("${det.title}")` : ''}, from its own cryoSPARC job record` : `not a job this check reads (${err.message})`}. `
+          + 'It has no movies or micrographs of its own, so nothing in it failed on micrographs. Say this first, in one sentence, with the project and job as given; '
+          + 'then ask which job or project the person means (another project may have a CTF job with this number). Do not explain the CTF error as if it were this job.';
+      }
       const r = exposureDiagnosis(d);
       return [`CAUSE: ${r.cause}`, 'EVIDENCE:', ...r.evidence.map(x => `- ${x}`), 'WHAT TO DO:', ...r.todo.map(x => `- ${x}`),
         'Answer in this order: the cause, the evidence (numbers), what to do. Do not call it a CTF problem when the cause above says it is not.'].join('\n');
@@ -1862,7 +1873,10 @@ const PROMPT = 'For any question about one cryoSPARC project or workspace (where
   + 'Describe the best map\'s branch from the summary\'s "Best map\'s own chain" line only, never by guessing from job numbers; other branches are side branches. '
   + 'Give the particle counts the summary names (last 2D selection, final particle set, best map); never add them up yourself. '
   + 'For files, copy the summary\'s "Best map\'s chain, files" lists job by job and name the jobs whose outputs are gone; never describe the present ones as a range ("J6 to J123") or as "everything else" or "the whole chain", since gone jobs fall inside such a range. '
-  + 'Never comment on the tool output itself (its length, a cut, what you will fetch next): call another tool if you need it, and answer.';
+  + 'Never comment on the tool output itself (its length, a cut, what you will fetch next): call another tool if you need it, and answer. '
+  + 'A job\'s type comes only from a tool result for that exact project and job (its job record): never from its number, from another project, from the question or from a skill. '
+  + 'When the job the person names is not the kind their question is about (for example micrographs or movies failing in a Select 2D job), say what it is in the first sentence, '
+  + 'once, and ask which job or project they mean; job numbers repeat across projects.';
 const SUMMARY_TOOL = 'cryosparc_project_summary';
 
 module.exports = { exposureDiagnosis, DIVERGED_PX, TOOLS, CONFIRM, plans, JOB_TYPES, pendingFor, asksForJob, PROMPT, SUMMARY_TOOL, call };
