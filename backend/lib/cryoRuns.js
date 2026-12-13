@@ -19,6 +19,10 @@ const SHARE_OF_MEDIAN = 0.2;            // ... nor one below this share of the m
 const RES_CAP_A = 25;                   // ... nor one worse than this
 const RES_FACTOR = 1.5;                 // ... or than 1.5 x the best particle class (at least best + 5 Å)
 const RES_MARGIN_A = 5;
+// When 30 % or more of the classes sit at the best resolution (the limit of the pixel size), the best measures nothing;
+// the limit is then at least 1.5 x the median particle class (P93 J171 with 100 classes, 13/12/2026: good classes at
+// 10-11.7 Å were dropped by best + 5 = 9.9 Å while 30 classes sat at 4.91 Å).
+const AT_LIMIT_SHARE = 0.3;
 const MIN_CLARITY = 2;                  // the vision model's clarity, 0-3: 2 = clear structure; a blurred or faint class is dropped
 // What the picture itself shows, measured against the job's own classes (every particle class of one job has about
 // the same size): an expert drops a class whose density is far bigger than the typical class (several particles,
@@ -29,6 +33,8 @@ const SIZE_FACTOR = 1.34;               // density area above 1.34 x the job's m
 const LOBE2_MIN = 0.25;                 // a second density at least a quarter of the main one
 const OFF_CENTRE = 0.06;                // the density's centre more than 6 % of the box from the middle
 const SMOOTH_FACTOR = 0.8;              // inner detail below 0.8 x the job's median
+const ESS_ALONE = 0.6;                  // at most 0.6 x the median: dropped on that alone (ice, carbon, an aggregate: all
+                                        // 18 such classes of P93 J171 with 50 and with 100 classes were junk by eye)
 const ESS_FACTOR = 0.8;                 // class ESS (cryoSPARC's ECA) at most 0.8 x the job's median: particles sit in it with
                                         // unusual certainty, a distinct object; dropped when the picture is also unusual:
 const ESS_SIZE = 1.1, ESS_LOBE2 = 0.1, ESS_OFF = 0.04, ESS_SMOOTH = 0.9, WEAK_FACTOR = 0.6;
@@ -207,15 +213,17 @@ function decide(classes) {
   const good = classes.filter(isParticle);
   const res = good.map(c => nnum(c.resolutionA)).filter(x => x !== null && x > 0);
   const best = res.length ? Math.min(...res) : null;
-  const resLimit = best === null ? RES_CAP_A : Math.min(RES_CAP_A, Math.max(best * RES_FACTOR, best + RES_MARGIN_A));
   const allRes = classes.map(c => nnum(c.resolutionA)).filter(x => x !== null && x > 0);
   const atBest = best === null ? 0 : allRes.filter(x => x <= best + 0.05).length;
+  const atLimit = classes.length > 0 && atBest / classes.length >= AT_LIMIT_SHARE;
+  const medGoodRes = res.length ? median(res) : null;
+  const resLimit = best === null ? RES_CAP_A : Math.min(RES_CAP_A, Math.max(best * RES_FACTOR, best + RES_MARGIN_A, atLimit && medGoodRes !== null ? medGoodRes * RES_FACTOR : 0));
   const counts = classes.filter(c => c.vision && c.vision.verdict === 'particle').map(c => nnum(c.particles)).filter(x => x !== null);
   const medCount = median(counts);
   const minParticles = Math.max(MIN_PARTICLES, medCount === null ? 0 : Math.round(SHARE_OF_MEDIAN * medCount));
   const limits = {
     resolutionA: Math.round(resLimit * 10) / 10, bestResolutionA: best, minParticles, medianParticles: medCount,
-    resolutionAtLimit: classes.length && atBest / classes.length >= 0.3 ? atBest : 0,
+    resolutionAtLimit: atLimit ? atBest : 0, medianResolutionA: medGoodRes,
     medianSize: r2(medSize), medianDetail: r2(medDetail), medianEss: r2(medEss)
   };
   const out = classes.map((c) => {
@@ -241,7 +249,8 @@ function decide(classes) {
     if (v.centred === false || (g && g.offCentre > OFF_CENTRE)) why.push(`off-centre${g && g.offCentre > OFF_CENTRE ? ` (density ${Math.round(g.offCentre * 100)} % of the box from the middle)` : ''}`);
     if (v.verdict === 'particle' && v.clarity < MIN_CLARITY) why.push(v.clarity < 1 ? 'no structure seen (clarity 0 of 3)' : `blurred or faint (clarity ${v.clarity} of 3)`);
     if (smooth !== null && smooth < SMOOTH_FACTOR) why.push(`smooth, little inner detail (${smooth.toFixed(2)} x the job's median)`);
-    if (e !== null && medEss !== null && e <= ESS_FACTOR * medEss && odd) why.push(`a distinct object (class ESS ${e.toFixed(2)}, the job's median ${medEss.toFixed(2)}) that also looks unusual`);
+    if (e !== null && medEss !== null && e <= ESS_ALONE * medEss) why.push(`a very distinct object, as ice, carbon or an aggregate (class ESS ${e.toFixed(2)}, at most ${ESS_ALONE} x the job's median ${medEss.toFixed(2)})`);
+    else if (e !== null && medEss !== null && e <= ESS_FACTOR * medEss && odd) why.push(`a distinct object (class ESS ${e.toFixed(2)}, the job's median ${medEss.toFixed(2)}) that also looks unusual`);
     if (p !== null && p < minParticles) why.push(`too few particles (${fmtInt(p)}, at least ${fmtInt(minParticles)})`);
     if (r !== null && r > resLimit) why.push(`resolution ${r.toFixed(1)} Å worse than the limit ${limits.resolutionA} Å`);
     const kept = !why.length;
@@ -302,7 +311,7 @@ function decisionsText(j) {
   return [
     `2D classes of ${j.project} ${j.job}: ${kept.length} of ${j.decisions.length} kept (${fmtInt(kParticles)} of ${fmtInt(all)} particles). `
       + `Limits: one centred particle with clear structure (vision model ${j.model}, one picture at a time), no density far bigger than the job's typical class (over ${SIZE_FACTOR} x the median area), no second density, not off-centre, not smooth, resolution at most ${j.limits.resolutionA} Å (best particle class ${j.limits.bestResolutionA === null ? '?' : `${j.limits.bestResolutionA.toFixed(1)} Å`}), at least ${fmtInt(j.limits.minParticles)} particles.`
-      + (j.limits.resolutionAtLimit ? ` ${j.limits.resolutionAtLimit} classes are at the best resolution (the limit of the pixel size), so resolution cannot rank them; the pictures decide.` : ''),
+      + (j.limits.resolutionAtLimit ? ` ${j.limits.resolutionAtLimit} classes are at the best resolution (the limit of the pixel size), so resolution cannot rank them: the limit is at least 1.5 x the median particle class${j.limits.medianResolutionA ? ` (${j.limits.medianResolutionA.toFixed(1)} Å)` : ''}, and the pictures decide.` : ''),
     ...(noCounts ? [`No class particle counts came from cryoEM${j.problems && j.problems.length ? `: ${j.problems.join('; ')}` : ''}.`] : []),
     ...j.decisions.map(x => `- class ${x.number}: ${x.reason}`)
   ].join('\n');

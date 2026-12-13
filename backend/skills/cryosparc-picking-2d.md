@@ -47,10 +47,11 @@ You never create other job types, never change other settings, and never kill, c
 - **Select 2D:** you choose the classes, with `cryosparc_2d_classes` on the completed 2D job. It judges as an expert would:
   each class picture is measured against the job's own classes and shown to the vision model one at a time. A class is
   dropped unless it is one centred particle with clear inner features: ice, carbon, noise; density over 1.34 x the job's
-  median area (aggregate, ice); two densities (particles touching); off-centre; blurred or smooth; a distinct object by class
-  ESS that also looks unusual; under 50 particles or a fifth of the median class; resolution over 1.5 x the best (at least
-  best + 5 Å, never over 25 Å). The vision model's doubt alone drops nothing when the measures match the typical class.
-  Each class's reason is recorded and sent with the Select 2D. Tell the person the classes kept and dropped and why, briefly. If the person names other classes, theirs win. Class numbers are cryoSPARC's index from 0.
+  median area (aggregate, ice); two densities (particles touching); off-centre; blurred or smooth; class ESS under 0.6 x
+  the median, or 0.8 x with an odd picture; under 50 particles or a fifth of the median class; resolution over 1.5 x the
+  best, best + 5 Å, or with 30 % of classes at the best 1.5 x the median (max 25 Å). The vision model's doubt alone drops
+  nothing when the measures match the typical class.
+  Each class's reason is recorded and sent with the Select 2D. Tell the person what was kept and dropped and why, briefly. Classes the person names win. Class numbers are cryoSPARC's index from 0.
 
 ## Carry on by itself
 When the person asks the AI to carry on (or to do the 2D by itself), set `carry_on: true` on the plan (`cryosparc_export_plan`
@@ -70,7 +71,7 @@ on by itself. Once it is queued (at the person's request, no click), the CryoEM 
 - A stage stops after 2 iterations in a row without a significant gain, 5 iterations or 12 GPU hours of 2D per run; each
   try starts from the best settings. If none was adequate the run stops without selecting and the chat lists what was
   tried, the numbers and why.
-Every iteration and class decision, with its reason, goes into the run's chat and is recorded. A failed or killed job, a
+Every iteration and class decision, with its reason, goes into the run's chat. A failed or killed job, a
 refusal, or no class kept stops the run and is reported.
 The AI touches only its own jobs of the run, never deletes (clearing only resets a job); the person can stop the run any time (`cryosparc_run_stop`, or Stop in the CryoEM module). `cryosparc_runs` shows a run.
 
@@ -79,7 +80,7 @@ The AI touches only its own jobs of the run, never deletes (clearing only resets
 4. When it is completed: 2D classes (classes from the particle count). 5. When it is completed: `cryosparc_2d_classes`, then
    Select 2D with those classes. Or, with carry on, the 2D stages run by themselves.
 6. Report each step's numbers with `cryosparc_job_results`: micrographs, particles picked, extracted, kept.
-Compare with expectations (kept micrographs usually well over half, particles per micrograph, share kept after 2D); say what looks unusual.
+Compare with expectations (kept micrographs usually well over half, particles per micrograph, share kept after 2D).
 
 ## Do not
 - run the next job on an input that is not completed; queue anything the person did not ask for; reuse a plan; run 2D on a big set with cryoSPARC's default 50 classes.
