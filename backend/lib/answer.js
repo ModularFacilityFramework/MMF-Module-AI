@@ -284,12 +284,22 @@ function dropChatter(text) {
       for (let k = i + 1; k < keep.length && !/^\s*(?:#|\**\s*Sources\b)/i.test(keep[k]); k++) if (!/https?:\/\/|\]\(/.test(keep[k])) keep[k] = '';
     }
   }
+  // The answer check's verdict on the answer ("No corrections needed to the answer above.", "The answer above stands.")
+  // is about the answer, not part of it: never shown.
+  const SELF_CHECK = new RegExp('^[*_]*(?:'
+    // "No corrections needed to the answer above." / "There is nothing to correct in my answer."
+    + '(?:there (?:is|are|were) )?(?:no|nothing)\\b[^.!?\\n]{0,40}\\b(?:correct\\w*|chang\\w*|amend\\w*|fix\\w*|updat\\w*|add\\w*)\\b[^.!?\\n]{0,40}\\b(?:the|my) (?:answer|reply)\\b'
+    // "The answer above stands." / "My answer above is correct."
+    + '|(?:the|my) (?:answer|reply)(?: given)?(?: above)? (?:stands|still (?:stands|holds)|holds|is (?:correct|unchanged|right|accurate|complete)|needs no|remains (?:correct|unchanged|valid))'
+    // "No correction is needed: the pages agree." / "Nothing to add."
+    + '|(?:no|nothing)\\s+(?:further\\s+)?(?:corrections?|amendments?|additions?|changes?)?\\s*(?:is |are )?(?:needed|necessary|required|to (?:add|correct|change|amend))\\s*(?:[:;,\\u2013\\u2014-][^.!?\\n]{0,80}\\b(?:pages?|sources?|answer|forum|guide|search\\w*)\\b[^.!?\\n]*)?[.!]?\\s*$'
+    + ')', 'i');
   // "Let me ..." / "Now I need ..." sentences anywhere (not "let me know") are narration.
   const NARR = /^(?:since you (?:did not|didn't|have not|haven't) (?:name|give|mention|provide)\b|since you (?:provided|gave|mentioned|named|asked)[^.!?]{0,120}\bI(?:'ll| will| can)\b|no (?:specific )?(?:job|project|workspace)[^.!?]{0,80}\b(?:so I|I(?:'ll| will))\b|I see (?:that )?you (?:mention|mentioned|asked|said|wrote)\b|let me(?! know)|now let me|now i need|i now have|i need to (?:check|get|find|read|look|search|load)|good\s*[—-]|great\s*[—-]|i('ll| will) (?:run|use|now|first|then|check|call|get|look|search|load|read|compute|calculate|determine|start|begin|gather|fetch|query|work out)\b)/i;
   for (let i = 0; i < keep.length; i++) {
     if (/^\s*(?:[|#]|```)/.test(keep[i])) continue;
     const parts = keep[i].split(/(?<=[.!?](?:["”')]|[*_]{1,2})?)(?<!\b(?:e\.g|i\.e|etc|vs|cf|approx)\.)\s+(?=[A-Z])/);
-    const left = parts.filter(s => !NARR.test(s.trim()) && !/^[^.!?]{0,60}\s[—–-]\s*let me(?! know)\b/i.test(s.trim()) && !/^(?:the rules continue|the skill continues)\b/i.test(s.trim()));
+    const left = parts.filter(s => !NARR.test(s.trim()) && !SELF_CHECK.test(s.trim()) && !/^[^.!?]{0,60}\s[—–-]\s*let me(?! know)\b/i.test(s.trim()) && !/^(?:the rules continue|the skill continues)\b/i.test(s.trim()));
     if (left.length !== parts.length) keep[i] = left.join(' ');
   }
   for (let i = keep.length - 1; i >= 0; i--) if (!keep[i].trim()) keep.splice(i, 1);
@@ -1155,7 +1165,7 @@ function startAnswer(coreApi, { user, root, chatId, think, limits, draft = false
         + 'for a parameter question the values (box table from cryoem_box_plan) - with the links of the pages you read, and only then your question (with ask_user). No narration; do not mention this note.)';
       const SEARCH_NUDGE = '(System note: your answer above stays as it is. Now search the cryoSPARC forum and guide with cryoem_search for this problem or choice, '
         + 'then write only the additions (no heading for them): a short "Sources" part with the links of the pages you used and what they say (quote their numbers as written; do not compute, '
-        + 'convert or compare any numbers), and a correction if a page contradicts the answer above '
+        + 'convert or compare any numbers), and a correction if a page contradicts the answer above (if nothing needs correcting, say nothing about it) '
         + '(if no job was named and you asked for one, first give the usual causes and fixes from the pages). Do not repeat the answer; no narration; do not mention this note.)';
       const handlers = {
         signal: g.abort.signal,
@@ -1264,7 +1274,9 @@ function startAnswer(coreApi, { user, root, chatId, think, limits, draft = false
             continue;
           }
         }
-        if (!r.toolCalls.length && status !== 'length' && !askOnlyNudged && !clickHandled && procSkill() && /\?/.test(g.content.slice(roundFrom)) && askOnly(g.content.slice(roundFrom))) {
+        if (!r.toolCalls.length && status !== 'length' && !askOnlyNudged && !clickHandled && procSkill() && /\?/.test(g.content.slice(roundFrom)) && askOnly(g.content.slice(roundFrom))
+          // only when nothing was answered yet: a question after a full answer (or after its sources) is no reason to answer again
+          && askOnly(g.content)) {
           askOnlyNudged = true;
           gens.flush(g);
           replaceFrom = roundFrom;
