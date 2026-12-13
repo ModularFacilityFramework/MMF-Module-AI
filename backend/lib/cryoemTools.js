@@ -116,20 +116,31 @@ function asksForJob(m) {
   return /\b(?:plan|prepare|queue|launch|submit|go ahead|do it|yes|set (?:it |this |that |one )?up)\b/i.test(t)
     || /^(?:please\s+|now\s+|ok,?\s+|okay,?\s+)?(?:run|start|pick|extract|classify|make|create|do|refine|select|export|process|import|reconstruct|re-?run|launch)\b/i.test(t)
     || /\b(?:can|could|would|will) you (?:please )?(?:run|start|pick|extract|classify|make|create|refine|select|export|process|import|reconstruct|launch)\b/i.test(t)
-    || /\b(?:i want|i'd like|i would like|please)\b[^.?!]{0,30}\b(?:run|start|export|process|refine|classify|queued?|launch)\b/i.test(t);
+    || /\b(?:i want|i'd like|i would like|please)\b[^.?!]{0,30}\b(?:run|start|export|process|refine|classify|queued?|launch)\b/i.test(t)
+    // "can you work on the 2D class jobs to get the best particle stack?", "carry on with the 2D", "go on"
+    || /\b(?:can|could|would|will) you (?:please )?(?:work on|do|try|get|handle|take care of|go on|carry on|continue|set (?:it |this |that |one )?up)\b/i.test(t)
+    || /^(?:please\s+)?(?:work on|try|get|carry on|go on|continue|proceed)\b/i.test(t);
 }
 
 // The person's own instruction to run a job or export in this chat: the newest of their last 3 messages, sent less
 // than 15 minutes ago, that asks for one (or says yes to one, or is the old "Yes, queue it" click). It is what the
 // CryoEM module checks before it queues anything (the record of lib/clicks.js, kind "instruction"); null when the
 // person asked for nothing of the kind.
-function instructionOf(ctx) {
+// An instruction queues each kind of job once: a second "Yes, queue it" (an old button) or the same request again
+// in the next answer never queues a duplicate. Kept in memory, like the plans.
+const usedInstructions = new Map(); // `${userId}|${chatId}|${at}|${kind}` -> when
+function instructionOf(ctx, kind) {
+  for (const [k, when] of usedInstructions) if (Date.now() - when > PLAN_MS * 2) usedInstructions.delete(k);
   const mine = (ctx.history || []).filter(m => m.role === 'user').slice(-3).reverse();
   for (const m of mine) {
     const at = m.at ? Date.parse(m.at) : NaN;
     if (Number.isFinite(at) && Date.now() - at > PLAN_MS) continue;
     const t = String(m.text || '').trim();
-    if (t === CONFIRM || asksForJob(m)) return { text: t.replace(/\s+/g, ' ').slice(0, 64), at: Number.isFinite(at) ? at : Date.now() };
+    if (t === CONFIRM || asksForJob(m)) {
+      const when = Number.isFinite(at) ? at : Date.now();
+      if (kind && usedInstructions.has(`${ctx.userId}|${ctx.chatId}|${when}|${kind}`)) return null;
+      return { text: t.replace(/\s+/g, ' ').slice(0, 64), at: when, key: `${ctx.userId}|${ctx.chatId}|${when}|${kind || ''}` };
+    }
   }
   return null;
 }
@@ -151,6 +162,7 @@ async function startJobPlan(ctx, id, p, instr) {
     }
     throw err;
   }
+  if (instr.key) usedInstructions.set(instr.key, Date.now());
   const j = d.job || {};
   const at = j.project && j.workspace ? page(ctx, `/browse/${j.project}-${j.workspace}-J*`) : '';
   const runText = p.carryOn ? await runStarted(ctx, d, { project: j.project || p.project, workspace: j.workspace || p.workspace }) : '';
@@ -171,6 +183,7 @@ async function startExportPlan(ctx, id, p, instr) {
     if (!/timed out|cannot be reached|ECONN|socket/i.test(err.message)) p.used = false;
     throw err;
   }
+  if (instr.key) usedInstructions.set(instr.key, Date.now());
   const e = d.export || {};
   const runText = await runStarted(ctx, d, { datasetId: e.datasetId || p.datasetId, project: e.projectUid, workspace: e.workspaceUid, diameter: p.diameter || null });
   return `QUEUED: export ${e.id || '?'} of dataset ${e.datasetId || '?'} — ${line(e.state && e.state.label, e.projectUid, e.workspaceUid)}. ${runText}`
@@ -180,8 +193,8 @@ async function startExportPlan(ctx, id, p, instr) {
 // A plan made at the person's instruction is queued at once; a refused start is said plainly, with the plan.
 async function queueNow(ctx, id, kind) {
   const p = plans.get(id);
-  const instr = instructionOf(ctx);
-  if (!p || !instr) return 'NOT QUEUED: the person did not ask to run it. Say in one sentence what it would do; they can say "run it".';
+  const instr = instructionOf(ctx, p ? (p.kind === 'job' ? `job:${p.type || ''}` : 'export') : '');
+  if (!p || !instr) return 'NOT QUEUED: no request of the person in this chat is waiting for it (none was made, or it was already queued earlier in this chat). Say so in one sentence, naming what was already queued if anything; they can say "run it" to queue another.';
   try {
     return await (kind === 'job' ? startJobPlan : startExportPlan)(ctx, id, p, instr);
   } catch (err) {
@@ -548,8 +561,8 @@ const TOOLS = [
       if (!p || p.kind === 'job' || p.userId !== ctx.userId || p.chatId !== ctx.chatId) throw new Error('there is no such plan in this chat (plans last 15 minutes and are lost when the AI restarts): make the plan again');
       if (p.used) throw new Error('this plan was already started; do not start it again');
       if (Date.now() - p.at > PLAN_MS) throw new Error('this plan is older than 15 minutes: make it again');
-      const instr = instructionOf(ctx);
-      if (!instr) throw new Error('NOT STARTED: the person did not ask for this export in this chat. Say what it would do in one sentence; they can say "run it".');
+      const instr = instructionOf(ctx, 'export');
+      if (!instr) throw new Error('NOT STARTED: no request of the person in this chat is waiting for this export (none, or it was already queued). Say so in one sentence; they can say "run it".');
       return startExportPlan(ctx, id, p, instr);
     }
   },
@@ -857,7 +870,7 @@ const JOB_TOOLS = [
       const body = { type, inputs, params, ...(args.title ? { title: String(args.title).slice(0, 120) } : {}), ...(why ? { why } : {}) };
       const d = await call(ctx, 'POST', `/external/cryosparc/projects/${p}/workspaces/${w}/job-plans`, { body });
       if (!d.planId) throw new Error(`the CryoEM module did not make a plan${(d.problems || []).length ? `: ${d.problems.join('; ')}` : ''}`);
-      plans.set(String(d.planId), { kind: 'job', userId: ctx.userId, chatId: ctx.chatId, at: Date.now(), used: false, carryOn: args.carry_on === true, project: p, workspace: w });
+      plans.set(String(d.planId), { kind: 'job', type, userId: ctx.userId, chatId: ctx.chatId, at: Date.now(), used: false, carryOn: args.carry_on === true, project: p, workspace: w });
       const queued = ctx.history ? await queueNow(ctx, String(d.planId), 'job') : 'NOT QUEUED: no chat to take the instruction from.';
       return [
         `PLAN ${d.planId} (checked by the CryoEM module): ${t.label} in ${p} ${w}`,
@@ -893,8 +906,8 @@ const JOB_TOOLS = [
       if (!p || p.kind !== 'job' || p.userId !== ctx.userId || p.chatId !== ctx.chatId) throw new Error('there is no such job plan in this chat (plans last 15 minutes and are lost when the AI restarts): make the plan again');
       if (p.used) throw new Error('this plan was already started; do not start it again');
       if (Date.now() - p.at > PLAN_MS) throw new Error('this plan is older than 15 minutes: make it again');
-      const instr = instructionOf(ctx);
-      if (!instr) throw new Error('NOT STARTED: the person did not ask for this job in this chat. Say what it would do in one sentence; they can say "run it".');
+      const instr = instructionOf(ctx, `job:${p.type || ''}`);
+      if (!instr) throw new Error('NOT STARTED: no request of the person in this chat is waiting for this job (none, or it was already queued). Say so in one sentence; they can say "run it".');
       return startJobPlan(ctx, id, p, instr);
     }
   },

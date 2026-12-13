@@ -302,9 +302,18 @@ function dropChatter(text) {
   const NARR = /^(?:since you (?:did not|didn't|have not|haven't) (?:name|give|mention|provide)\b|since you (?:provided|gave|mentioned|named|asked)[^.!?]{0,120}\bI(?:'ll| will| can)\b|no (?:specific )?(?:job|project|workspace)[^.!?]{0,80}\b(?:so I|I(?:'ll| will))\b|I see (?:that )?you (?:mention|mentioned|asked|said|wrote)\b|let me(?! know)|now let me|now i need|i now have|i need to (?:check|get|find|read|look|search|load)|good\s*[—-]|great\s*[—-]|i('ll| will) (?:run|use|now|first|then|check|call|get|look|search|load|read|compute|calculate|determine|start|begin|gather|fetch|query|work out)\b)/i;
   for (let i = 0; i < keep.length; i++) {
     if (/^\s*(?:[|#]|```)/.test(keep[i])) continue;
-    const parts = keep[i].split(/(?<=[.!?](?:["”')]|[*_]{1,2})?)(?<!\b(?:e\.g|i\.e|etc|vs|cf|approx)\.)\s+(?=[A-Z])/);
-    const left = parts.filter(s => !NARR.test(s.trim()) && !SELF_CHECK.test(s.trim()) && !/^[^.!?]{0,60}\s[—–-]\s*let me(?! know)\b/i.test(s.trim()) && !/^(?:the rules continue|the skill continues)\b/i.test(s.trim()));
-    if (left.length !== parts.length) keep[i] = left.join(' ');
+    // Line by line (a sentence never runs into the next line), and never inside a list item: "I will run a second 2D"
+    // in a plan's steps is the plan, not narration.
+    const isNarr = s => NARR.test(s.trim()) || SELF_CHECK.test(s.trim()) || /^[^.!?]{0,60}\s[—–-]\s*let me(?! know)\b/i.test(s.trim()) || /^(?:the rules continue|the skill continues)\b/i.test(s.trim());
+    const lines = keep[i].split('\n').map((line) => {
+      if (/^\s*(?:[-*+]|\d+[.)])\s/.test(line)) return line;
+      const parts = line.split(/(?<=[.!?](?:["”')]|[*_]{1,2})?)(?<!\b(?:e\.g|i\.e|etc|vs|cf|approx)\.)[ \t]+(?=[A-Z])/);
+      const left = parts.filter(x => !isNarr(x));
+      if (left.length === parts.length) return line;
+      return left.length ? left.join(' ') : null;
+    });
+    const joined = lines.filter(l => l !== null).join('\n');
+    if (joined !== keep[i]) keep[i] = joined;
   }
   for (let i = keep.length - 1; i >= 0; i--) if (!keep[i].trim()) keep.splice(i, 1);
   dropRepeats(keep);
@@ -924,6 +933,21 @@ function splitTrailingQuestion(text) {
 const DO_NUDGE = q => `(System note: you ended with a question to the person: "${q.replace(/\s+/g, ' ').slice(0, 300)}". Do not ask it. `
   + 'Settle it with your tools (look up the project, job, chain, files or records), do what the person asked and finish the answer, continuing from where you stopped. '
   + 'Only if no tool can settle it, ask it with ask_user. Never offer to do more ("Would you like me to ...?"). No narration; do not mention this note.)';
+// An offer as the answer's last paragraph, written as a statement ("If you want, I can re-run the check with the raw
+// movies.", "Let me know if you'd like me to ...", "I can also ... if you like."): the person tells the AI what to do.
+// Only a one-sentence closing paragraph after a full answer; a "you can ..." advice to the person stays.
+const CLOSING_OFFER = /^(?:if you(?:'d)? (?:want|like|wish|prefer)\b[^.!?]{0,40}\b(?:I|we) (?:can|could|will)\b|(?:just )?let me know (?:if|whether|when)\b|(?:I|we) (?:can|could) also\b[^.!?]*\bif you (?:want|like|wish)\b|(?:I'm|I am) happy to\b|feel free to ask\b)/i;
+function dropClosingOffer(text) {
+  const paras = String(text || '').trimEnd().split(/\n{2,}/);
+  if (paras.length < 2) return text;
+  const last = paras[paras.length - 1].trim();
+  if (/\n/.test(last) || /^(?:[-*+]|\d+[.)]|#|\|)/.test(last) || last.length > 300) return text;
+  if (last.split(/(?<=[.!])\s+(?=[A-Z])/).length > 1 || !CLOSING_OFFER.test(last)) return text;
+  if (paras.slice(0, -1).join('\n\n').length < 200) return text;
+  return paras.slice(0, -1).join('\n\n');
+}
+// Failed movies or micrographs: the question the backend diagnoses itself.
+const FAIL_Q = /\b(?:fail\w*|incomplete|insufficient signal|blank|lost|missing|rejected)\b[^.?!\n]{0,80}\b(?:movies?|micrographs?|exposures?)\b|\b(?:movies?|micrographs?|exposures?)\b[^.?!\n]{0,80}\b(?:fail\w*|incomplete|blank|lost|missing)\b|psa_trim|invalid scale value/i;
 // An offer to do more at the very end ("Would you like me to look at the CTF job?"): the answer is complete without it.
 const OFFER_RE = /^[*_]*(?:would you like(?: me)? to|do you want(?: me)? to|shall i|should i|want me to|can i (?:also )?(?:help|look|check|run)|if you(?:'d| would) like,? i can|let me know if you(?:'d| would) like)\b/i;
 const DEFAULT_SYSTEM = 'You are a helpful assistant for the members of a research facility. Answer clearly and say when you are not sure. Format answers in Markdown.';
@@ -1183,7 +1207,8 @@ function startAnswer(coreApi, { user, root, chatId, think, limits, draft = false
             { role: 'tool', tool_call_id: 'call_click', content: text }];
           clickHandled = true;
         } else {
-          const note = `\n\n(System note: no plan made by a plan tool is waiting for this click in this chat (none was made, it was used, or it is older than 15 minutes), so NOTHING was started. Say so plainly, then make the plan with the plan tool if the person's wish is clear, or ask.)`;
+          const note = '\n\n(System note: the person clicked an old "Yes, queue it" button. Nothing is waiting for it: jobs are queued as soon as the person asks, '
+            + 'and anything they asked for earlier in this chat was already queued then (see above). Say that in one or two sentences, naming what was queued; do not plan or start anything again.)';
           const lastUser = [...body.messages].reverse().find(m => m.role === 'user');
           if (lastUser && typeof lastUser.content === 'string') lastUser.content += note;
           else if (lastUser && Array.isArray(lastUser.content)) lastUser.content.push({ type: 'text', text: note });
@@ -1231,6 +1256,29 @@ function startAnswer(coreApi, { user, root, chatId, think, limits, draft = false
             if (lastUser && typeof lastUser.content === 'string') lastUser.content += note;
             else if (lastUser && Array.isArray(lastUser.content)) lastUser.content.push({ type: 'text', text: note });
           }
+        }
+      }
+
+      // A question about failed movies or micrographs in a named job ("P95 J165 has some failed movies why?"): the backend
+      // runs cryosparc_exposure_failures itself before the model writes. When the job named is not a CTF or motion job,
+      // the tool finds the CTF jobs upstream and in the project and diagnoses the one that failed, so the answer is built
+      // on that diagnosis and never asks which job was meant (the user's rule, 13/12/2026).
+      if (body.tools && !started && !clickHandled && !provRun.length && FAIL_Q.test(String(question || ''))
+        && available.some(t => t.definition && t.definition.name === 'cryosparc_exposure_failures')) {
+        const pm = /\bP(\d{1,6})\b/i.exec(question || '');
+        const jm = /\bJ(\d{1,7})\b/i.exec(question || '');
+        if (pm && jm) {
+          const args = JSON.stringify({ project: `P${pm[1]}`, job: `J${jm[1]}` });
+          const res = await tools.call(available, 'cryosparc_exposure_failures', args, toolCtx());
+          logTool('cryosparc_exposure_failures', res);
+          gens.tool(g, { fn: 'cryosparc_exposure_failures', call: args, name: res.label || 'cryosparc_exposure_failures', args, ok: res.ok, result: res.text.slice(0, 600) });
+          const note = `(Run by the system because the question is about failed movies or micrographs in P${pm[1]} J${jm[1]}. Answer from this result: `
+            + 'if the job named is not the one that failed, say so in one sentence and answer about the job that did; the cause, the evidence with its numbers, what to do. '
+            + 'Do not call this tool again for the same job, and do not ask which job was meant.)';
+          body.messages = [...body.messages,
+            { role: 'assistant', content: '', tool_calls: [{ id: 'call_fail_0', type: 'function', function: { name: 'cryosparc_exposure_failures', arguments: args } }] },
+            { role: 'tool', tool_call_id: 'call_fail_0', content: `${res.text}\n\n${note}` }];
+          provRun = [{ id: 'call_fail_0', fn: 'cryosparc_exposure_failures', args, res }];
         }
       }
 
@@ -1549,7 +1597,11 @@ function startAnswer(coreApi, { user, root, chatId, think, limits, draft = false
       // An offer to do more at the end ("Would you like me to ...?") goes: the person tells the AI what to do.
       if (g.content && status !== 'length' && !(g.ask && g.ask.question)) {
         const sp = splitTrailingQuestion(g.content);
-        if (sp.question && sp.kept.trim() && sp.question.split(/(?<=\?)\s+/).every(x => OFFER_RE.test(x.trim()))) gens.set(g, 'content', sp.kept.trim());
+        // after a full answer, also a request for the job it already looked up ("could you check the job number?")
+        const askBack = x => /\b(?:which|what) (?:job|project|workspace|dataset)\b|\bjob (?:number|uid|id)\b|\b(?:could|can|would) you (?:please )?(?:check|confirm|tell|share|give|send|paste|name)\b/i.test(x);
+        if (sp.question && sp.kept.trim() && sp.question.split(/(?<=\?)\s+/).every(x => OFFER_RE.test(x.trim()) || (sp.kept.length > 600 && g.tools.some(t => t.ok && /^cryosparc_/.test(t.fn)) && askBack(x)))) gens.set(g, 'content', sp.kept.trim());
+        const off = dropClosingOffer(g.content);
+        if (off !== g.content) gens.set(g, 'content', off);
       }
       // A cryoSPARC plan is queued by its plan tool at the person's instruction: no click is offered (user, 13/12/2026).
       // Links no tool returned in this chat are made up: removed, and the person is told.
@@ -1715,7 +1767,9 @@ function startAnswer(coreApi, { user, root, chatId, think, limits, draft = false
         gens.flush(g);
       }
       // The verdicts the system ran for this question, as they are, under the answer.
-      if (provRun.length && g.content) { gens.add(g, 'content', verdictSummary(provRun)); gens.flush(g); }
+      // The microscope and camera verdicts are listed under the answer (the failed-micrograph diagnosis is the answer itself).
+      const verdicts = provRun.filter(x => x.fn === 'cryoem_microscope' || x.fn === 'cryoem_camera');
+      if (verdicts.length && g.content) { gens.add(g, 'content', verdictSummary(verdicts)); gens.flush(g); }
       if (pol.guard && g.content && !blockedBy) {
         const r = await checkAnswer('answer');
         safetyMs.answer = r.ms;
@@ -1768,4 +1822,4 @@ function startAnswer(coreApi, { user, root, chatId, think, limits, draft = false
   return created;
 }
 
-module.exports = { splitTrailingQuestion, OFFER_RE, goneRanges, startAnswer, requireReady, DEFAULT_SYSTEM, dateLine, askOf, endsWithQuestion, scopesVerified, scopesUnverified, numberProblems, knownPixels, dropChatter, unknownLinks, stripLinks, unreadQuotes, fixResolutionWords, hideToolNames, unsourcedClaims, noCropClaims, dropToolEcho, adminFixesOut, leakedLists, namedJob, renumber };
+module.exports = { dropClosingOffer, splitTrailingQuestion, OFFER_RE, goneRanges, startAnswer, requireReady, DEFAULT_SYSTEM, dateLine, askOf, endsWithQuestion, scopesVerified, scopesUnverified, numberProblems, knownPixels, dropChatter, unknownLinks, stripLinks, unreadQuotes, fixResolutionWords, hideToolNames, unsourcedClaims, noCropClaims, dropToolEcho, adminFixesOut, leakedLists, namedJob, renumber };
