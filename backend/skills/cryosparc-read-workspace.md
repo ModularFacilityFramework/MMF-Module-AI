@@ -40,10 +40,10 @@ examples:
 4. **Files still on disk**: a job whose outputs are gone (cleared or deleted) keeps its record and its numbers, but it
    cannot be an input to a new job until it is run again (cryoSPARC can re-run it from its own inputs, if those are
    still present). A job with its outputs present can be used directly. Say which jobs of the main chain are usable
-   as starting points. A job is "cleared" only when the summary says CLEARED: its own record shows it ran (a queued,
-   started or cleared date, or outputs it had) and its results are gone. A job the summary says was NEVER RUN was never
-   run: say so, never "cleared". One whose run is not recorded: say only that it has no results. Never call a job
-   cleared from its status ("building") or from later jobs built from it. "Passthrough files gone" means
+   as starting points. A job is "cleared" only when the summary says CLEARED: its own record shows it ran (a date, a
+   completion or outputs it had) and its results are gone. For a job the summary marks NO RECORD THAT IT COMPLETED,
+   say exactly that (it may never have run, or failed and been cleared): never "never run", never "cleared". One whose run is not recorded: say only
+   that it has no results. Never call a job cleared from its status ("building") or from later jobs built from it. "Passthrough files gone" means
    the job's own outputs are there but the fields it carried over from its inputs are not: say so when that job is a
    proposed starting point, as cryoSPARC may lack those fields. Say also that a cleared early job (import, motion) means later jobs must be rebuilt from the movies if
    their own outputs go too.

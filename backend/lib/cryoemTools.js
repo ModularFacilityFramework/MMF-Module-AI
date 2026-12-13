@@ -1583,15 +1583,16 @@ function filesText(f) {
 const clearedExtract = j => Boolean(/extract/i.test(String(j.type || '')) && j.files && j.files.checked && j.files.folder && j.files.mrcFiles === 0);
 const noResults = j => Boolean(j.files && j.files.checked && j.files.noResultFiles);
 const done = j => /^completed$/i.test(String(j.status || ''));
-// Whether a job with no result files ran once and was cleared, or never ran (the user's rule): cleared only when its
-// own record shows a run or a clearing - a queued, started, ended or cleared date, or outputs it had - never from its
-// status ("building") or from later jobs built from it. A job whose record gives none of these fields (an older
-// CryoEM) is "not recorded", never cleared.
-const RUN_DATES = ['queuedAt', 'startedAt', 'completedAt', 'endedAt', 'clearedAt'];
+// Whether a job with no result files ran once and was cleared (the user's rule): only when its own record shows a run -
+// a queued, started, ended or stopped date, a completion count or outputs it had (CryoEM 0.1.170) - never from its
+// status ("building") or from later jobs built from it. Clearing empties the dates and outputs but keeps the completion
+// count, so a job with none of these never completed: never run, or failed or killed and then cleared (which leaves
+// nothing either). A record without these fields (an older CryoEM) is "not recorded", never cleared.
+const RUN_FIELDS = ['queuedAt', 'startedAt', 'endedAt', 'stoppedAt', 'completedAt', 'clearedAt', 'completedCount', 'outputItems', 'hadOutputs'];
 function runRecordOf(j) {
-  const known = RUN_DATES.some(k => k in j) || 'hadOutputs' in j || 'outputItems' in j;
-  if (!known) return 'unknown';
-  const ran = RUN_DATES.some(k => j[k]) || j.hadOutputs === true || Number(j.outputItems) > 0;
+  if (!RUN_FIELDS.some(k => k in j)) return 'unknown';
+  const ran = ['queuedAt', 'startedAt', 'endedAt', 'stoppedAt', 'completedAt', 'clearedAt'].some(k => j[k])
+    || Number(j.completedCount) > 0 || Number(j.outputItems) > 0 || j.hadOutputs === true;
   return ran ? 'cleared' : 'never';
 }
 // The jobs with no result files, by what their record says: { cleared, never, unknown } (Sets of job uids).
@@ -1605,7 +1606,7 @@ const passGone = j => Boolean(j.files && j.files.checked && Array.isArray(j.file
 const fscText2 = f => L(`GSFSC 0.143 loose ${resA(f.looseA, f.looseAboveToNyquist, f.nyquistA) || '-'}`, `no mask ${resA(f.noMaskA, f.noMaskAboveToNyquist, f.nyquistA) || '-'}`,
   f.nyquistA && `Nyquist ${num(f.nyquistA)} Å`, f.cfar !== null && f.cfar !== undefined && `cFAR ${num(f.cfar)}`, f.boxPx && `box ${f.boxPx} px`, f.pixelA && `${num(f.pixelA, 3)} Å/px`);
 const noResultText = (j, k) => (k.cleared.has(j.uid) ? 'CLEARED (its record shows it ran; its results are gone)'
-  : k.never.has(j.uid) ? 'NEVER RUN (no queued, started or cleared date and no outputs in its record)'
+  : k.never.has(j.uid) ? 'NO RECORD THAT IT COMPLETED (never run, or failed or killed and then cleared)'
   : 'no results (whether it ever ran is not recorded)');
 function summaryJobLine(j, cleared) {
   if (noResults(j)) return L(j.uid, j.type, j.title && `"${j.title}"`, j.status, noResultText(j, cleared));
@@ -1667,7 +1668,7 @@ function summaryHead(s, cleared) {
     best ? `Best map (best loose-mask GSFSC at 0.143): ${best.uid} ${best.type}: ${fscText2(best.fsc)}.` : 'No map with a GSFSC resolution in this workspace.',
     above.length ? `No resolution at 0.143 (the loose-mask FSC stays above 0.143 up to Nyquist: the pixel size limits the map, or the mask inflates the FSC; compare the no-mask value): ${above.map(j => `${j.uid} (${fscText2(j.fsc)})`).join('; ')}.` : '',
     lowCfar.length ? `cFAR below 0.5 (orientation): ${lowCfar.map(j => `${j.uid} ${num(j.fsc.cfar)}`).join(', ')}.` : '',
-    `Files: cleared (ran, results gone): ${ids(clearedJobs)}. Completed with outputs gone: ${ids(gone)}. Completed with outputs present: ${ids(present)}. Never run (no run in their record): ${ids(never)}.`
+    `Files: cleared (ran, results gone): ${ids(clearedJobs)}. Completed with outputs gone: ${ids(gone)}. Completed with outputs present: ${ids(present)}. No record that they completed (never run, or failed or killed and then cleared): ${ids(never)}.`
       + (notRecorded.length ? ` No results, whether they ever ran is not recorded (never call them cleared): ${ids(notRecorded)}.` : '')
       + (unchecked.length ? ` Files not checked: ${ids(unchecked)}${unchecked[0].files.why ? ` (${unchecked[0].files.why})` : ''}.` : ''),
     pass.length ? `Passthrough files gone (the job's own outputs are there, the fields carried over from its inputs are not): ${pass.map(j => `${j.uid} (${j.files.passthroughGone.join(', ')})`).join(', ')}.` : '',
@@ -1860,7 +1861,7 @@ TOOLS.push({
     for (const i of c.imports || []) {
       const j = jobs.find(x => x.uid === i.job);
       const counts = j && Object.entries(j.counts || {}).filter(([, v]) => Number(v) !== 0);
-      if (j && i.dataset) out.push(`Import ${j.uid} of dataset ${i.dataset.id}: ${counts.length ? counts.map(([k, v]) => `${k} ${big(v)}`).join(', ') : noResults(j) ? (cleared.cleared.has(j.uid) ? 'cleared, so its movie count is no longer recorded' : cleared.never.has(j.uid) ? 'never run, so it has no movie count' : 'no results (whether it ran is not recorded)') : 'no counts recorded'}`);
+      if (j && i.dataset) out.push(`Import ${j.uid} of dataset ${i.dataset.id}: ${counts.length ? counts.map(([k, v]) => `${k} ${big(v)}`).join(', ') : noResults(j) ? (cleared.cleared.has(j.uid) ? 'cleared, so its movie count is no longer recorded' : cleared.never.has(j.uid) ? 'no record that it completed, so it has no movie count' : 'no results (whether it ran is not recorded)') : 'no counts recorded'}`);
     }
     const ws = s.workspace && typeof s.workspace === 'object' ? L(s.workspace.uid, s.workspace.title && `"${s.workspace.title}"`) : (s.workspace || w);
     const unknown = jobs.some(j => j.defaultsKnown === false);
@@ -1878,7 +1879,7 @@ const PROMPT = 'For any question about one cryoSPARC project or workspace (where
   + 'kind of question rather than another cryoSPARC skill. Answer in this order: where (MFF project, MFF owner and whether it is validated, folder, datasets), '
   + 'what was done (exposures, picks, particles kept), best map (loose and no mask, Nyquist, cFAR), problems (low cFAR, a curve that never drops below 0.143), '
   + 'files (cleared, outputs gone, outputs present). Call a job cleared only when the summary says CLEARED (its record shows it ran): say its results are gone, never that it is stale or still building. '
-  + 'A job the summary says was NEVER RUN was never run: say so, never that it was cleared; one whose run is not recorded: say only that it has no results. Never call a job cleared from its status ("building") alone. '
+  + 'For a job the summary marks NO RECORD THAT IT COMPLETED, say exactly that (never "never run", never "cleared" or "results gone"); one whose run is not recorded: say only that it has no results. Never call a job cleared from its status ("building") alone. '
   + 'Describe the best map\'s branch from the summary\'s "Best map\'s own chain" line only, never by guessing from job numbers; other branches are side branches. '
   + 'Give the particle counts the summary names (last 2D selection, final particle set, best map); never add them up yourself. '
   + 'For files, copy the summary\'s "Best map\'s chain, files" lists job by job and name the jobs whose outputs are gone; never describe the present ones as a range ("J6 to J123") or as "everything else" or "the whole chain", since gone jobs fall inside such a range. '

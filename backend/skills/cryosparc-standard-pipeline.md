@@ -62,7 +62,7 @@ Only for a bare list, without that summary:
 2. `cryosparc_jobs` with the project: its workspaces; with a workspace too: its jobs and their states
    (building, queued, launched, started, running, waiting = waits for a person, completed, failed, killed).
    A job that ran and whose results were cleared also shows "building", and so does one that was never run: "building"
-   alone never means cleared. Only a record with a queued, started or cleared date, or outputs, shows that it ran.
+   alone never means cleared. Only a record with a date, a completion or outputs shows that it ran.
 Answer with what they return, and the cryoSPARC link (`/browse/P12-W*`). Never look for projects, workspaces or jobs
 in a database (no queries on the CryoEM module's cryoem_* tables) or in the docs; if a tool above is not switched on, say so.
 
