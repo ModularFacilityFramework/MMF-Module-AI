@@ -8,7 +8,8 @@
 //                            no turn, no frame, no instrument action. -> { ok, asUser, level, skill, model, ... } or
 //                            { ok: false, status, code, message } (the code the instrument would get).
 //   POST <api>/ai/test/cryo-classes { asUser, project, job }  judges a completed 2D Classification's classes as asUser
-//                            (vision model and numbers), queues nothing -> { decisions: [...], keep, limits, text }
+//                            (vision model and numbers), queues nothing -> { decisions: [...], keep, limits, cryoem: {particles, problems}
+//                            as cryoEM's class route sent them, text }
 //   POST <api>/ai/test/cryo-event   { asUser, runId, project, workspace, step: {n, kind, job, status, jobs?} }
 //                            hands the AI a run event exactly as the CryoEM module's wake-up does (the AI then acts on
 //                            that run: it may queue Select 2D or 2D in it) -> { stored, duplicate }
@@ -120,7 +121,7 @@ module.exports = function buildTestRouter(coreApi) {
     const b = req.body || {};
     const user = await testUser(req, b);
     const j = await cryoRuns.judge(coreApi, user.id, uidOk(b.project, /^P\d{1,6}$/, 'project'), uidOk(b.job, /^J\d{1,7}$/, 'job'));
-    return { asUser: user.username, model: j.model, project: j.project, job: j.job, keep: j.decisions.filter(x => x.kept).map(x => x.number), limits: j.limits, decisions: j.decisions, text: cryoRuns.decisionsText(j) };
+    return { asUser: user.username, model: j.model, project: j.project, job: j.job, keep: j.decisions.filter(x => x.kept).map(x => x.number), limits: j.limits, cryoem: { particles: j.particles, problems: j.problems }, decisions: j.decisions, text: cryoRuns.decisionsText(j) };
   })().then(out => res.json(out)).catch(err => reply(res, err.status ? err : Object.assign(new TestError(502, err.code || 'failed', err.message)))));
   router.post('/test/cryo-event', testOnly, (req, res) => (async () => {
     const b = req.body || {};

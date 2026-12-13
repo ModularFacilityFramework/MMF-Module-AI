@@ -172,7 +172,9 @@ async function judge(coreApi, userId, project, job, { lenient = false } = {}) {
     for (const [n, v] of got) seen.set(n, v);
   }
   const { decisions, limits } = decide(classes.map(c => ({ ...c, vision: seen.get(c.number) || (c.png ? { verdict: 'unclear', clarity: 0, note: 'the vision model gave no answer' } : { verdict: 'unclear', clarity: 0, note: 'no image' }) })), { lenient });
-  return { project: d.project || project, job: d.uid || job, workspace: d.workspace || null, decisions, limits, model: o.keyword };
+  // cryoEM's own account of the counts (the total it read and why a count failed), kept as received
+  const problems = Array.isArray(d.problems) ? d.problems.map(String) : [];
+  return { project: d.project || project, job: d.uid || job, workspace: d.workspace || null, decisions, limits, model: o.keyword, particles: d.particles === undefined ? null : d.particles, problems };
 }
 
 async function saveDecisions(pool, userId, runId, j) {
@@ -185,11 +187,13 @@ async function saveDecisions(pool, userId, runId, j) {
 
 function decisionsText(j) {
   const kept = j.decisions.filter(x => x.kept);
-  const kParticles = kept.reduce((n, x) => n + (x.particles || 0), 0);
-  const all = j.decisions.reduce((n, x) => n + (x.particles || 0), 0);
+  const noCounts = j.decisions.length > 0 && j.decisions.every(x => x.particles === null);
+  const kParticles = noCounts ? null : kept.reduce((n, x) => n + (x.particles || 0), 0);
+  const all = noCounts ? null : j.decisions.reduce((n, x) => n + (x.particles || 0), 0);
   return [
     `2D classes of ${j.project} ${j.job}: ${kept.length} of ${j.decisions.length} kept (${fmtInt(kParticles)} of ${fmtInt(all)} particles). `
       + `Limits: a real particle with clear structure (vision model ${j.model}; one seen only faintly needs ${j.limits.faintResolutionA === null ? 'a known resolution' : `${j.limits.faintResolutionA} Å or better`}), resolution at most ${j.limits.resolutionA} Å (best particle class ${j.limits.bestResolutionA === null ? '?' : `${j.limits.bestResolutionA.toFixed(1)} Å`}), at least ${fmtInt(j.limits.minParticles)} particles.`,
+    ...(noCounts ? [`No class particle counts came from cryoEM${j.problems && j.problems.length ? `: ${j.problems.join('; ')}` : ''}.`] : []),
     ...j.decisions.map(x => `- class ${x.number}: ${x.reason}`)
   ].join('\n');
 }
