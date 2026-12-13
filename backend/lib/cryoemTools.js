@@ -1394,6 +1394,29 @@ const names = (list, max = 6) => (list.length > max ? `${list.slice(0, max).join
 const med = (xs) => { const v = xs.map(nf).filter(x => x !== null).sort((a, b) => a - b); return v.length ? (v.length % 2 ? v[(v.length - 1) / 2] : (v[v.length / 2 - 1] + v[v.length / 2]) / 2) : null; };
 const range = (xs) => { const v = xs.map(nf).filter(x => x !== null); return v.length ? `${px(Math.min(...v))}-${px(Math.max(...v))}` : '?'; };
 
+// The raw frames' signs from the mean counts per frame: a last frame much brighter than the rest (seen in some
+// recordings) is left out; rise = mean of the last 10 frames over the first 10, minus 1; step = median frame-to-frame
+// change of the mean.
+const RISE = 0.02;
+function frameSigns(m) {
+  let f = (Array.isArray(m.frameMeans) ? m.frameMeans : []).map(nf).filter(x => x !== null);
+  let droppedLast = false;
+  if (f.length > 3) {
+    const rest = med(f.slice(0, -1));
+    if (rest > 0 && f[f.length - 1] > 1.3 * rest) { f = f.slice(0, -1); droppedLast = true; }
+  }
+  if (f.length < 4) {
+    const a = nf(m.rateStart);
+    const b = nf(m.rateEnd);
+    return { rise: a && b !== null ? b / a - 1 : null, step: nf(m.meanStep), droppedLast };
+  }
+  const k = Math.min(10, Math.floor(f.length / 2));
+  const mean = xs => xs.reduce((x, y) => x + y, 0) / xs.length;
+  const a = mean(f.slice(0, k));
+  const b = mean(f.slice(-k));
+  return { rise: a > 0 ? b / a - 1 : null, step: med(f.slice(1).map((x, i) => Math.abs(x - f[i]))), droppedLast };
+}
+
 function exposureDiagnosis(d) {
   const ctf = d.ctf || null;
   const mo = d.motion || null;
@@ -1412,7 +1435,12 @@ function exposureDiagnosis(d) {
   const zero = Array.isArray(mo && mo.imageCheck) ? mo.imageCheck : [];
   const allZero = zero.filter(x => x.allZero);
   const warn = Array.isArray(mo && mo.logWarnings) ? mo.logWarnings : [];
-  const groups = (d.positions && Array.isArray(d.positions.groups) ? d.positions.groups : []).filter(g => nf(g.failed) > 0);
+  const pos = d.positions || {};
+  const failing = list => (Array.isArray(list) ? list : []).filter(g => nf(g.failed) > 0).sort((a, b) => nf(b.failed) - nf(a.failed));
+  const groups = failing(pos.groups);
+  const squares = failing(pos.gridSquares);
+  // a split into one group says nothing
+  const clusters = [['acquisition position', groups, nf(pos.groupCount)], ['grid square', squares, nf(pos.gridSquareCount)]].filter(([, l, c]) => l.length && c !== 1);
   const movies = Array.isArray(d.movies) ? d.movies : [];
   const bad = movies.filter(m => m.bad);
   const ok = movies.filter(m => !m.bad);
@@ -1443,16 +1471,25 @@ function exposureDiagnosis(d) {
       + (good && nf(good.n) ? ` In ${n0(good.n)} random good micrographs the largest shift is ${px(good.maxShiftPx)} px (median of their largest ${px(good.medianMaxShiftPx)} px).` : ''));
   }
   if (warn.length) ev.push(`The motion job's log: ${warn.map(w => `"${String(w.text).slice(0, 160)}"${nf(w.count) > 1 ? ` x ${n0(w.count)}` : ''}`).join('; ')} (Python prints each warning once per worker process, so there are fewer of them than bad movies).`);
-  if (groups.length) {
-    const top = groups[0];
-    const sumF = groups.reduce((n, g) => n + (nf(g.failed) || 0), 0);
-    const nGroups = nf(d.positions.total) ?? (d.positions.groups || []).length;
-    if (groups.length === 1) ev.push(`All ${n0(top.failed)} come from one acquisition position, ${top.key}: ${n0(top.failed)} of the ${n0(top.total)} movies there, none of the others${nGroups ? ` (${n0(nGroups)} positions or squares in all)` : ''}.`);
-    else ev.push(`By acquisition position or grid square: ${groups.slice(0, 5).map(g => `${g.key} ${n0(g.failed)} of ${n0(g.total)}`).join('; ')}${sumF && nf(top.failed) / sumF >= 0.5 ? ` (most in ${top.key})` : ''}.`);
+  for (const [label, list, count] of clusters) {
+    const top = list[0];
+    const sumF = list.reduce((n, g) => n + (nf(g.failed) || 0), 0);
+    if (list.length === 1) ev.push(`All ${n0(top.failed)} come from one ${label}, ${top.key}: ${n0(top.failed)} of the ${n0(top.total)} movies there, none at the other ${count !== null ? n0(count - 1) : ''} ${label}s.`.replace(/ {2}/g, ' '));
+    else ev.push(`By ${label}${count !== null ? ` (${n0(count)} in all)` : ''}: ${list.slice(0, 5).map(g => `${g.key} ${n0(g.failed)} of ${n0(g.total)}`).join('; ')}${sumF && nf(top.failed) / sumF >= 0.5 ? ` (most in ${top.key})` : ''}.`);
   }
   if (bad.length && ok.length) {
-    const rise = bad.filter(m => nf(m.rateStart) !== null && nf(m.rateEnd) !== null && nf(m.rateEnd) > nf(m.rateStart));
-    ev.push(`Raw frames (binned), ${bad.length} failing vs ${ok.length} good movies: frame-to-frame step of the mean ${range(bad.map(m => m.meanStep))} vs ${range(ok.map(m => m.meanStep))} counts/px (median ${px(med(bad.map(m => m.meanStep)))} vs ${px(med(ok.map(m => m.meanStep)))}); the count rate rises during the exposure in ${rise.length} of ${bad.length} failing ones; the shift between the first and the last frames: ${range(bad.map(m => Math.abs(nf(m.driftPeakPx) || 0)))} px (peak SNR ${range(bad.map(m => m.peakSnr))}) vs ${range(ok.map(m => Math.abs(nf(m.driftPeakPx) || 0)))} px (peak SNR ${range(ok.map(m => m.peakSnr))}) in the good ones.`);
+    const fb = bad.map(frameSigns);
+    const fg = ok.map(frameSigns);
+    const dropped = [...fb, ...fg].filter(x => x.droppedLast).length;
+    const riseB = fb.filter(x => x.rise !== null && x.rise > RISE).length;
+    const riseG = fg.filter(x => x.rise !== null && x.rise > RISE).length;
+    const pc = v => (v === null ? '?' : `${v >= 0 ? '+' : ''}${(100 * v).toFixed(1)} %`);
+    const atZero = list => list.filter(m => nf(m.driftPeakPx) !== null && nf(m.driftPeakPx) <= 2).length;
+    ev.push(`Raw frames (binned), ${bad.length} failing vs ${ok.length} good movies${dropped ? ` (a last frame much brighter than the rest, a recording artefact, left out in ${dropped} of ${bad.length + ok.length})` : ''}: `
+      + `count rate from the first to the last 10 frames ${pc(med(fb.map(x => x.rise)))} (median) in the failing ones vs ${pc(med(fg.map(x => x.rise)))} in the good ones; it rises by more than ${(100 * RISE).toFixed(0)} % in ${riseB} of ${bad.length} failing and ${riseG} of ${ok.length} good movies; `
+      + `the shift between the sums of the first and the last 10 frames is ${range(bad.map(m => m.driftPeakPx))} px (peak SNR ${range(bad.map(m => m.peakSnr))}) in the failing ones, ${range(ok.map(m => m.driftPeakPx))} px (peak SNR ${range(ok.map(m => m.peakSnr))}) in the good ones (${atZero(bad)} of ${bad.length} failing and ${atZero(ok)} of ${ok.length} good peak at 0-2 px); `
+      + `frame-to-frame step of the mean ${px(med(fb.map(x => x.step)))} vs ${px(med(fg.map(x => x.step)))} counts/px (median; this alone does not tell failing from good movies). `
+      + 'These signs support the diagnosis; the blank images and diverged trajectories decide it.');
   }
   if ((d.problems || []).length) ev.push(`Not available: ${d.problems.join('; ')}`);
 
@@ -1460,7 +1497,8 @@ function exposureDiagnosis(d) {
   const todo = [];
   if (blankCase) {
     todo.push(ctf ? `Downstream is safe: the failed micrographs stay in the "incomplete" output and go no further${total ? `; the loss is ${pctOf(nFailed, total)}` : ''}.` : 'Before CTF: these micrographs will fail CTF estimation; leaving them out loses nothing usable.');
-    if (groups.length === 1 || (groups.length && nf(groups[0].failed) >= 0.5 * groups.reduce((n, g) => n + (nf(g.failed) || 0), 0))) todo.push(`They cluster on ${groups[0].key}: a collection problem at that position of the hole template or that square (for example near the hole edge, the ice or the beam changing during the exposure). Check it at the next collection.`);
+    const hot = clusters.filter(([, l]) => nf(l[0].failed) >= 3 && nf(l[0].failed) >= 0.5 * l.reduce((n, g) => n + (nf(g.failed) || 0), 0));
+    if (hot.length) todo.push(`They cluster on ${hot.map(([label, l]) => `${label} ${l[0].key}`).join(' and ')}: a collection problem at that position of the hole template or that square (for example near the hole edge, the ice or the beam changing during the exposure). Check it at the next collection.`);
     else todo.push('If many fail, check whether they cluster on one EPU acquisition position or grid square (then it is a template or position problem to fix at collection).');
     todo.push('To avoid the CTF errors, take the blank micrographs (vmax = 0 after motion correction) out before CTF: Exposure Sets Tool or Manually Curate Exposures.');
     todo.push('Re-running Patch Motion on only those exposures is optional; whether it recovers them is not known.');
@@ -1488,7 +1526,7 @@ const DIAG_TOOLS = [
       parameters: { type: 'object', properties: {
         project: { type: 'string', description: 'Project uid, e.g. P12' },
         job: { type: 'string', description: 'The CTF job, or the motion job for the check before CTF, e.g. J165' },
-        movies: { type: 'boolean', description: 'Also read the raw movies of the failing micrographs and of as many good ones (up to a minute). Use it when the motion alignment diverged, to say why.' }
+        movies: { type: 'boolean', description: 'Also read the raw movies (TIFF or MRC; not EER) of the failing micrographs and of as many good ones (about half a minute, up to a few). Use it when the motion alignment diverged, to say why.' }
       }, required: ['project', 'job'] }
     },
     labelFor: a => `Why micrographs fail CTF in ${a.project} ${a.job}${a.movies ? ' (with the raw movies)' : ''}`,
@@ -1498,7 +1536,7 @@ const DIAG_TOOLS = [
       const j = String(args.job || '').trim().toUpperCase();
       if (!UID_RE.test(p)) throw new Error('give the project as P<number>, e.g. P12');
       if (!JUID_RE.test(j)) throw new Error('give the job as J<number>, e.g. J165');
-      const d = await call(ctx, 'GET', `/external/cryosparc/projects/${p}/jobs/${j}/exposure-failures`, { ...(args.movies ? { params: { movies: 1 } } : {}), timeoutMs: args.movies ? 300000 : 120000 });
+      const d = await call(ctx, 'GET', `/external/cryosparc/projects/${p}/jobs/${j}/exposure-failures`, { ...(args.movies ? { params: { movies: 1 } } : {}), timeoutMs: args.movies ? 600000 : 180000 });
       const r = exposureDiagnosis(d);
       return [`CAUSE: ${r.cause}`, 'EVIDENCE:', ...r.evidence.map(x => `- ${x}`), 'WHAT TO DO:', ...r.todo.map(x => `- ${x}`),
         'Answer in this order: the cause, the evidence (numbers), what to do. Do not call it a CTF problem when the cause above says it is not.'].join('\n');

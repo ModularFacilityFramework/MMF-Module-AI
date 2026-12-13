@@ -32,10 +32,13 @@ Run `cryosparc_exposure_failures` with the project and the CTF job. It does the 
 5. Where the failing movies were taken: the EPU acquisition position (the "Data_<id>" part of
    FoilHole_<hole>_Data_<id>_...) and the grid square. Failures on one position of the hole template point to
    collection (near the hole edge, ice or beam changing during the exposure).
-6. Why those movies (only when the alignment diverged; `movies: true`, slower): the raw frames of the failing movies
-   against as many good ones. Signs of a movie with nothing stable to align: frame-to-frame steps of the mean count
-   much larger than in good movies, a count rate that rises during the exposure, and no consistent shift between the
-   first and the last frames (random correlation peaks with a low SNR, where good movies peak at 0).
+6. Why those movies (only when the alignment diverged; `movies: true`, slower; TIFF and MRC movies, not EER): the
+   raw frames of the failing movies against as many good ones. Signs of a movie with nothing stable to align: a count
+   rate that rises during the exposure, and no consistent shift between the first and the last frames (random
+   correlation peaks with a low SNR, where good movies mostly peak at 0). Some recordings end in one frame much
+   brighter than the rest; the tool leaves it out. The frame-to-frame step of the mean count does not tell failing from
+   good movies on its own, and a few good movies rise too: these signs support the diagnosis, the blank images and
+   diverged trajectories decide it.
 
 Thresholds: largest trajectory shift > 1000 px = diverged; vmin = vmax = 0 = blank. Use the tool's numbers; never
 guess a count, a shift or a position.
