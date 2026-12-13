@@ -47,9 +47,9 @@ Group extracted particles by in-plane view so obvious junk can be dropped (Selec
 3. Rerun improved if: a larger share of particles is in good classes, the best classes reach better FRC resolution, class ESS is lower, and more distinct views appear.
 4. Stop when a rerun no longer moves junk out (bad classes nearly empty, share of good stable), or when good views start to be lost. The guide warns that repeated 2D can drop rare views and suggests one round, then 3D curation.
 ## In the AI's own runs
-The AI's runs (skill cryosparc-picking-2d) follow the two stages above: stage A many classes, junk removed, faint particle
-classes kept; stage B fewer classes, uncertainty 3, recentring, mask just above the particle. Each change is one group of the
-settings above, chosen for what the classes show, and kept only when it gains significantly.
+The AI's runs (skill cryosparc-picking-2d) follow the two stages: A classes by particle count, junk out (blurred,
+oversized, two-particle, off-centre dropped); B fewer classes, uncertainty 3, recentring, tight mask. A 2D that is
+not adequate is run again, never selected from; each change is one group of settings, kept only if it gains.
 ## Traps
 - Never sort junk with too few classes; there is no special junk class.
 - A mask near or above the box size gave empty classes (old bug, forum).

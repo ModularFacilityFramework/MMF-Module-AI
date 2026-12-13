@@ -1,6 +1,6 @@
 ---
 name: cryosparc-picking-2d
-description: cryoSPARC particle picking and 2D classes after the standard pre-processing - Blob Picker, Extract From Micrographs, 2D Classification and Select 2D Classes; the AI judges the 2D classes itself and, with carry on, tunes two 2D stages by iteration and selects by itself after one click.
+description: cryoSPARC particle picking and 2D classes after the standard pre-processing - Blob Picker, Extract From Micrographs, 2D Classification and Select 2D Classes; the AI judges the 2D classes itself and, with carry on, tunes two 2D stages by iteration, never going on from an inadequate 2D.
 command: pick
 when: The person wants particles picked, extracted or classified in 2D in a cryoSPARC workspace that has curated (or denoised) micrographs, wants the 2D classes judged or selected, or wants the AI to carry on by itself from an export or a 2D job; for example after /cryosparc finished, or on a test sample such as apoferritin.
 examples:
@@ -44,14 +44,13 @@ You never create other job types, never change other settings, and never kill, c
   class; 100k-1M 100-200; 2-3M about 200; 4-6M 300-400, at most 400). Leave `classes` out and the system sets it, with batch
   200 and 40 online-EM iterations from 1M particles; never the default 50 on a big set. Mask about 1.1 × the largest
   diameter (apoferritin 160 Å), or none.
-- **Select 2D:** you choose the classes, with `cryosparc_2d_classes` on the completed 2D job. It shows every class average to
-  the vision model and checks the numbers, and keeps a class only when all of these hold:
-  - it shows a real particle with clear structure (not ice, a carbon edge, an aggregate or noise); a particle seen only
-    faintly (often a side view) is kept only with strong numbers: resolution within 1.25 x the best class (at least best + 2 Å);
-  - its resolution is at most 1.5 x that of the best particle class (at least best + 5 Å), and never worse than 25 Å;
-  - it has at least 50 particles, and at least a fifth of the median particle class.
-  Every class kept or dropped gets its reason, recorded and sent with the Select 2D into cryoSPARC. Tell the person the classes
-  kept and dropped and why, in short. If the person names other classes, theirs win. Class numbers are cryoSPARC's index from 0.
+- **Select 2D:** you choose the classes, with `cryosparc_2d_classes` on the completed 2D job. It judges as an expert would:
+  each class picture is measured against the job's own classes and shown to the vision model one at a time. A class is
+  dropped unless it is one centred particle with clear inner features: ice, carbon, noise; density over 1.34 x the job's
+  median area (aggregate, ice); two densities (particles touching); off-centre; blurred or smooth; a distinct object by class
+  ESS that also looks unusual; under 50 particles or a fifth of the median class; resolution over 1.5 x the best (at least
+  best + 5 Å, never over 25 Å). The vision model's doubt alone drops nothing when the measures match the typical class.
+  Each class's reason is recorded and sent with the Select 2D. Tell the person the classes kept and dropped and why, briefly. If the person names other classes, theirs win. Class numbers are cryoSPARC's index from 0.
 
 ## Carry on by itself
 When the person asks the AI to carry on (or to do the 2D by itself), set `carry_on: true` on the plan (`cryosparc_export_plan`
@@ -60,28 +59,27 @@ on by itself. Once it is queued (at the person's request, no click), the CryoEM 
 2D stages, each tuned by iteration (the skill `cryosparc-job-2d-classification` says what each setting does):
 - Stage A removes junk: 2D with the classes the particle count calls for. With more than 200,000 particles the run starts
   with a random subset of 100,000 (the plan tool queues the subset itself), tunes on it, then runs all the particles once
-  with the best settings and the classes, batch and iterations of the full count; a faint particle class is kept here,
-  since it may be a rare view.
+  with the best settings and the classes, batch and iterations of the full count.
 - Stage B improves the good particles: on the kept particles, fewer classes, recentring and a mask just above the particle.
-- Each iteration: judge the classes, measure the share of particles in good classes and the best and median good class
-  resolution, then clear the same job, change one group of settings for what was seen, and run it again. A gain is
-  significant at +3 points of good share, or the best class 0.3 Å (and 5 %) better, or (stage B) the median good class
-  0.5 Å better.
-- A stage ends after 2 iterations in a row without a significant gain, 5 iterations, no setting left to try, or the GPU
-  time limit (12 h of 2D per run); if the last iteration is clearly worse than the best, the job runs once more with the
-  best settings. Then Select 2D.
-Every iteration, with its settings, numbers and reason, and every class kept or dropped with its reason, is written into the
-chat the run started from and recorded. Any failed or killed job, a refusal, or no class kept stops the run and is reported.
-The AI touches only jobs it made in that run, never deletes anything (clearing only resets a job), and the person can stop the
-run at any moment (`cryosparc_run_stop`, or Stop in the CryoEM module). `cryosparc_runs` shows a run.
+- After every 2D: adequate? Not when the first junk round would keep over 90 % of the classes; under 3 classes, or half
+  the particle classes, are clear and centred; the median kept class is worse than 15 Å (stage B 12 Å); or (stage A) it
+  has under half the rule's classes. Never Select 2D or go on from it: run it again with a random subset first (over
+  200,000 particles), the rule's classes, 1.5 x classes, uncertainty 1 with alignment to 12 Å, no forced max with 40
+  online-EM iterations and batch 200, batch 400 (stage B: recentring, slow EM, more views, full iterations). Adequate:
+  tune while it gains (good share +3 points, best class 0.3 Å and 5 % better, stage B median 0.5 Å); then Select 2D.
+- A stage stops after 2 iterations in a row without a significant gain, 5 iterations or 12 GPU hours of 2D per run; each
+  try starts from the best settings. If none was adequate the run stops without selecting and the chat lists what was
+  tried, the numbers and why.
+Every iteration and class decision, with its reason, goes into the run's chat and is recorded. A failed or killed job, a
+refusal, or no class kept stops the run and is reported.
+The AI touches only its own jobs of the run, never deletes (clearing only resets a job); the person can stop the run any time (`cryosparc_run_stop`, or Stop in the CryoEM module). `cryosparc_runs` shows a run.
 
 ## Steps
 1. Inputs (above). 2. The Blob Picker with the Defaults (the plan tool queues it). 3. When it is completed: Extract (box and crop).
 4. When it is completed: 2D classes (classes from the particle count). 5. When it is completed: `cryosparc_2d_classes`, then
    Select 2D with those classes. Or, with carry on, the 2D stages run by themselves.
 6. Report each step's numbers with `cryosparc_job_results`: micrographs, particles picked, extracted, kept.
-Compare with general expectations: the kept fraction of micrographs (usually well over half), particles per micrograph
-for the particle size and concentration, and the share of particles kept after 2D; say what looks unusual and why.
+Compare with expectations (kept micrographs usually well over half, particles per micrograph, share kept after 2D); say what looks unusual.
 
 ## Do not
 - run the next job on an input that is not completed; queue anything the person did not ask for; reuse a plan; run 2D on a big set with cryoSPARC's default 50 classes.

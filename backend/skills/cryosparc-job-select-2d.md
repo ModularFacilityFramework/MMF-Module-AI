@@ -25,9 +25,9 @@ Keep or discard whole classes of particles from a 2D Classification job, using t
 - Sort by count, resolution or ECA; right-click a class to select all classes better or worse than it; Select All, Select None, Invert help with many classes.
 - Auto Thresholds (`Classes where resolution better than`, `Classes where particle count higher than`) skip the interactive step; both set means both must be met (AND).
 ## Poor result -> what to change
-- Unsure if a blurry class is junk or a rare view -> keep it for curation; sort it out in 3D (Heterogeneous Refinement with good and junk volumes).
-- Very few classes look good -> do not over-select; rerun 2D with better settings (see the 2D skill) or move to 3D curation.
-- Off-centre classes with the particle in them -> keep for curation (3D re-centres); avoid for templates (off-centre picks follow).
+- Unsure if a blurry class is junk or a rare view -> by hand you may keep it and sort it out in 3D (Heterogeneous Refinement with good and junk volumes); the AI's own selection drops blurred classes (the user's rule).
+- Very few classes look good, or nearly all classes look alike on a first round (junk hidden in them) -> do not select; rerun 2D with more classes and better settings (see the 2D skill) or move to 3D curation. The AI's runs do this by themselves.
+- Off-centre classes with the particle in them -> by hand you may keep them for curation (3D re-centres); the AI drops them; avoid for templates.
 - Classes with two particles or partial particles -> avoid for templates; may keep for curation if a particle is there.
 - Same target, many datasets -> Reference Based Auto Select 2D (v4.5+), with thresholds learnt on a first dataset.
 ## Traps
