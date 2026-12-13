@@ -208,10 +208,10 @@ function whyText(j) {
 
 // --- runs and their events ---------------------------------------------------------------------------------
 
-async function remember(pool, { runId, userId, chatId, project, workspace, datasetId, origin, diameter }) {
-  await pool.query('INSERT INTO ai_cryo_runs (run_id, user_id, chat_id, project, workspace, dataset_id, origin, state, diameter_a) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?) '
-    + 'ON DUPLICATE KEY UPDATE chat_id = COALESCE(VALUES(chat_id), chat_id), diameter_a = COALESCE(VALUES(diameter_a), diameter_a)',
-  [String(runId).slice(0, 64), userId, chatId || null, project || null, workspace || null, datasetId || null, origin || 'chat', 'running', diameter || null]);
+async function remember(pool, { runId, userId, chatId, project, workspace, datasetId, origin, diameter, plan }) {
+  await pool.query('INSERT INTO ai_cryo_runs (run_id, user_id, chat_id, project, workspace, dataset_id, origin, state, diameter_a, plan) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?) '
+    + 'ON DUPLICATE KEY UPDATE chat_id = COALESCE(VALUES(chat_id), chat_id), diameter_a = COALESCE(VALUES(diameter_a), diameter_a), plan = COALESCE(VALUES(plan), plan)',
+  [String(runId).slice(0, 64), userId, chatId || null, project || null, workspace || null, datasetId || null, origin || 'chat', 'running', diameter || null, plan ? JSON.stringify(plan) : null]);
 }
 
 async function runOf(pool, runId) {
@@ -278,12 +278,46 @@ const GAIN_MEDIAN_A = 0.5;              // ... or (stage B) the median good clas
 const LOSS_SHARE = 0.02;                // never a gain when the good share drops by more than this
 
 const clampN = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
+// How many 2D classes for how many particles (skill cryosparc-job-2d-classification, from the cryoSPARC guide and forum):
+// under 50k about 1000 particles per class (20-50); 100k-1M 100-200; 2-3M about 200; 4-6M 300-400, never more than 400
+// (time per iteration rises steeply above 400). Big sets (1M and more) also get 200 particles per class per batch and
+// 40 online-EM iterations.
+const CLASS_MAX = 400;
+const BIG_SET = 1000000;
+function classesFor(n) {
+  const x = Number(n);
+  if (!Number.isFinite(x) || x <= 0) return 50;
+  let k;
+  if (x < 50000) k = clampN(Math.round(x / 1000), 20, 50);
+  else if (x < 100000) k = 50 + ((x - 50000) / 50000) * 50;
+  else if (x < 1000000) k = 100 + ((x - 100000) / 900000) * 100;
+  else if (x < 3000000) k = 200;
+  else if (x < 4000000) k = 200 + ((x - 3000000) / 1000000) * 100;
+  else k = 300 + ((x - 4000000) / 2000000) * 100;
+  return clampN(Math.round(k), 20, CLASS_MAX);
+}
+// The most classes cryoEM's job-types answer allows for class2d (400 from cryoEM 0.1.172, 200 before).
+function classMaxIn(d) {
+  // types[type == "class2d"].params[name == "classes"].max (both arrays)
+  const t = d && Array.isArray(d.types) ? d.types.find(x => x && x.type === 'class2d') : null;
+  const c = t && Array.isArray(t.params) ? t.params.find(x => x && x.name === 'classes') : null;
+  const max = c ? Number(c.max) : NaN;
+  return Number.isFinite(max) && max >= 2 ? max : 200;
+}
+// The full particle set's 2D after tuning on a subset: the tuned settings, with the classes (at most cryoEM's cap) and, for a
+// big set, the batch and iterations the full count calls for.
+function fullSetParams(tuned, plan) {
+  const big = bigSetParams(plan.fullParticles);
+  return { ...tuned, classes: Math.min(plan.classMax || 200, Math.max(tuned.classes || 50, classesFor(plan.fullParticles))),
+    ...(big.batchPerClass ? { batchPerClass: Math.max(tuned.batchPerClass || 100, big.batchPerClass), onlineEmIterations: Math.max(tuned.onlineEmIterations || 20, big.onlineEmIterations) } : {}) };
+}
+const bigSetParams = n => (Number(n) >= BIG_SET ? { batchPerClass: 200, onlineEmIterations: 40 } : {});
 function initialParams(stage, nParticles, diameter) {
-  // From the cryoSPARC guide and forum (skill cryosparc-job-2d-classification): stage A sorts junk with many classes
-  // (100 to 200), cryoSPARC's defaults otherwise, and a loose mask; stage B, on the kept particles, has fewer classes
-  // (30 to 100), a somewhat higher initial uncertainty, recentring on and a mask just above the particle.
+  // From the cryoSPARC guide and forum (skill cryosparc-job-2d-classification): stage A sorts junk with the classes the
+  // particle count calls for (classesFor), cryoSPARC's defaults otherwise, and a loose mask; stage B, on the kept
+  // particles, has fewer classes (30 to 100), a somewhat higher initial uncertainty, recentring on and a mask just above the particle.
   if (stage === 'A') {
-    return { classes: clampN(Math.round((nParticles || 150000) / 1500), 100, 200), ...(diameter ? { maskDiameterA: Math.round(diameter * 1.3) } : {}) };
+    return { classes: classesFor(nParticles || 150000), ...bigSetParams(nParticles), ...(diameter ? { maskDiameterA: Math.round(diameter * 1.3) } : {}) };
   }
   return { classes: clampN(Math.round((nParticles || 60000) / 2000), 30, 100), uncertaintyFactor: 3, recentre: true, ...(diameter ? { maskDiameterA: Math.round(diameter * 1.15) } : {}) };
 }
@@ -330,7 +364,7 @@ const worseThan = (m, best) => best.goodShare - m.goodShare >= GAIN_SHARE
 // symptom is seen. Each returns {params, why} or null. Names are cryoEM's (it maps them to cryoSPARC's own).
 const MOVES = {
   A: [
-    { key: 'more_classes', when: (m, p) => m.junkShare > 0.25 && (p.classes || 50) < 200, make: p => ({ params: { classes: clampN(Math.round((p.classes || 50) * 1.5), 2, 200) }, why: 'many particles sit in junk classes: more classes give the junk classes of its own' }) },
+    { key: 'more_classes', when: (m, p) => m.junkShare > 0.25 && (p.classes || 50) < CLASS_MAX, make: p => ({ params: { classes: clampN(Math.round((p.classes || 50) * 1.5), 2, CLASS_MAX) }, why: 'many particles sit in junk classes: more classes give the junk classes of its own' }) },
     { key: 'lock_early', when: m => m.bestResolutionA !== null && m.medianResolutionA !== null && m.medianResolutionA - m.bestResolutionA > 3, make: () => ({ params: { uncertaintyFactor: 1, maxAlignResolutionA: 12 }, why: 'junk seems to hide in good classes (their resolution spreads widely): a low initial uncertainty lets classes settle early, and aligning only to 12 Å keeps high-contrast junk out of the good classes' }) },
     { key: 'slow_em', when: m => m.faintShare > 0.3 || m.goodShare < 0.3, make: () => ({ params: { forceMax: false, onlineEmIterations: 40, batchPerClass: 200 }, why: 'the particle classes are faint or few: without forced max over poses/shifts, with more online-EM iterations and a larger batch per class, weak particles align better (slower)' }) },
     { key: 'more_views', when: m => m.goodClasses < 6, make: () => ({ params: { uncertaintyFactor: 4 }, why: 'few distinct good classes: a higher initial uncertainty keeps particles from settling into too few views early' }) }
@@ -338,15 +372,16 @@ const MOVES = {
   B: [
     { key: 'recentre', when: m => m.offCentreShare > 0.15, make: () => ({ params: { recentre: true, recentreBinaryMask: true }, why: 'some particle classes are off-centre: recentring on a binary mask of each class (for rings and cages too)' }) },
     { key: 'slow_em', when: m => m.faintShare > 0.2, make: () => ({ params: { forceMax: false, onlineEmIterations: 40, batchPerClass: 200 }, why: 'some particle classes are faint: no forced max over poses/shifts, more online-EM iterations and a larger batch per class' }) },
-    { key: 'fewer_classes', when: (m, p) => m.smallClassShare > 0.3 && (p.classes || 50) > 30, make: p => ({ params: { classes: clampN(Math.round((p.classes || 50) * 0.7), 20, 200) }, why: 'many classes hold few particles: fewer classes give each class more particles and a better average' }) },
+    { key: 'fewer_classes', when: (m, p) => m.smallClassShare > 0.3 && (p.classes || 50) > 30, make: p => ({ params: { classes: clampN(Math.round((p.classes || 50) * 0.7), 20, CLASS_MAX) }, why: 'many classes hold few particles: fewer classes give each class more particles and a better average' }) },
     { key: 'more_views', when: m => m.goodClasses < 6, make: () => ({ params: { uncertaintyFactor: 6 }, why: 'few distinct views: a higher initial uncertainty spreads the particles over more views' }) },
     { key: 'full_iter', when: () => true, make: () => ({ params: { fullIterations: 3 }, why: 'last step: more final full iterations, on all particles, sharpen the good classes' }) }
   ]
 };
-function nextMove(stage, m, params, tried) {
+function nextMove(stage, m, params, tried, cap = 200) {
   for (const mv of MOVES[stage]) {
     if (tried.includes(mv.key) || !mv.when(m, params)) continue;
     const out = mv.make(params);
+    if (out.params.classes) out.params.classes = Math.min(cap, out.params.classes);
     const changes = Object.entries(out.params).filter(([k, v]) => params[k] !== v);
     if (!changes.length) continue;
     return { key: mv.key, params: { ...params, ...out.params }, change: Object.fromEntries(changes), why: out.why };
@@ -379,6 +414,7 @@ async function stopWith(coreApi, run, text, note) {
 // A new 2D of a stage (iteration 1).
 async function startStage(coreApi, run, plan, stage, particlesJob, nParticles, onSubset) {
   const params = initialParams(stage, nParticles, plan.diameter);
+  if (params.classes) params.classes = Math.min(plan.classMax || 200, params.classes);
   plan.stage = stage;
   plan[stage] = { iteration: 0, best: null, bestParams: null, params, tried: [], noGain: 0, onSubset: !!onSubset, particlesJob, restoring: false };
   const reason = `Stage ${stage} (${stage === 'A' ? 'remove junk' : 'improve the good particles'}), iteration 1${onSubset ? `, on a random subset of ${fmtInt(SUBSET_COUNT)}` : ''}: ${paramsText(params)}.`;
@@ -418,6 +454,7 @@ async function handle(coreApi, run, ev) {
   if (project && project !== run.project) { await setRun(pool, run.run_id, { project, workspace }); run.project = project; run.workspace = workspace; }
   const plan = planOf(run);
   if (run.diameter_a && !plan.diameter) plan.diameter = Number(run.diameter_a);
+  if (!plan.classMax) plan.classMax = classMaxIn(await cryoCall(coreApi, uid, 'GET', '/external/cryosparc/job-types').catch(() => null));
   const label = `${s.kind}${s.job ? ` ${s.job}` : ''}`;
   if (s.status === 'waiting') return 'waiting: nothing to do';
   if (s.status === 'failed' || s.status === 'killed') {
@@ -477,7 +514,7 @@ async function handle(coreApi, run, ev) {
   }
   const usedH = info && info.limits && Number.isFinite(Number(info.limits.gpuHoursUsed)) ? Number(info.limits.gpuHoursUsed) : (plan.gpuSeconds || 0) / 3600;
   const maxH = Math.min(MAX_GPU_HOURS, info && info.limits && Number(info.limits.maxGpuHours) > 0 ? Number(info.limits.maxGpuHours) : MAX_GPU_HOURS);
-  const move = st.restoring ? null : nextMove(stage, st.best || m, st.bestParams || ranWith, st.tried);
+  const move = st.restoring ? null : nextMove(stage, st.best || m, st.bestParams || ranWith, st.tried, plan.classMax || 200);
   let stopWhy = null;
   if (st.restoring) stopWhy = 'the best settings are back';
   else if (st.noGain >= NO_GAIN_STOP) stopWhy = `${NO_GAIN_STOP} iterations in a row without a significant gain`;
@@ -508,7 +545,9 @@ async function handle(coreApi, run, ev) {
   }
   // Stage A tuned on a subset: the full particle set with the best settings, as a new job of stage A.
   if (stage === 'A' && st.onSubset && plan.fullParticlesJob) {
-    const params = st.bestParams || ranWith;
+    // The settings tuned on the subset, with the classes (and batch and iterations) the full particle count calls for:
+    // 100 classes found best on 100k particles would be far too few on 4M.
+    const params = fullSetParams(st.bestParams || ranWith, plan);
     plan.A = { iteration: 0, best: null, bestParams: null, params, tried: MOVES.A.map(x => x.key), noGain: 0, onSubset: false, particlesJob: plan.fullParticlesJob, restoring: true, tuned: true };
     const d = await queue(coreApi, uid, run.run_id, { type: 'class2d', inputs: { particles: plan.fullParticlesJob }, params, stage: 'A', reason: `Stage A tuned on a subset (${stopWhy}); now all ${fmtInt(plan.fullParticles)} particles with the best settings: ${paramsText(params)}.` });
     await savePlan(pool, run, plan);
@@ -565,4 +604,4 @@ function schedule(coreApi) {
   setTimeout(() => work(coreApi).catch(() => {}), 20000).unref();
 }
 
-module.exports = { judge, decide, decisionsText, whyText, saveDecisions, remember, receive, handle, work, schedule, runOf, measure, gainOf, nextMove, initialParams, MOVES, MAX_ITER, JUDGE_RULES };
+module.exports = { fullSetParams, classMaxIn, classesFor, bigSetParams, CLASS_MAX, BIG_SET, SUBSET_OVER, SUBSET_COUNT, judge, decide, decisionsText, whyText, saveDecisions, remember, receive, handle, work, schedule, runOf, measure, gainOf, nextMove, initialParams, MOVES, MAX_ITER, JUDGE_RULES };

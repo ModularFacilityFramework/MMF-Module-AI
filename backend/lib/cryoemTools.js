@@ -169,7 +169,7 @@ async function startJobPlan(ctx, id, p, instr) {
   if (instr.key) usedInstructions.set(instr.key, Date.now());
   const j = d.job || {};
   const at = j.project && j.workspace ? page(ctx, `/browse/${j.project}-${j.workspace}-J*`) : '';
-  const runText = p.carryOn ? await runStarted(ctx, d, { project: j.project || p.project, workspace: j.workspace || p.workspace }) : '';
+  const runText = p.carryOn ? await runStarted(ctx, d, { project: j.project || p.project, workspace: j.workspace || p.workspace, ...(p.runPlan ? { plan: p.runPlan } : {}), ...(p.diameter ? { diameter: p.diameter } : {}) }) : '';
   return `QUEUED: ${j.uid || '?'} (${j.type || '?'}) in ${line(j.project, j.workspace)}, status ${j.status || '?'}${j.lane ? `, lane ${j.lane}` : ''}. ${runText}`
     + (at ? `cryoSPARC link of the workspace (give it exactly like this): ${at}. ` : '')
     + 'Its results: cryosparc_job_results when it is done; its state: cryosparc_jobs.';
@@ -235,6 +235,54 @@ const CARRY_ON_TEXT = 'AFTER THIS THE AI CARRIES ON BY ITSELF, without asking: t
   + 'significantly (at most 5 times, stopping after 2 without a gain, within a GPU time limit); then Select 2D. Stage B does the same on the kept particles with a tighter '
   + 'mask and recentring, then the final Select 2D. Every iteration, with its settings, numbers and reason, and every class kept or dropped, is written into this chat; '
   + 'it stops on any failure, and the person can stop it at any moment. Say this in the plan you show.';
+// The particle count of a particle job (Extract, Select 2D or a subset), from its results; null when unknown.
+async function particleCount(ctx, project, job) {
+  try {
+    const r = await call(ctx, 'GET', `/external/cryosparc/projects/${project}/jobs/${job}/results`);
+    const c = (r && (r.results || r).counts) || {};
+    const n = c.particlesSelected ?? c.particlesExtracted ?? (c.outputs && c.outputs.split_0);
+    return Number.isFinite(Number(n)) && Number(n) > 0 ? Number(n) : null;
+  } catch (err) { return null; }
+}
+// A 2D Classification's settings from the particle count: classes (when not given, or when far too few for a big set:
+// never cryoSPARC's default 50 on more than 1M particles), batch per class and online-EM iterations for big sets, and
+// for a carry-on run on more particles than the runs tune on directly, a random subset first.
+// The most 2D classes the CryoEM module takes (its job-types answer: 400 from cryoEM 0.1.172, 200 before), kept 10 minutes.
+let classMaxSeen = null;
+async function classMax(ctx) {
+  if (classMaxSeen && Date.now() - classMaxSeen.at < 600000) return classMaxSeen.max;
+  const d = await call(ctx, 'GET', '/external/cryosparc/job-types').catch(() => null);
+  const max = require('./cryoRuns').classMaxIn(d);
+  classMaxSeen = { at: Date.now(), max };
+  return max;
+}
+async function twoDSettings(ctx, project, particlesJob, given, carryOn) {
+  const runs = require('./cryoRuns');
+  const n = await particleCount(ctx, project, particlesJob);
+  const cap = await classMax(ctx);
+  const classesFor = x => Math.min(cap, runs.classesFor(x));
+  const out = {};
+  const notes = [];
+  const fmt = x => Number(x).toLocaleString('en-GB');
+  if (n) {
+    const rule = classesFor(n);
+    if (given.classes === undefined) { out.classes = rule; notes.push(`${rule} classes, set by the system for ${fmt(n)} particles`); }
+    else if (n > runs.BIG_SET && given.classes < Math.min(150, rule)) { out.classes = rule; notes.push(`${given.classes} classes is far too few for ${fmt(n)} particles: raised to ${rule}`); }
+    const big = runs.bigSetParams(n);
+    if (big.batchPerClass && given.batchPerClass === undefined) { out.batchPerClass = big.batchPerClass; out.onlineEmIterations = given.onlineEmIterations ?? big.onlineEmIterations; notes.push(`batch ${big.batchPerClass} per class and ${out.onlineEmIterations} online-EM iterations for a set this big`); }
+  } else if (given.classes === undefined) notes.push('the particle count could not be read: cryoSPARC\'s default 50 classes are used; give classes if the set is large');
+  const diameter = given.maskDiameterA ? Math.round(given.maskDiameterA / 1.3) : null;
+  if (carryOn && n && n > runs.SUBSET_OVER) {
+    const count = runs.SUBSET_COUNT;
+    return {
+      params: out, diameter,
+      subset: { count },
+      runPlan: { stage: 'A', fullParticlesJob: particlesJob, fullParticles: n, classMax: cap, ...(diameter ? { diameter } : {}) },
+      note: `SUBSET FIRST: ${fmt(n)} particles is too many to tune the 2D on directly, so the run starts with a random subset of ${fmt(count)} particles of ${particlesJob} (the job queued now), tunes stage A on it (${classesFor(count)} classes), then runs all ${fmt(n)} particles with the best settings and ${classesFor(n)} classes${runs.bigSetParams(n).batchPerClass ? ', batch 200 per class and 40 online-EM iterations' : ''}. Say this.`
+    };
+  }
+  return { params: out, diameter, note: notes.length ? `2D SETTINGS: ${notes.join('; ')}. Say this.` : '' };
+}
 async function runStarted(ctx, d, where) {
   if (!d || !d.runId) return '';
   try {
@@ -607,7 +655,7 @@ const TOOLS = [
 const JOB_TYPES = {
   pick_blob: { label: 'Blob Picker', inputs: ['exposures'], settings: 'min_diameter_A, max_diameter_A' },
   extract: { label: 'Extract From Micrographs', inputs: ['exposures', 'particles'], settings: 'box_px, fourier_crop_px (optional)' },
-  class2d: { label: '2D Classification', inputs: ['particles'], settings: 'classes, mask_diameter_A' },
+  class2d: { label: '2D Classification', inputs: ['particles'], settings: 'classes (2-400; leave it out and the system sets it from the particle count), mask_diameter_A, batch_per_class, online_em_iterations' },
   select2d: { label: 'Select 2D Classes', inputs: ['classes'], optional: ['particles'], settings: 'keep (the class numbers kept by cryosparc_2d_classes or chosen by the person, from 0)' },
   abinit: { label: 'Ab-Initio Reconstruction (1 class, C1)', inputs: ['particles'], settings: 'none' },
   nu_refine: { label: 'Non-Uniform Refinement (symmetry O)', inputs: ['particles', 'volume'], settings: 'ctf_refine (true/false)' },
@@ -615,9 +663,9 @@ const JOB_TYPES = {
   ctf_local: { label: 'Local CTF Refinement', inputs: ['particles', 'volume'], settings: 'none (defaults)' },
   local_resolution: { label: 'Local Resolution Estimation', inputs: ['volume', 'mask'], settings: 'none (defaults)' }
 };
-const SETTING_KEYS = { min_diameter_A: 'minDiameterA', max_diameter_A: 'maxDiameterA', box_px: 'boxPx', fourier_crop_px: 'fourierCropPx', classes: 'classes', mask_diameter_A: 'maskDiameterA', keep: 'keep', ctf_refine: 'ctfRefine' };
+const SETTING_KEYS = { min_diameter_A: 'minDiameterA', max_diameter_A: 'maxDiameterA', box_px: 'boxPx', fourier_crop_px: 'fourierCropPx', classes: 'classes', mask_diameter_A: 'maskDiameterA', batch_per_class: 'batchPerClass', online_em_iterations: 'onlineEmIterations', keep: 'keep', ctf_refine: 'ctfRefine' };
 const SETTINGS_OF = {
-  pick_blob: ['min_diameter_A', 'max_diameter_A'], extract: ['box_px', 'fourier_crop_px'], class2d: ['classes', 'mask_diameter_A'],
+  pick_blob: ['min_diameter_A', 'max_diameter_A'], extract: ['box_px', 'fourier_crop_px'], class2d: ['classes', 'mask_diameter_A', 'batch_per_class', 'online_em_iterations'],
   select2d: ['keep'], abinit: [], nu_refine: ['ctf_refine'], ctf_global: [], ctf_local: [], local_resolution: []
 };
 const num = (x, d = 2) => (x === null || x === undefined || x === '' || !Number.isFinite(Number(x)) ? null : Number(Number(x).toFixed(d)));
@@ -869,17 +917,28 @@ const JOB_TOOLS = [
       for (const name of Object.keys(given)) if (!t.inputs.includes(name) && !(t.optional || []).includes(name)) throw new Error(`${t.label} takes no ${name} input`);
       const params = jobSettings(type, args.settings);
       if (args.carry_on === true && !['class2d', 'select2d'].includes(type)) throw new Error('carry_on: only a 2D Classification or a Select 2D can start a run that carries on by itself');
+      // 2D: the classes, batch and iterations follow the particle count (classesFor; the user's request, 13/12/2026), and a
+      // carry-on run on a big particle set starts with a random subset to tune on, then runs the full set.
+      let twoD = null;
+      if (type === 'class2d') {
+        twoD = await twoDSettings(ctx, p, inputs.particles, params, args.carry_on === true);
+        Object.assign(params, twoD.params);
+      }
       // Select 2D: the classes chosen with cryosparc_2d_classes carry their reasons into cryoSPARC.
       const why = type === 'select2d' ? keepWhy(ctx, p, inputs.classes, params.keep) : null;
-      const body = { type, inputs, params, ...(args.title ? { title: String(args.title).slice(0, 120) } : {}), ...(why ? { why } : {}) };
+      const body = twoD && twoD.subset
+        ? { type: 'subset', inputs: { particles: inputs.particles }, params: { count: twoD.subset.count } }
+        : { type, inputs, params, ...(args.title ? { title: String(args.title).slice(0, 120) } : {}), ...(why ? { why } : {}) };
       const d = await call(ctx, 'POST', `/external/cryosparc/projects/${p}/workspaces/${w}/job-plans`, { body });
       if (!d.planId) throw new Error(`the CryoEM module did not make a plan${(d.problems || []).length ? `: ${d.problems.join('; ')}` : ''}`);
-      plans.set(String(d.planId), { kind: 'job', type, userId: ctx.userId, chatId: ctx.chatId, at: Date.now(), used: false, carryOn: args.carry_on === true, project: p, workspace: w });
+      plans.set(String(d.planId), { kind: 'job', type, userId: ctx.userId, chatId: ctx.chatId, at: Date.now(), used: false, carryOn: args.carry_on === true, project: p, workspace: w,
+        ...(twoD && twoD.runPlan ? { runPlan: twoD.runPlan, diameter: twoD.diameter } : {}) });
       const queued = ctx.history ? await queueNow(ctx, String(d.planId), 'job') : 'NOT QUEUED: no chat to take the instruction from.';
       return [
         `PLAN ${d.planId} (checked by the CryoEM module): ${t.label} in ${p} ${w}`,
         jobPlanText(d.summary),
         args.carry_on === true ? CARRY_ON_TEXT : '',
+        twoD && twoD.note ? twoD.note : '',
         (d.problems || []).length ? `Problems: ${d.problems.join('; ')}` : '',
         '',
         queued,
@@ -1989,4 +2048,4 @@ const PROMPT = 'For any question about one cryoSPARC project or workspace (where
   + 'never stop to ask which job was meant when a tool can find it.';
 const SUMMARY_TOOL = 'cryosparc_project_summary';
 
-module.exports = { exposureDiagnosis, DIVERGED_PX, TOOLS, CONFIRM, plans, JOB_TYPES, pendingFor, asksForJob, instructionOf, PROMPT, SUMMARY_TOOL, call };
+module.exports = { classMax, twoDSettings, exposureDiagnosis, DIVERGED_PX, TOOLS, CONFIRM, plans, JOB_TYPES, pendingFor, asksForJob, instructionOf, PROMPT, SUMMARY_TOOL, call };

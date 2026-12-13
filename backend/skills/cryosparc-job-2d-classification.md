@@ -29,13 +29,20 @@ Group extracted particles by in-plane view so obvious junk can be dropped (Selec
 - Too many junk classes mixed with good / junk hiding in good classes -> more classes; lower ICUF (1) so classes lock in early and junk gets its own classes (guide GPCR study); reduce `Maximum alignment res (A)` (e.g. 12-15 A) to stop high-contrast junk being pulled into good classes (forum).
 - Off-centre classes or two particles per class (crowded grids) -> set `Circular mask diameter (A)` slightly larger than the particle (examples: 100 A particle -> 150 A; 120 A particle -> 200 A, outer 240 A); keep `Re-center 2D classes` on. Rings/cages/tubes: turn on `Re-center mask binary` and tune `Re-center mask threshold` (default 0.2).
 - Small or low-contrast particles -> Force max off plus more iterations and batch; consider skipping 2D and curating in 3D (Ab-Initio + Heterogeneous Refinement).
-- Large datasets -> batch per class 100-200 (one forum user saw no gain past 200; others use 400-1000 on 1M+ particles); `Number of final full iterations` 1 is usually enough (forum users add 3-5); Fourier-crop the stack.
+- Large datasets -> `Number of final full iterations` 1 is usually enough (forum users add 3-5); Fourier-crop the stack (3-4 Å/px, forum 12460).
 - Preferred orientation -> do not reject blurry minor views; curate in 3D; check with Orientation Diagnostics (cFAR).
-- Number of classes -> 50-200 for hundreds of thousands of particles (default 50). Too few: junk shares good classes. Too many: too little signal per class and slow. Try several values.
+- Number of classes -> by particle count (default 50 is for small sets; too few: junk shares good classes; too many: weak
+  and slow): under 50k about 1,000 per class, 20-50 (forum 6501);
+  100k-1M 100-200 (guide); 2-3M 150-200 (forum 14038); 4-6M 300-400 (forum 12460); never over 400 (forum 14038: slow above
+  400).
+- Big sets (1M+) -> batch per class 200-400 (forum 12460; guide 200-500), 40 online-EM iterations
+  (guide); each iteration sees classes x batch particles (forum 6501).
+- Tune on a random subset (a few percent, forum 12460), then the full set once with its own class count.
+- 1-2 rounds of 2D, then 3D (forum 14038); few distinct classes may mean few views (cryoEM 101, ch. 5).
 - Maximum resolution -> leave at default; lower only for spiky overfitting; never higher (fine detail belongs to 3D). Micelles/neighbours: `Minimum alignment res (A)` 40-60 A.
 - Spiky/streaky artefacts after `Enforce non-negativity` or `Use clamp-solvent to solve 2D classes` -> switch them off (guide: not recommended).
 ## Iterating 2D
-1. Stage 1 (remove junk): many classes (100-200), ICUF about 1-2, max resolution 12 A on a downsampled stack. In Select 2D reject only clearly bad classes; keep anything that may hold the particle.
+1. Stage 1 (remove junk): classes by particle count, ICUF about 1-2, max resolution 12 A on a downsampled stack. In Select 2D reject only clearly bad classes; keep anything that may hold the particle.
 2. Stage 2 (find good particles): on the kept particles, fewer classes (50-100), ICUF 2-4, `Circular mask diameter (A)` just above the particle, recentring on; for hard particles Force max off with 40 iterations and batch 200.
 3. Rerun improved if: a larger share of particles is in good classes, the best classes reach better FRC resolution, class ESS is lower, and more distinct views appear.
 4. Stop when a rerun no longer moves junk out (bad classes nearly empty, share of good stable), or when good views start to be lost. The guide warns that repeated 2D can drop rare views and suggests one round, then 3D curation.
@@ -54,6 +61,10 @@ settings above, chosen for what the classes show, and kept only when it gains si
 - https://guide.cryosparc.com/processing-data/tutorials-and-case-studies/case-study-dktx-bound-trpv1-empiar-10059
 - https://guide.cryosparc.com/processing-data/tutorials-and-case-studies/case-study-end-to-end-processing-of-an-inactive-gpcr-empiar-10668
 - https://guide.cryosparc.com/processing-data/get-started-with-cryosparc-introductory-tutorial
+- https://discuss.cryosparc.com/t/advice-on-number-of-classes/14038
+- https://discuss.cryosparc.com/t/pixelated-2d-classes/12460
+- https://discuss.cryosparc.com/t/questions-about-appropriate-batchsize/6501
+- https://cryoem101.org/chapter-5/
 - https://discuss.cryosparc.com/t/limiting-the-number-of-particles-per-2d-class/2944
 - https://discuss.cryosparc.com/t/live-vs-normal-cryosparc-2d-classes/10559
 - https://discuss.cryosparc.com/t/removing-graphene-oxide-edges-from-good-particles/14245
