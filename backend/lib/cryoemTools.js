@@ -119,7 +119,11 @@ function asksForJob(m) {
     || /\b(?:i want|i'd like|i would like|please)\b[^.?!]{0,30}\b(?:run|start|export|process|refine|classify|queued?|launch)\b/i.test(t)
     // "can you work on the 2D class jobs to get the best particle stack?", "carry on with the 2D", "go on"
     || /\b(?:can|could|would|will) you (?:please )?(?:work on|do|try|get|handle|take care of|go on|carry on|continue|set (?:it |this |that |one )?up)\b/i.test(t)
-    || /^(?:please\s+)?(?:work on|try|get|carry on|go on|continue|proceed)\b/i.test(t);
+    || /^(?:please\s+)?(?:work on|try|get|carry on|go on|continue|proceed)\b/i.test(t)
+    // any request to work on, run, do or try something (master for the user, 13/12/2026): "can you now go and work on
+    // the 2D", "let's try a 2D with 100 classes", "I need you to improve the particle stack", "please get the best particles"
+    || /\b(?:can|could|would|will) you\b[^.?!]{0,25}\b(?:work on|run|do|try|get|make|improve|clean|sort out|optimi[sz]e|tune|redo|fix|classify|refine|process|extract|pick|export|queue|start)\b/i.test(t)
+    || /\b(?:let'?s|let us|go and|i need you to|i want you to|i'd like you to|i would like you to|please)\b[^.?!]{0,40}\b(?:work on|run|do|try|get|make|improve|clean|sort out|optimi[sz]e|tune|redo|classify|refine|process|extract|pick|export|queue|start)\b/i.test(t);
 }
 
 // The person's own instruction to run a job or export in this chat: the newest of their last 3 messages, sent less
