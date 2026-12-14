@@ -41,5 +41,14 @@ If it ends worse than it started, or the beam is lost: gun_restore (back to the 
 With TemControl's BEAM MAP the module works out the intensity moves from its slopes and beam shifts from its matrix
 (beam_shift_m); nothing seen: the map's intensity.
 
+Intensity in steps, never one jump (measured on a Tundra, Micro spot 4, 290,000-590,000x): the change of beam size
+per unit of intensity grows with magnification (about 40 fields a unit at 13,000x, 700-1,600 at 370,000-590,000x), so
+a jump to a predicted intensity loses the beam. Each intensity move is at most 0.1 of the field over the slope of the
+side the beam is on: TemControl sends it as beam_map.max_intensity_step and refuses more than 1.5 x it; the module
+splits its own moves. After each step, more than 0.15 of the field off centre: beam shift back first (at spot 3: gun shift only). A beam that slides sideways as the intensity changes means a misaligned
+condenser: say so in the answer (beam shift will not fix it). No edge near 1.0 of the field is not lost (the beam
+fills the picture): step back to where it was last seen. At high magnification the beam is never under about 0.25 of
+the field at crossover. After a bright beam the screen glows for about 10 s: a faint disc whose camera_max falls (46
+to 3) is afterglow; wait for it to fade before trusting it.
 Stop for the operator (stop_reason "operator", action none, with advice) when there is no beam on the frame and
 intensity does not bring it back (TemControl exposes every picture itself; no exposure action), or a gun shift step is refused. The module stops the session after 30 actions.

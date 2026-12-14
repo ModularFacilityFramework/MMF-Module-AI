@@ -43,6 +43,10 @@ Procedure (MiCo's):
    again, to below 5e-9 m.
 3. objective_aperture_insert, falcon_measure, stigmator again to below 1e-8 m with fit error below 0.9, then done.
 
+This skill changes neither intensity nor magnification. At this magnification an intensity jump loses the beam
+(about 700-1,600 fields a unit of intensity above 290,000x): if the beam is off the camera, stop for the operator; the
+beam skills walk the intensity in steps of beam_map.max_intensity_step. After a bright beam the screen glows for about
+10 s; a faint disc whose camera_max falls is afterglow.
 If the coma-free or the beam got worse and does not come back: alignments_restore (coma-free and beam tilt back to the
 start), then stop for the operator. Stop for the operator (stop_reason "operator", action none, with advice) when
 there is no Thon-ring fit twice after a defocus change (screen out? carbon in view? illuminated area at least

@@ -243,6 +243,82 @@ function checkExpect(s, o, applied) {
   }
 }
 
+// ---- stepping the intensity (measured on a Tundra, Micro spot 4, 290,000-590,000x, 14/12/2026) --------------------
+// The beam size changes per unit of intensity grow with magnification (about 40 fields a unit at 13,000x, 700-1,600 at
+// 370,000-590,000x): one jump to a predicted intensity lost the beam, steps of 0.1 of the field kept it. So every
+// intensity move is at most 0.1 of the field over the slope of the side the beam is on (TemControl sends it as
+// measurements.beam_map.max_intensity_step and refuses more than 1.5 x it), and between steps the beam is kept on the
+// picture: more than 0.15 of the field off centre, beam shift first. A beam that slides sideways on intensity steps
+// means a misaligned condenser (beam shift will not fix it). A beam gone after steps is walked back to where it was last
+// seen (near 1.0 of the field it fills the picture and no edge fits: not lost).
+const STEP_FOV = 0.1;
+const RECENTRE_FOV = 0.15;
+const SLIDE_FOV = 0.15;
+const FILLED_FOV = 0.8;
+function stepCap(s, cur) {
+  const t = s._t || {};
+  const bm = t.measurements && t.measurements.beam_map && typeof t.measurements.beam_map === 'object' ? t.measurements.beam_map : null;
+  const given = bm && bm.max_intensity_step !== null && bm.max_intensity_step !== '' && Number.isFinite(Number(bm.max_intensity_step)) ? Number(bm.max_intensity_step) : null;
+  if (given !== null && given > 0) return { cap: given, from: 'TemControl\'s max_intensity_step' };
+  const mp = s.map;
+  if (mp && mp.ka && mp.kb) {
+    const side = cur && cur.I !== null && cur.I !== undefined && mp.xo !== null && mp.xo !== undefined ? (cur.I < mp.xo ? 'below' : 'above') : (s._side || 'above');
+    const k = Math.abs(side === 'above' ? mp.ka : mp.kb);
+    if (k > 0) return { cap: STEP_FOV / k, from: `0.1 of the field over the BEAM MAP's slope ${round(k, 1)} a unit (${side} crossover)` };
+  }
+  return null;
+}
+const p3 = v => Number(Number(v).toPrecision(3));
+// a step size to 3 figures, rounded towards zero (never over the cap)
+const p3down = (v) => {
+  if (!v) return 0;
+  const e = Math.floor(Math.log10(Math.abs(v))) - 2;
+  return Math.sign(v) * Math.floor(Math.abs(v) / 10 ** e) * 10 ** e;
+};
+function stepRules(s, cur, nx) {
+  const acts = s.spec.actions || [];
+  const c = s.spec.done_check || {};
+  if (!nx || !acts.includes('intensity_change')) return nx;
+  const st = stepCap(s, cur);
+  const a = nx.action && typeof nx.action === 'object' ? nx.action : null;
+  const pts = sinceBreak(s);
+  const prev = pts.filter(o => o.n < cur.n).slice(-1)[0];
+  let out = nx;
+  // gone after intensity steps: back towards where it was last seen, in steps
+  if (st && !cur.beam && prev && (s.applied || []).slice(prev.n, cur.n).every(x => x.type === 'intensity_change' || x.type === 'none')) {
+    const back = prev.int - cur.int;
+    if (Math.abs(back) > 1e-9) {
+      const dx = Math.sign(back) * Math.min(Math.abs(back), st.cap);
+      return { action: { type: 'intensity_change', dx: Number(p3down(dx).toPrecision(3)), dy: 0 }, why: `no beam fitted, but it was seen ${prev.d >= FILLED_FOV ? `at ${round(prev.d, 2)} of the field: near 1.0 it fills the picture and no edge fits, so it is not lost` : 'a few steps ago'}: back towards where it was last seen, in steps of at most ${p3(st.cap)} (${st.from})` };
+    }
+  }
+  if (!a || !['intensity_change', 'intensity_set'].includes(a.type)) return out;
+  const diffraction = /diffraction/i.test(String(cur.mode || ''));
+  // a beam that slid sideways on the last intensity step: the condenser
+  let slideNote = '';
+  if (cur.beam && prev && prev.c && (s.applied || []).slice(prev.n, cur.n).some(x => x.type === 'intensity_change') && (s.applied || []).slice(prev.n, cur.n).every(x => x.type === 'intensity_change' || x.type === 'none')) {
+    const slid = Math.hypot((cur.c.x - prev.c.x) / cur.w, (cur.c.y - prev.c.y) / cur.h);
+    if (slid > SLIDE_FOV) { s._slid = round(slid, 2); slideNote = `. The beam slid ${round(slid, 2)} of the field sideways on the last intensity step: the condenser looks misaligned (beam shift will not fix that); say so in the answer`; }
+  }
+  // keep the beam on the picture between intensity steps
+  const canShift = acts.includes('beam_shift') || acts.includes('beam_shift_m');
+  if (cur.beam && canShift && !diffraction && !['spread_centred', 'gun_shift_stable'].includes(c.kind)) {
+    const off = Math.max(Math.abs(cur.off.x) / cur.w, Math.abs(cur.off.y) / cur.h);
+    if (off > RECENTRE_FOV) { const sh = shiftTo(cur, `the beam is ${round(off, 2)} of the field off centre: back to the centre with beam shift before the next intensity step`, s); return { ...sh, why: sh.why + slideNote }; }
+  }
+  // an absolute jump far from here becomes a step towards it
+  if (a.type === 'intensity_set' && st && cur.I !== null && cur.I !== undefined && Math.abs(a.dx - cur.I) > 1.5 * st.cap) {
+    const dx = Math.sign(a.dx - cur.I) * st.cap;
+    out = { ...nx, action: { type: 'intensity_change', dx: Number(p3down(dx).toPrecision(3)), dy: 0 }, why: `${nx.why}; never one jump: towards ${a.dx} in steps of at most ${p3(st.cap)} (${st.from})` };
+    delete out.expect; delete out.computed;
+  } else if (a.type === 'intensity_change' && st && Math.abs(a.dx) > st.cap * 1.0001) {
+    const f = st.cap / Math.abs(a.dx);
+    out = { ...nx, action: { ...a, dx: Number(p3down(Math.sign(a.dx) * st.cap).toPrecision(3)) }, why: `${nx.why}; in steps of at most ${p3(st.cap)} (${st.from}): this step, then the rest` };
+    if (out.expect && out.expect.side === 'above' && out.expect.dd !== undefined) out.expect = { ...out.expect, dd: out.expect.dd * f }; else delete out.expect;
+  }
+  return slideNote ? { ...out, why: out.why + slideNote } : out;
+}
+
 function observe(s, t) {
   const c = s.spec.done_check;
   if (!handles(c)) return;
@@ -311,6 +387,7 @@ function observe(s, t) {
   s.obs.push(o);
   if (s.obs.length > 300) s.obs.shift();
   s.track = facts(s, o);
+  if (s.track && s.track.next) s.track.next = stepRules(s, o, s.track.next);
   const nx = s.track && s.track.next;
   s._lastPlan = nx && nx.computed && nx.action && typeof nx.action === 'object' ? nx.action : null;
   s._expect = s._lastPlan && nx.expect ? { ...nx.expect, action: nx.action, from: o } : null;
@@ -629,7 +706,9 @@ function findBeam(s, cur) {
       // still nothing at 0.3 of the field: the beam may lie off the picture; one move to about 1.5 of the field (from the
       // map) so that its edge reaches the picture, then centre it and set the size; after that, the operator
       const spread = 1.5; const dx = (spread - 0.3) / s.map.ka;
-      if (!since.slice(setAt + 1).some(a => a.type === 'intensity_change')) return { action: { type: 'intensity_change', dx: Number(dx.toPrecision(3)), dy: 0 }, why: `nothing at the BEAM MAP's intensity: the beam may be off the picture; spread it to about ${spread} of the field (from the map) so its edge shows` };
+      // (walked in steps: the move still to go)
+      const walked = since.slice(setAt + 1).filter(a => a.type === 'intensity_change').reduce((n, a) => n + a.dx, 0);
+      if (walked < dx - 1e-9) return { action: { type: 'intensity_change', dx: Number((dx - walked).toPrecision(3)), dy: 0 }, why: `nothing at the BEAM MAP's intensity: the beam may be off the picture; spread it to about ${spread} of the field (from the map) so its edge shows` };
       return { action: null, why: `no beam at the BEAM MAP's intensity ${s.map.it}, nor spread to 1.5 of the field: stop for the operator (valves, screen, blanker, magnification?)` };
     }
     return { action: { type: 'intensity_set', dx: s.map.it, dy: 0 }, why: `nothing seen: the BEAM MAP's intensity for 0.3 of the field (${s.map.it}); no scan` };
@@ -654,7 +733,7 @@ function centreNext(s, cur) {
   if (cur.d > 1 || Math.abs(cur.off.x) > 0.5 * cur.w || Math.abs(cur.off.y) > 0.5 * cur.h) return shiftTo(cur, `the beam is ${cur.d > 1 ? 'larger than the field' : 'off the picture'}: centre it with beam shift first, then set the size`, s);
   if (!cur.visible) return shiftTo(cur, 'FindBeam: the beam centre is outside the middle 0.4 of the field: shift it to the centre', s);
   const focusMoves = (s.applied || []).filter(a => a.type === 'intensity_change').length;
-  if (c.size && focusMoves < 6) {
+  if (c.size && focusMoves < (stepCap(s, cur) ? 20 : 6)) {
     const f = intensityPlan(s, cur, c.size, c.sizeTol, `FocusBeam: the diameter to ${c.size} of the field`);
     if (f) return f;
   }
@@ -1168,6 +1247,14 @@ function stepRefused(s, type, dx, field, t, dy = 0) {
   const c = s.spec.done_check;
   if (c && c.kind === 'gun_shift_stable' && SHIFTS.includes(type) && spotNow(s, t) === c.test) return `${type} is not used at spot size ${c.test}: centre with gun_shift_change here, or go back to spot ${c.ref}.`;
   if (c && c.kind === 'round_through_focus' && type === c.corrector && c.field && field !== c.field) return `${type} only with field ${c.field} in this skill.`;
+  // the intensity in steps (TemControl refuses more than 1.5 x its max_intensity_step too)
+  if (['intensity_change', 'intensity_set'].includes(type) && (s.spec.actions || []).includes('intensity_change')) {
+    const obs = s.obs || [];
+    const cur = obs[obs.length - 1];
+    const st = cur ? stepCap(s, cur) : null;
+    const move = type === 'intensity_change' ? Math.abs(dx) : (cur && cur.I !== null && cur.I !== undefined ? Math.abs(dx - cur.I) : null);
+    if (st && move !== null && move > 1.5 * st.cap) return `${type} ${dx} is too big a step here: at most ${p3(st.cap)} (${st.from}); the beam size changes fast at this magnification and one jump loses it. Step with intensity_change, keeping the beam on the picture.`;
+  }
   if (type === 'intensity_set' && c && ['centred_whole', 'spread_centred', 'gun_tilt_edges', 'gun_shift_stable'].includes(c.kind)) {
     // an absolute jump only to the BEAM MAP's intensity for 0.3 of the field
     if (!s.map || s.map.it === null || s.map.it === undefined) return 'intensity_set only to the BEAM MAP\'s intensity for 0.3 of the field, and no BEAM MAP was sent: use intensity_change.';

@@ -28,7 +28,7 @@ unless the frame shows something wrong; when next.action is "done", answer done.
 measurements show the goal.
 
 Procedure (a round):
-1. Focus: intensity_change in small steps (at most 0.02; 0.005 near the smallest beam) until the beam is smallest
+1. Focus: intensity_change in small steps (at most 0.02, and never over max_intensity_step, below) until the beam is smallest
    (crossover).
 2. Centre the focused beam with beam_shift (px).
 3. Spread: intensity_change, always in the same direction, until the beam is 40 % of the frame width across.
@@ -44,6 +44,15 @@ the aperture's effect is measured the aperture must be within 0.4 µm (150 µm a
 With TemControl's BEAM MAP the module works out the intensity moves from its slopes (about 0.04 of the field per
 0.001: small steps near focus) and beam shifts from its matrix (beam_shift_m); nothing seen: the map's intensity.
 
+Intensity in steps, never one jump (measured on a Tundra, Micro spot 4, 290,000-590,000x): the change of beam size
+per unit of intensity grows with magnification (about 40 fields a unit at 13,000x, 700-1,600 at 370,000-590,000x), so
+a jump to a predicted intensity loses the beam. Each intensity move is at most 0.1 of the field over the slope of the
+side the beam is on: TemControl sends it as beam_map.max_intensity_step and refuses more than 1.5 x it; the module
+splits its own moves. While focusing, more than 0.15 of the field off centre after a step: beam shift back first; while spreading, the drift is what the aperture corrects, so no beam shift then. A beam that slides sideways as the intensity changes means a misaligned
+condenser: say so in the answer (beam shift will not fix it). No edge near 1.0 of the field is not lost (the beam
+fills the picture): step back to where it was last seen. At high magnification the beam is never under about 0.25 of
+the field at crossover. After a bright beam the screen glows for about 10 s: a faint disc whose camera_max falls (46
+to 3) is afterglow; wait for it to fade before trusting it.
 Stop for the operator (stop_reason "operator", action none, with advice) when there is no beam on the frame and
 intensity does not bring it back, or when the aperture move is refused or does not move the beam. The module stops
 the session after 40 actions.

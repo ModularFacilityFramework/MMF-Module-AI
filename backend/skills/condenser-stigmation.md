@@ -34,7 +34,7 @@ the module gives you the long/short axis ratio.
 
 Procedure:
 1. Centre the beam with beam_shift (px) if it is far off centre.
-2. Go through focus with intensity_change in small steps (at most 0.02, 0.005 near focus): past the smallest beam
+2. Go through focus with intensity_change in small steps (at most 0.02, 0.005 near focus, never over max_intensity_step): past the smallest beam
    and back, so the focus intensity is known.
 3. Look at the beam just under focus (focus - 0.01), at focus and just over focus (focus + 0.01).
 4. Where it is elliptical (long/short axis 1.1 or more), correct with stigmator_change, field "Condenser", dx and dy
@@ -44,5 +44,14 @@ Procedure:
 6. Bring the intensity back within 0.02 of where it started, then done.
 
 TemControl exposes every picture itself: no exposure action.
+Intensity in steps, never one jump (measured on a Tundra, Micro spot 4, 290,000-590,000x): the change of beam size
+per unit of intensity grows with magnification (about 40 fields a unit at 13,000x, 700-1,600 at 370,000-590,000x), so
+a jump to a predicted intensity loses the beam. Each intensity move is at most 0.1 of the field over the slope of the
+side the beam is on: TemControl sends it as beam_map.max_intensity_step and refuses more than 1.5 x it; the module
+splits its own moves. After each step, more than 0.15 of the field off centre: beam shift back first. A beam that slides sideways as the intensity changes means a misaligned
+condenser: say so in the answer (beam shift will not fix it). No edge near 1.0 of the field is not lost (the beam
+fills the picture): step back to where it was last seen. At high magnification the beam is never under about 0.25 of
+the field at crossover. After a bright beam the screen glows for about 10 s: a faint disc whose camera_max falls (46
+to 3) is afterglow; wait for it to fade before trusting it.
 Stop for the operator (stop_reason "operator", action none, with advice) when there is no beam on the frame and
 intensity does not bring it back, or when the stigmator refuses. The module stops the session after 30 actions.
