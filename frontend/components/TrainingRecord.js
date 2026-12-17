@@ -13,7 +13,7 @@
 // Tables: ai.training.marks, ai.training.history, ai.training.events.
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import SortedTable from './SortedTable';
-import { formatDateTime } from './dates';
+import { formatDateTime, readableDates } from './dates';
 import useHold from './holdReload';
 import Overlay, { TOOLS, TOOL_LABEL, TOOL_HELP } from './TrainingOverlay';
 import { isRotation, contourOf, viewRows, verdictColour, RotationResult, ScoreStrip, ViewTable, SHORTCUTS } from './TrainingViews';
@@ -80,7 +80,15 @@ function TrainingRecord({ coreApi, id, cases, onClose, onChanged, onGone }) {
   const note = noteState.id === id ? noteState.text : '';
   const setNote = t => (t ? setNoteState({ id, text: t.slice(0, 2000) }) : resetNote());
   const [newKey, setNewKey] = useState('');
-  const [showAll, setShowAll] = useState(false);
+  const [allFor, setAllFor] = usePageState('ai.training.allMarks', '', v => typeof v === 'string');
+  const showAll = allFor === id;
+  const [seen, setSeen] = usePageState('ai.training.revision', { id: '', n: 0 }, v => Boolean(v) && typeof v.id === 'string' && Number.isInteger(v.n));
+  const wantedRevision = seen.id === id ? seen.n : 0;
+  useEffect(() => {
+    if (!wantedRevision) { setRevision(null); return; }
+    api.get(`/ai/training/records/${id}/revisions/${wantedRevision}`).then((r) => { setRevision(r.data); setSelectedMark(null); })
+      .catch((e) => { setError(text(e)); setSeen({ id: '', n: 0 }); });
+  }, [api, id, wantedRevision]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const load = () => api.get(`/ai/training/records/${id}`).then((r) => { setCurrent(r.data.record); setHistory(r.data.history); setError(''); })
     .catch((err) => { if (err.response?.status === 404) onGone(); else setError(text(err)); });
@@ -262,8 +270,7 @@ function TrainingRecord({ coreApi, id, cases, onClose, onChanged, onGone }) {
     else if (k === 'n') act(() => { const i = nextWhere(r => !r.verdict); if (i >= 0) go(i); });
     else if (k === 'e') act(() => setToolState(s => ({ ...s, tool: 'trace' })));
   };
-  const showRevision = n => (n === current.revision ? setRevision(null)
-    : api.get(`/ai/training/records/${id}/revisions/${n}`).then(r => { setRevision(r.data); setSelectedMark(null); }).catch(e => setError(text(e))));
+  const showRevision = n => setSeen(n === current.revision ? { id: '', n: 0 } : { id, n });
 
   const metaLine = [
     c.label, record.key ? `key ${record.key}` : null,
@@ -284,7 +291,7 @@ function TrainingRecord({ coreApi, id, cases, onClose, onChanged, onGone }) {
       </div>
       {revision && (
         <div style={S.warningBanner}>
-          You are looking at revision {revision.revision}, read-only. <button type="button" style={S.button(S.BLUE)} onClick={() => setRevision(null)}>Back to the current revision ({current.revision})</button>
+          You are looking at revision {revision.revision}, read-only. <button type="button" style={S.button(S.BLUE)} onClick={() => setSeen({ id: '', n: 0 })}>Back to the current revision ({current.revision})</button>
         </div>
       )}
       {stale && <div style={S.warningBanner}>This record changed after you started your unsaved edit (now revision {current.revision}). Saving will be refused: undo your changes, or note them and start again.</div>}
@@ -398,7 +405,7 @@ function TrainingRecord({ coreApi, id, cases, onClose, onChanged, onGone }) {
       {sections.marks && marksHere.length > MANY_MARKS && !showAll && (
         <div style={S.small}>
           {marksHere.length} marks are drawn on the image; click one there to select it.{' '}
-          <button type="button" style={S.button(S.GREY)} onClick={() => setShowAll(true)}>Show the table of all {marksHere.length} marks (slow)</button>
+          <button type="button" style={S.button(S.GREY)} onClick={() => setAllFor(id)}>Show the table of all {marksHere.length} marks (slow)</button>
         </div>
       )}
       {sections.marks && (marksHere.length <= MANY_MARKS || showAll) && (marksHere.length ? (
@@ -480,7 +487,7 @@ function TrainingRecord({ coreApi, id, cases, onClose, onChanged, onGone }) {
       {record.data && Object.keys(record.data).length > 0 && (
         <>
           <div style={{ ...S.heading, cursor: 'pointer' }} onClick={() => toggle('data')}>{sections.data ? '▾' : '▸'} Other data</div>
-          {sections.data && <pre style={{ ...S.pre, maxHeight: '240px' }}>{JSON.stringify(record.data, null, 2)}</pre>}
+          {sections.data && <pre style={{ ...S.pre, maxHeight: '240px' }}>{readableDates(JSON.stringify(record.data, null, 2))}</pre>}
         </>
       )}
 
@@ -494,10 +501,10 @@ function TrainingRecord({ coreApi, id, cases, onClose, onChanged, onGone }) {
               rememberAs="ai.training.events"
               defaultSort={{ column: 'index', direction: 'asc' }}
               wrapperStyle={{ maxHeight: '300px' }}
-              columns={{ index: { value: e => e.index, type: 'number' }, time: { value: e => e.time, type: 'date' }, kind: e => e.kind }}
+              columns={{ index: { value: e => e.index, type: 'number' }, time: { value: e => e.time, type: 'date' }, kind: e => e.kind, data: e => JSON.stringify(e.data || {}) }}
               head={[{ key: 'index', label: 'Step' }, { key: 'time', label: 'When' }, { key: 'kind', label: 'Kind' }, { key: 'data', label: 'Data' }]}
               rowKey={e => e.index}
-              renderRow={e => <tr><td style={S.td}>{e.index}</td><td style={S.td}>{formatDateTime(e.time) || '-'}</td><td style={S.td}>{e.kind}</td><td style={{ ...S.td, fontFamily: 'monospace', fontSize: '11px' }}>{JSON.stringify(e.data || {}).slice(0, 300)}</td></tr>}
+              renderRow={e => <tr><td style={S.td}>{e.index}</td><td style={S.td}>{formatDateTime(e.time) || '-'}</td><td style={S.td}>{e.kind}</td><td style={{ ...S.td, fontFamily: 'monospace', fontSize: '11px' }}>{readableDates(JSON.stringify(e.data || {})).slice(0, 300)}</td></tr>}
             />
           ) : <div style={S.loading}>Loading...</div>)}
         </>

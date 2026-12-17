@@ -84,14 +84,19 @@ function History({ coreApi, id, readOnly, reload, onRestored }) {
   const [open, setOpen] = usePageState('ai.setup.skills.historyOpen', false, [true, false]);
   const [list, setList] = useState(null);
   const [shown, setShown] = useState(null); // a version in full
+  const [seen, setSeen] = usePageState('ai.setup.skills.shownVersion', null, v => v === null || (Boolean(v) && Number.isInteger(v.id) && Number.isInteger(v.v)));
+  const wanted = seen && seen.id === id ? seen.v : 0;
+  useEffect(() => {
+    if (!wanted) { setShown(null); return; }
+    api.get(`/ai/setup/skills/${id}/versions/${wanted}`).then(r => setShown(r.data.version)).catch(() => setSeen(null));
+  }, [api, id, wanted]); // eslint-disable-line react-hooks/exhaustive-deps
   const [error, setError] = useState('');
   const load = useCallback(() => api.get(`/ai/setup/skills/${id}/versions`).then(r => setList(r.data.versions)).catch(e => setError(text(e))), [api, id]);
   useEffect(() => { if (open) load(); }, [open, load]);
-  const show = v => api.get(`/ai/setup/skills/${id}/versions/${v}`).then(r => setShown(r.data.version)).catch(e => setError(text(e)));
   const restore = async (v) => {
     try {
       await api.post(`/ai/setup/skills/${id}/versions/${v}/restore`);
-      setShown(null); setError('');
+      setSeen(null); setError('');
       await load(); reload(); onRestored();
     } catch (e) { setError(text(e)); }
   };
@@ -115,7 +120,7 @@ function History({ coreApi, id, readOnly, reload, onRestored }) {
               <td style={S.td}>{v.version}{list[0] && v.version === Math.max(...list.map(x => x.version)) ? ' (current)' : ''}</td>
               <td style={S.td}>{when(v.savedAt)}</td><td style={S.td}>{v.savedBy}</td><td style={S.td}>{v.action}</td><td style={S.td}>{v.chars}</td>
               <td style={S.td}>
-                <button type="button" style={S.button(shown && shown.version === v.version ? S.BLUE : S.GREY)} onClick={() => (shown && shown.version === v.version ? setShown(null) : show(v.version))}>Show</button>{' '}
+                <button type="button" style={S.button(shown && shown.version === v.version ? S.BLUE : S.GREY)} onClick={() => setSeen(wanted === v.version ? null : { id, v: v.version })}>Show</button>{' '}
                 {!readOnly && v.version !== Math.max(...list.map(x => x.version)) && <button type="button" style={S.button(S.BLUE)} onClick={() => restore(v.version)}>Restore</button>}
               </td>
             </tr>

@@ -2,7 +2,7 @@
 import React, { Suspense, useEffect, useState } from 'react';
 import copyText from './copyText';
 import css from './chat.module.css';
-import { formatDate, formatDateTime, formatTime } from '../dates';
+import { formatDate, formatDateTime, formatTime, readableDates } from '../dates';
 
 // The Markdown renderer is large: load it only when an answer is shown.
 const Markdown = React.lazy(() => import('./Markdown'));
@@ -53,8 +53,7 @@ function FileChip({ file, title, onDownload }) {
   );
 }
 
-export function Question({ message, canEdit, onEdit, onDownload }) {
-  const [draft, setDraft] = useState(null);
+export function Question({ message, canEdit, onEdit, onDownload, draft = null, setDraft }) {
   return (
     <div className={css.question} data-testid="question">
       {draft === null ? (
@@ -120,7 +119,7 @@ function ToolUse({ tools, open, onToggle }) {
       </button>
       {open && tools.map((t, i) => (
         // eslint-disable-next-line react/no-array-index-key
-        <div key={i} className={css.thinkingText}>{t.name} {t.args !== '{}' && t.args}{'\n'}{t.ok ? '→ ' : '✗ '}{t.result}</div>
+        <div key={i} className={css.thinkingText}>{t.name} {t.args !== '{}' && readableDates(t.args || '')}{'\n'}{t.ok ? '→ ' : '✗ '}{readableDates(t.result || '')}</div>
       ))}
     </div>
   );
@@ -139,7 +138,7 @@ export function Answer({ message, live, thinkingOpen, onToggleThinking, toolsOpe
       <ToolUse tools={message.tools} open={toolsOpen} onToggle={onToggleTools} />
       {message.content && (
         <Suspense fallback={<div className={css.questionText}>{message.content}</div>}>
-          <Markdown text={message.content} />
+          <Markdown text={message.content} id={message.id} />
         </Suspense>
       )}
       {live && !message.content && !message.reasoning && <div className={css.muted}>{message.waiting || 'Reading your question…'} <Elapsed since={message.since} /></div>}

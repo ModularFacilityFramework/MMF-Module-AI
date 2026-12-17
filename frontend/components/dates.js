@@ -45,3 +45,10 @@ export function formatDateTime(value, options) {
   if (core && !(options && options.seconds)) return core.formatDateTime(value, '');
   return d ? `${formatDate(d)} ${formatTime(d, options)}` : '';
 }
+
+// Stored dates shown as they are (a tool's result, a record's data) made day month year. Only a date
+// standing by itself: one inside a path or a file name is part of the name and stays.
+const RAW_DATE = /(?<![\w/\\.-])\d{4}-\d{2}-\d{2}(?:[T ]\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?(?:Z|[+-]\d{2}:?\d{2})?)?(?![\w/\\-])/g;
+export function readableDates(text) {
+  return String(text).replace(RAW_DATE, m => (m.length === 10 ? formatDate(`${m}T12:00:00`) : formatDateTime(m.replace(' ', 'T'))) || m);
+}

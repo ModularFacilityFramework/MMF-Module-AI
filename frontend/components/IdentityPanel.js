@@ -21,6 +21,11 @@ function IdentityPanel({ coreApi }) {
   const [draft, setDraft] = usePageState('ai.setup.identity.draft', null, v => v === null || typeof v === 'string');
   const [historyOpen, setHistoryOpen] = usePageState('ai.setup.identity.historyOpen', false, [true, false]);
   const [shown, setShown] = useState(null);
+  const [shownVersion, setShownVersion] = usePageState('ai.setup.identity.shown', 0, v => Number.isInteger(v));
+  useEffect(() => {
+    if (!shownVersion) { setShown(null); return; }
+    api.get(`/ai/setup/identity/versions/${shownVersion}`).then(r => setShown(r.data.version)).catch(() => setShownVersion(0));
+  }, [api, shownVersion]); // eslint-disable-line react-hooks/exhaustive-deps
   const changed = draft !== null && data && draft !== data.text;
 
   const load = useCallback(() => api.get('/ai/setup/identity').then((r) => { setData(r.data); setError(''); }).catch(e => setError(text(e))), [api]);
@@ -36,12 +41,11 @@ function IdentityPanel({ coreApi }) {
       await load();
     } catch (e) { setError(text(e)); } finally { setBusy(false); }
   };
-  const show = v => api.get(`/ai/setup/identity/versions/${v}`).then(r => setShown(r.data.version)).catch(e => setError(text(e)));
   const restore = async (v) => {
     setBusy(true);
     try {
       const r = await api.post(`/ai/setup/identity/versions/${v}/restore`);
-      setShown(null); setDraft(null); setNotice(`Version ${v} restored as version ${r.data.version}.`);
+      setShownVersion(0); setDraft(null); setNotice(`Version ${v} restored as version ${r.data.version}.`);
       await load();
     } catch (e) { setError(text(e)); } finally { setBusy(false); }
   };
@@ -96,7 +100,7 @@ function IdentityPanel({ coreApi }) {
               <td style={S.td}>{v.version}{v.version === latest ? ' (in use)' : ''}</td>
               <td style={S.td}>{formatDateTime(v.savedAt)}</td><td style={S.td}>{v.savedBy}</td><td style={S.td}>{v.action}</td><td style={S.td}>{v.chars}</td>
               <td style={S.td}>
-                <button type="button" style={S.button(shown && shown.version === v.version ? S.BLUE : S.GREY)} onClick={() => (shown && shown.version === v.version ? setShown(null) : show(v.version))}>Show</button>{' '}
+                <button type="button" style={S.button(shown && shown.version === v.version ? S.BLUE : S.GREY)} onClick={() => setShownVersion(shownVersion === v.version ? 0 : v.version)}>Show</button>{' '}
                 {data.canEdit && v.version !== latest && <button type="button" style={S.button(S.BLUE, busy)} disabled={busy} onClick={() => restore(v.version)}>Restore</button>}
               </td>
             </tr>

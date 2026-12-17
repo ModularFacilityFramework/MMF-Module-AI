@@ -7,7 +7,7 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import SortedTable from './SortedTable';
 import TrainingTab from './TrainingTab';
-import { formatDate, formatDateTime } from './dates';
+import { formatDate, formatDateTime, readableDates } from './dates';
 import * as S from './styles';
 import useHelp from './help';
 
@@ -35,7 +35,7 @@ const labelText = (l) => {
   return '';
 };
 const valuesText = v => (v ? Object.entries(v).map(([k, x]) => `${k} ${x}`).join(', ') : '');
-const flatText = o => Object.entries(o || {}).map(([k, v]) => `${k}: ${Array.isArray(v) ? v.join(', ') : v && typeof v === 'object' ? `${v.value}${v.unit ? ` ${v.unit}` : ''}` : String(v)}`).join('; ');
+const flatText = o => readableDates(Object.entries(o || {}).map(([k, v]) => `${k}: ${Array.isArray(v) ? v.join(', ') : v && typeof v === 'object' ? `${v.value}${v.unit ? ` ${v.unit}` : ''}` : String(v)}`).join('; '));
 
 function TrainingData({ coreApi }) {
   const { api, usePageState } = coreApi;
@@ -206,19 +206,21 @@ function Picture({ coreApi, id, which, label }) {
 }
 
 function Example({ coreApi, id, onClose, onDecided, onGone }) {
-  const { api } = coreApi;
+  const { api, usePageState } = coreApi;
   const [data, setData] = useState(null);
-  const [note, setNote] = useState('');
+  const [typedNote, setTypedNote] = usePageState('ai.training.bank.note', { id: '', text: '' }, v => Boolean(v) && typeof v.id === 'string' && typeof v.text === 'string');
+  const note = typedNote.id === id ? typedNote.text : (data && data.example.review_note) || '';
+  const setNote = t => setTypedNote({ id, text: t });
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   useEffect(() => {
-    api.get(`/ai/training/bank/examples/${id}`).then((r) => { setData(r.data); setNote(r.data.example.review_note || ''); })
+    api.get(`/ai/training/bank/examples/${id}`).then(r => setData(r.data))
       .catch((e) => { if (e.response?.status === 404) onGone(); else setError(text(e)); });
   }, [api, id, onGone]);
   const decide = (status) => {
     setBusy(true);
     api.post(`/ai/training/bank/examples/${id}/review`, { status, note })
-      .then(() => { setData(d => ({ ...d, example: { ...d.example, status } })); setError(''); onDecided(id); })
+      .then(() => { setData(d => ({ ...d, example: { ...d.example, status, review_note: note } })); setTypedNote({ id: '', text: '' }); setError(''); onDecided(id); })
       .catch(e => setError(text(e)))
       .finally(() => setBusy(false));
   };

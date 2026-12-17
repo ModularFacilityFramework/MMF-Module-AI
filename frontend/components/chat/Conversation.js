@@ -6,6 +6,7 @@ import { Answer, Question } from './Message';
 import follow from './stream';
 import choicesOf, { asksQuestion } from './choices';
 import css from './chat.module.css';
+import { TableCore } from './tableSort';
 
 const errorText = err => err.response?.data?.error || 'The AI module could not be reached. Try again.';
 const PAINT_MS = 80; // repaint a streaming answer at most this often
@@ -19,10 +20,18 @@ function Conversation({ coreApi, chatId, limits, speech, level, status, think, s
   // The skills' "/" commands, for the suggestions in the question box. The AI picks skills itself.
   const [quick, setQuick] = useState({ commands: [] });
   const [skillShown, setSkillShown] = useState(null);
+  // The skill being read, and a question being edited, are kept per user.
+  const [skillOpen, setSkillOpen] = coreApi.usePageState('ai.chat.skillShown', null, v => v === null || (Boolean(v) && typeof v.chat === 'string' && typeof v.name === 'string'));
+  const [editing, setEditing] = coreApi.usePageState('ai.chat.edit', null, v => v === null || (Boolean(v) && typeof v.id === 'string' && typeof v.text === 'string'));
+  const skillName = skillOpen && skillOpen.chat === (chatId || '') ? skillOpen.name : '';
   useEffect(() => { api.get('/ai/skills/quick').then(r => setQuick(r.data)).catch(() => {}); }, [api]);
   // The old "Use … skills" buttons' saved state is forgotten (the buttons are gone).
   useEffect(() => { if (typeof coreApi.clearPageState === 'function') coreApi.clearPageState('ai.chat.skillGroups'); }, [coreApi]);
-  const openSkill = name => api.get(`/ai/skills/view/${encodeURIComponent(name)}`).then(r => setSkillShown(r.data.skill)).catch(e => setError(errorText(e)));
+  const openSkill = name => setSkillOpen({ chat: chatId || '', name });
+  useEffect(() => {
+    if (!skillName) { setSkillShown(null); return; }
+    api.get(`/ai/skills/view/${encodeURIComponent(skillName)}`).then(r => setSkillShown(r.data.skill)).catch((e) => { setError(errorText(e)); setSkillOpen(null); });
+  }, [api, skillName]); // eslint-disable-line react-hooks/exhaustive-deps
   const following = useRef(null);
   const alive = useRef(true);
   const scroller = useRef(null);
@@ -206,6 +215,7 @@ function Conversation({ coreApi, chatId, limits, speech, level, status, think, s
   const choices = asking ? choicesOf(last) : [];
 
   return (
+    <TableCore.Provider value={coreApi}>
     <div className={css.conversation}>
       <div
         className={css.messages}
@@ -223,7 +233,8 @@ function Conversation({ coreApi, chatId, limits, speech, level, status, think, s
           </div>
         )}
         {(messages || []).map(m => (m.role === 'user' ? (
-          <Question key={m.id} message={m} onDownload={download} onEdit={edit} canEdit={!answering && !busy && ready && m === lastQuestion} />
+          <Question key={m.id} message={m} onDownload={download} onEdit={edit} canEdit={!answering && !busy && ready && m === lastQuestion}
+            draft={m === lastQuestion && editing && editing.id === m.id ? editing.text : null} setDraft={t => setEditing(t === null ? null : { id: m.id, text: t })} />
         ) : (
           <Answer
             key={m.id}
@@ -262,7 +273,7 @@ function Conversation({ coreApi, chatId, limits, speech, level, status, think, s
       {skillShown && (
         <div className={css.notice} data-testid="skill-view" style={{ maxHeight: '40vh', overflow: 'auto' }}>
           <b>Skill: {skillShown.name}</b>{skillShown.command ? ` · /${skillShown.command}` : ''}{' '}
-          <button type="button" className={css.linkButton} onClick={() => setSkillShown(null)}>Close</button>
+          <button type="button" className={css.linkButton} onClick={() => setSkillOpen(null)}>Close</button>
           <div className={css.muted}>Read-only here. Administrators change it on Setup → Skills.</div>
           <pre style={{ whiteSpace: 'pre-wrap', fontSize: '12px', margin: '6px 0 0' }}>{skillShown.content}</pre>
         </div>
@@ -294,6 +305,7 @@ function Conversation({ coreApi, chatId, limits, speech, level, status, think, s
         onError={setError}
       />
     </div>
+    </TableCore.Provider>
   );
 }
 

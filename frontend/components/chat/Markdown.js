@@ -10,6 +10,8 @@ import rehypeHighlight from 'rehype-highlight';
 import 'katex/dist/katex.min.css';
 import 'highlight.js/styles/github.css';
 import copyText from './copyText';
+import AnswerTable from './AnswerTable';
+import { TableOwner } from './tableSort';
 import css from './chat.module.css';
 
 const REMARK = [remarkGfm, remarkMath];
@@ -43,18 +45,20 @@ const COMPONENTS = {
   pre: ({ children }) => <CodeBlock>{children}</CodeBlock>,
   a: ({ href, children }) => <a href={href} rel="noreferrer nofollow">{children}</a>,
   img: ({ src, alt }) => <a href={src} rel="noreferrer nofollow">[image: {alt || src}]</a>,
-  table: ({ children }) => <div className={css.tableWrap}><table>{children}</table></div>,
+  table: ({ node, children }) => <AnswerTable node={node}>{children}</AnswerTable>,
   // A task list's box is a mark, not a form field: it cannot be ticked here (the choices under the answer can be clicked)
   input: ({ type, checked }) => (type === 'checkbox' ? <span aria-hidden="true">{checked ? '☑ ' : '☐ '}</span> : null)
 };
 
-function Markdown({ text }) {
+function Markdown({ text, id = '' }) {
   return (
+    <TableOwner.Provider value={id}>
     <div className={css.markdown}>
       <ReactMarkdown remarkPlugins={REMARK} rehypePlugins={REHYPE} components={COMPONENTS}>
         {normaliseMaths(text)}
       </ReactMarkdown>
     </div>
+    </TableOwner.Provider>
   );
 }
 

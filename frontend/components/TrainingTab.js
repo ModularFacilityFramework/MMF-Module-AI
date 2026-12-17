@@ -4,10 +4,10 @@
 // Page state kept per user: the filter (ai.training.filter), the open record
 // (ai.training.selected) and the open sections (ai.training.sections); the
 // record view keeps its own (TrainingRecord.js). Table: ai.training.records.
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import SortedTable from './SortedTable';
 import TrainingRecord, { STATUS_COLOUR, caseInfo } from './TrainingRecord';
-import { formatDateTime } from './dates';
+import { formatDateTime, readableDates } from './dates';
 import * as S from './styles';
 import useHelp from './help';
 
@@ -22,7 +22,7 @@ const text = err => err.response?.data?.error || 'Something went wrong.';
 const statusOf = r => (r.validation && r.validation.status) || r.status || 'unchecked';
 const countOf = (r, list, count) => (Number.isInteger(r[count]) ? r[count] : Array.isArray(r[list]) ? r[list].length : null);
 const appOf = r => (r.source && (r.source.app || r.source.client)) || r.app;
-const subjectText = r => (r.subject && typeof r.subject === 'object' ? Object.entries(r.subject).slice(0, 4).map(([k, v]) => `${k}: ${v}`).join(', ') : '');
+const subjectText = r => readableDates(r.subject && typeof r.subject === 'object' ? Object.entries(r.subject).slice(0, 4).map(([k, v]) => `${k}: ${v}`).join(', ') : '');
 
 function TrainingTab({ coreApi }) {
   const { api, usePageState } = coreApi;
@@ -43,16 +43,32 @@ function TrainingTab({ coreApi }) {
     if (after) p.after = after;
     return p;
   }, [filter]);
-  const load = useCallback(() => {
+  // How many pages "Show more" has opened, for this filter.
+  const [pages, setPages] = usePageState('ai.training.pages', { filter: '', n: 1 }, v => Boolean(v) && typeof v.filter === 'string' && Number.isInteger(v.n) && v.n >= 1);
+  const filterKey = JSON.stringify(filter);
+  const wanted = pages.filter === filterKey ? pages.n : 1;
+  const asked = useRef(0);
+  const load = useCallback(async () => {
     if (!status || !status.connected) return;
-    api.get('/ai/training/records', { params: params() })
-      .then((r) => { setRows(r.data.records || []); setNext(r.data.next || null); setError(''); })
-      .catch(e => setError(text(e)));
-  }, [api, params, status]);
+    asked.current += 1;
+    const mine = asked.current;
+    try {
+      let list = [];
+      let after = null;
+      for (let i = 0; i < wanted; i += 1) {
+        const r = await api.get('/ai/training/records', { params: params(after) }); // eslint-disable-line no-await-in-loop
+        list = list.concat(r.data.records || []);
+        after = r.data.next || null;
+        if (!after) break;
+      }
+      if (mine !== asked.current) return;
+      setRows(list);
+      setNext(after);
+      setError('');
+    } catch (e) { if (mine === asked.current) setError(text(e)); }
+  }, [api, params, status, wanted]);
   useEffect(() => { load(); }, [load]);
-  const more = () => api.get('/ai/training/records', { params: params(next) })
-    .then((r) => { setRows(old => [...old, ...(r.data.records || [])]); setNext(r.data.next || null); })
-    .catch(e => setError(text(e)));
+  const more = () => setPages({ filter: filterKey, n: wanted + 1 });
   // Typed filters are sent after a short pause.
   useEffect(() => {
     if (typed.marked_by === filter.marked_by && typed.subjectValue === filter.subjectValue) return undefined;
