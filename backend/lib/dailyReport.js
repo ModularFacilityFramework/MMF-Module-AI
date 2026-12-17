@@ -37,11 +37,14 @@ function modelPart({ o, noModel, switches, from, to, day }) {
   const on = dmy(day);
   if (noModel) return `The AI model was not available for ${n(noModel, 'question', 'questions')} on ${on}`;
   if (switches) return `The AI model was changed ${switches === 1 ? 'once' : `${switches} times`} on ${on}`;
+  // "Today so far" (run by hand): the day has not ended yet.
+  const [year, month, date] = dates.today();
+  const unfinished = day === [year, month, date].map(x => String(x).padStart(2, '0')).join('-');
   const started = o && o.state === 'ready' && o.vllm && o.vllm.metrics ? o.vllm.metrics.startedAt : null;
-  if (started && started <= from.getTime()) return `The AI model ran the whole of ${on}`;
+  if (started && started <= from.getTime()) return unfinished ? `The AI model has run all of ${on} so far` : `The AI model ran the whole of ${on}`;
   if (started && started < to.getTime()) return `The AI model was restarted on ${dates.formatDateTime(started)}`;
   if (started) return `The AI model was last started on ${dates.formatDateTime(started)}, so the whole of ${on} cannot be confirmed`;
-  return `Whether the AI model ran the whole of ${on} is not known`;
+  return unfinished ? `Whether the AI model has run all of ${on} so far is not known` : `Whether the AI model ran the whole of ${on} is not known`;
 }
 
 async function build(coreApi, { day, from, to }) {
@@ -82,7 +85,7 @@ async function build(coreApi, { day, from, to }) {
     links: [LINK],
     graph: {
       type: 'bars', title: 'Questions to the AI per day', labels,
-      series: [{ name: 'Questions', values: labels.map(d => Number((byDay.get(d) || {}).questions || 0)) }]
+      series: [{ name: 'Questions', values: labels.map(d => Number((byDay.get(d) || {}).questions || 0)), bad: false }]
     }
   };
 }
