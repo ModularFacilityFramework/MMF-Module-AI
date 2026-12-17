@@ -811,15 +811,10 @@ async function makeDataset(pool, body, userId) {
     throw err;
   }
 }
-async function datasetFolder(pool, id) {
-  const [d] = await pool.query('SELECT folder FROM ai_tb_datasets WHERE id = ?', [Number(id)]);
-  if (!d) throw new BankError(404, 'not_found', 'There is no such dataset version.');
-  return d.folder;
-}
 
 module.exports = {
   SCHEMA_VERSION, AREAS, SOURCES, MODULE_CALLERS, KINDS, LABELLED_BY, STATUSES, LIMITS, BankError,
   cleanExample, startUpload, addChunk, addExample, uploadsFolder, exampleStatus, describe,
   remarkOld, remarkFrame, versionBelow,
-  rootStatus, setRoot, summary, list, getExample, image, review, listDatasets, makeDataset, datasetFolder, splitOf
+  rootStatus, setRoot, summary, list, getExample, image, review, listDatasets, makeDataset, splitOf
 };

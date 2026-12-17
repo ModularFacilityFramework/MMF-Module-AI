@@ -88,7 +88,6 @@ export const table = { width: '100%', borderCollapse: 'collapse', color: C.ink }
 export const thead = { backgroundColor: C.surfaceAlt };
 export const th = { padding: '12px', textAlign: 'left', borderBottom: `1px solid ${C.line}`, fontSize: '13px' };
 export const td = { padding: '12px', textAlign: 'left', borderBottom: `1px solid ${C.line}`, fontSize: '13px' };
-export const selectedRow = { backgroundColor: tint(C.brand) };
 
 export function chip(color) {
   const base = { display: 'inline-block', padding: '2px 6px', margin: '1px 3px 1px 0', borderRadius: '3px', fontSize: '11px' };

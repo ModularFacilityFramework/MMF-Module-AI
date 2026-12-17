@@ -1290,7 +1290,6 @@ function startAnswer(coreApi, { user, root, chatId, think, limits, draft = false
       const searchRead = []; // pages cryoem_search read in this answer: { title, url }
       const toolTexts = []; // results of this answer's tools: the micrograph pixel sizes the number check uses
       const recordTexts = []; // the same without pages read from the web (records only)
-      let lastRoundStart = 0;
       // Where this round's text starts in g.content; moved back when a draft is cut away, and a round's text always
       // starts a new paragraph (two rounds never run into one line).
       let roundFrom = 0;
@@ -1332,7 +1331,7 @@ function startAnswer(coreApi, { user, root, chatId, think, limits, draft = false
           if (d.content && replaceFrom !== null) {
             gens.flush(g);
             gens.set(g, 'content', g.content.slice(0, replaceFrom));
-            if (roundFrom > replaceFrom) { roundFrom = replaceFrom; lastRoundStart = roundFrom; }
+            if (roundFrom > replaceFrom) { roundFrom = replaceFrom; }
             replaceFrom = null;
           }
           if (d.content && roundFresh && d.content.trim()) {
@@ -1342,7 +1341,6 @@ function startAnswer(coreApi, { user, root, chatId, think, limits, draft = false
               gens.add(g, 'content', /\n\s*$/.test(g.content) ? '\n' : '\n\n');
               gens.flush(g);
               roundFrom = g.content.length;
-              lastRoundStart = roundFrom;
             }
           }
           if (!firstAt) firstAt = Date.now();
@@ -1400,7 +1398,6 @@ function startAnswer(coreApi, { user, root, chatId, think, limits, draft = false
       for (let round = 0; ; round++) {
         arm(limits.firstTokenTimeoutS, 'The AI did not start answering in time.');
         roundFrom = g.content.length + (g.pending.content || '').length;
-        lastRoundStart = roundFrom;
         roundFresh = true;
         const r = await vllm.streamChat(o.cfg, body, handlers);
         if (r.finishReason === 'length') status = 'length';

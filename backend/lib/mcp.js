@@ -25,7 +25,6 @@
 // Servers are added by administrators and developers on Setup -> Tool servers
 // and kept in ai_settings ('mcp.servers'). The facility's own servers run on
 // the backend host, 127.0.0.1 only (tools/backend-host/mcp-install.sh in this repo).
-const { createHash } = require('crypto');
 const { getSetting, setSetting } = require('./settings');
 const { HttpError } = require('./storage');
 const safety = require('./safety');
@@ -215,15 +214,6 @@ async function listTools(server, { fresh = false } = {}) {
 }
 
 // --- tools of this module -------------------------------------------------------------
-
-// The key a single server tool had before tools were grouped into families
-// (kept to move old settings over, see migrate()).
-function toolKey(serverKey, toolName) {
-  const clean = `mcp_${serverKey}_${String(toolName).replace(/[^A-Za-z0-9_-]/g, '_')}`;
-  if (clean.length <= 64) return clean;
-  const hash = createHash('sha1').update(`${serverKey}/${toolName}`).digest('hex').slice(0, 8);
-  return `${clean.slice(0, 55)}_${hash}`;
-}
 
 function resultText(result) {
   const parts = [];
@@ -491,7 +481,7 @@ async function overview(pool, { fresh = false } = {}) {
 }
 
 module.exports = {
-  getServers, saveServer, removeServer, setServerEnabled, listTools, entries, families, overview, toolKey, forget,
+  getServers, saveServer, removeServer, setServerEnabled, listTools, entries, families, overview, forget,
   groupOf, groupToolKey, operationNames, migrateOnce, HELP
 };
 

@@ -43,7 +43,6 @@ const ACTION_RE = /^[a-z][a-z0-9_]{1,31}$/;
 const MEASURE_RE = /^[a-z][a-z0-9_]{0,39}$/;
 const REF_RE = /^[A-Za-z0-9_.:@/-]{1,200}$/;
 const USERNAME_RE = /^[A-Za-z0-9_.@-]{1,64}$/;
-const STOP_REASONS = ['done', 'low_confidence', 'limit', 'timeout', 'not_visible', 'operator', 'error'];
 const MODEL_STOPS = ['done', 'not_visible', 'operator'];
 const THINKING = ['off', 'plan_and_check', 'on'];
 
@@ -873,4 +872,4 @@ async function benchSession(coreApi, user, level, skillName) {
   };
 }
 
-module.exports = { open, turn, runTurn, observe: checks.observe, benchSession, liveSkill, get, close, specOf, replySchema, replyPattern, messagesFor, sizeCheckOf, finish, offsetsOf, logRow, setPool: (p) => { poolRef = p; }, STOP_REASONS, IMAGE_RE, REF_RE, USERNAME_RE, THINK_DEADLINE_S, _sessions: sessions };
+module.exports = { open, turn, runTurn, benchSession, liveSkill, get, close, specOf, replySchema, replyPattern, messagesFor, sizeCheckOf, finish, offsetsOf, logRow, setPool: (p) => { poolRef = p; }, IMAGE_RE, REF_RE, USERNAME_RE, THINK_DEADLINE_S };

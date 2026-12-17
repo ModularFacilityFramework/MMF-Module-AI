@@ -127,8 +127,6 @@ async function load(coreApi, cfg) {
   return docs;
 }
 
-function forget() { cache = { at: 0, key: '', docs: null }; }
-
 // The docs this answer's asker may read (ctx from answer.js: coreApi, cfg, level).
 async function visible(ctx) {
   const all = await load(ctx.coreApi, ctx.cfg);
@@ -262,4 +260,4 @@ async function overview(coreApi, cfg) {
   return all ? all.map(d => ({ name: d.name, title: d.title, area: d.area, audience: d.audience, indexed: d.indexed, chars: d.text.length, summary: d.summary })) : null;
 }
 
-module.exports = { TOOLS, PROMPT, UNAVAILABLE, overview, sourceName, forget, load };
+module.exports = { TOOLS, PROMPT, UNAVAILABLE, overview, sourceName, load };

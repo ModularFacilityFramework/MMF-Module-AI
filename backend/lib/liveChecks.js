@@ -1273,4 +1273,4 @@ function stepRefused(s, type, dx, field, t, dy = 0) {
   return null;
 }
 
-module.exports = { parse, handles, observe, notDone, stepRefused, KINDS, SAFE_DIFFRACTION_EXPOSURE_MS, _c2State: c2State, _stigState: stigState };
+module.exports = { parse, handles, observe, notDone, stepRefused, KINDS, SAFE_DIFFRACTION_EXPOSURE_MS };
