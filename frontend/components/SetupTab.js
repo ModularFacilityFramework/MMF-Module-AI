@@ -34,11 +34,11 @@ function SetupTab({ coreApi }) {
 
   return (
     <div>
-      <div className="mff-tabs mff-subtabs" role="tablist" style={{ marginBottom: '15px' }}>
-        {SUBTABS.map(t => (
-          <button type="button" role="tab" aria-selected={t.key === subtab} key={t.key} className="mff-tab" onClick={() => setSubtab(t.key)}>{t.label}</button>
-        ))}
-        <span style={{ marginLeft: 'auto', alignSelf: 'center', padding: '0 8px' }}>
+      <div style={{ display: 'flex', alignItems: 'center', marginBottom: '15px' }}>
+        <div style={{ flex: 1 }}>
+          <coreApi.ui.Tabs subtabs tabs={SUBTABS.map(t => ({ key: t.key, label: t.label }))} value={subtab} onChange={setSubtab} label="Setup" />
+        </div>
+        <span style={{ padding: '0 8px' }}>
           <HelpIcon page="setup" anchor={subtab} label={SUBTABS.find(t => t.key === subtab).label} />
         </span>
       </div>

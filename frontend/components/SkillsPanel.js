@@ -254,12 +254,12 @@ function Editor({ coreApi, api, data, draft, setDraft, resetDraft, tooBig, readO
           <span className="mff-meta">The AI sees these, with "When to use", to choose the right skill. Defaults go in the steps below, under "## Defaults".</span>
         </span>
       </div>
-      <div className="mff-tabs mff-subtabs" role="tablist">
-        {['SKILL.md', ...draft.files.map(f => f.name)].map(n => (
-          <button type="button" role="tab" aria-selected={n === shown} key={n} className="mff-tab" style={mono} onClick={() => setOpenFile(n)}>{n}</button>
-        ))}
+      <div style={{ display: 'flex', alignItems: 'center' }}>
+        <div style={{ flex: 1 }}>
+          <coreApi.ui.Tabs subtabs tabs={['SKILL.md', ...draft.files.map(f => f.name)].map(n => ({ key: n, label: n }))} value={shown} onChange={setOpenFile} label="Skill files" />
+        </div>
         {!readOnly && draft.files.length < data.max.files && (
-          <button type="button" role="tab" aria-selected={false} className="mff-tab" onClick={addFile}>+ Reference file</button>
+          <button type="button" className="mff-btn mff-btn-small" onClick={addFile}>+ Reference file</button>
         )}
       </div>
       {shown !== 'SKILL.md' && !readOnly && (

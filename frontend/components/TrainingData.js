@@ -50,9 +50,11 @@ function TrainingData({ coreApi }) {
 
   return (
     <div>
-      <div className="mff-tabs mff-subtabs" role="tablist" style={{ marginBottom: '12px' }}>
-        {SUBS.map(t => <button type="button" role="tab" aria-selected={t.key === sub} key={t.key} className="mff-tab" onClick={() => setSub(t.key)}>{t.label}</button>)}
-        <span style={{ marginLeft: 'auto', alignSelf: 'center', padding: '0 8px' }}>
+      <div style={{ display: 'flex', alignItems: 'center', marginBottom: '12px' }}>
+        <div style={{ flex: 1 }}>
+          <coreApi.ui.Tabs subtabs tabs={SUBS.map(t => ({ key: t.key, label: t.label }))} value={sub} onChange={setSub} label="Training data" />
+        </div>
+        <span style={{ padding: '0 8px' }}>
           <HelpIcon page="training" anchor={`bank-${sub}`} label={SUBS.find(t => t.key === sub).label} />
         </span>
       </div>

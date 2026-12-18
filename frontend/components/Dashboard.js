@@ -37,13 +37,11 @@ function Dashboard({ coreApi }) {
 
   return (
     <div className={layout.root}>
-      <div className="mff-tabs mff-subtabs" role="tablist">
-        {tabs.map(tab => (
-          <button type="button" role="tab" aria-selected={tab.key === shown} key={tab.key} className="mff-tab" onClick={() => setActiveTab(tab.key)}>
-            {tab.label}
-          </button>
-        ))}
-        <span style={{ marginLeft: 'auto', alignSelf: 'center', padding: '0 8px' }}>
+      <div style={{ display: 'flex', alignItems: 'center' }}>
+        <div style={{ flex: 1 }}>
+          <coreApi.ui.Tabs subtabs tabs={tabs.map(t => ({ key: t.key, label: t.label }))} value={shown} onChange={setActiveTab} label="AI" />
+        </div>
+        <span style={{ padding: '0 8px' }}>
           <HelpIcon page={HELP[shown][0]} anchor={HELP[shown][1]} label={tabs.find(t => t.key === shown).label} />
         </span>
       </div>
