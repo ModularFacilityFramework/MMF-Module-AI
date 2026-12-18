@@ -26,7 +26,7 @@ function Conversation({ coreApi, chatId, limits, speech, level, status, think, s
   const skillName = skillOpen && skillOpen.chat === (chatId || '') ? skillOpen.name : '';
   useEffect(() => { api.get('/ai/skills/quick').then(r => setQuick(r.data)).catch(() => {}); }, [api]);
   // The old "Use … skills" buttons' saved state is forgotten (the buttons are gone).
-  useEffect(() => { if (typeof coreApi.clearPageState === 'function') coreApi.clearPageState('ai.chat.skillGroups'); }, [coreApi]);
+  useEffect(() => { coreApi.clearPageState('ai.chat.skillGroups'); }, [coreApi]);
   const openSkill = name => setSkillOpen({ chat: chatId || '', name });
   useEffect(() => {
     if (!skillName) { setSkillShown(null); return; }

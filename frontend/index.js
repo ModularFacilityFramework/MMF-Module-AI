@@ -14,14 +14,13 @@ import { setCoreDates } from './components/dates';
 export function register(coreApi) {
   // Day month year dates from core's shared formatter.
   setCoreDates(coreApi.dates);
-  // Core >= 0.1.275: a menu icon, and Focus mode (the chat and the image review use the whole
-  // screen). An older core has no focusMode and ignores these fields.
-  const layout = coreApi.focusMode === true ? { icon: 'AI', focus: true } : {};
+  // A menu icon, and Focus mode (the chat and the image review use the whole screen).
   coreApi.registerDashboardTab(manifest.id, {
     key: manifest.id,
     label: manifest.label,
     sidebarEntry: true,
-    ...layout,
+    icon: 'AI',
+    focus: true,
     component: () => <Dashboard coreApi={coreApi} />
   });
 }

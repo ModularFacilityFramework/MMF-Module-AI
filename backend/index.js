@@ -38,7 +38,7 @@ module.exports = function register(coreApi) {
   // The training-data bank: intake from MFF modules, its page and its Setup folder.
   router.use(buildTrainingBankRouter(moduleApi));
   cleanup.schedule(moduleApi);
-  // AI's part of core's daily report: counts only (core >= 0.1.379; older core: nothing).
+  // AI's part of core's daily report: counts only .
   require('./lib/dailyReport').register(coreApi, moduleApi);
   // The AI's cryoSPARC runs: events waiting for a retry, and any left by a restart.
   require('./lib/cryoRuns').schedule(moduleApi);

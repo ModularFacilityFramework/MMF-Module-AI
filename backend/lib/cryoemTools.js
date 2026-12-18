@@ -63,7 +63,7 @@ async function call(ctx, method, path, opts = {}) {
 }
 
 async function rawCall(ctx, method, path, opts = {}) {
-  if (!ctx.coreApi || typeof ctx.coreApi.callModuleAsUser !== 'function') throw new Error('the CryoEM module cannot be reached from the AI module here');
+  if (!ctx.coreApi) throw new Error('the CryoEM module cannot be reached from the AI module here');
   const r = await ctx.coreApi.callModuleAsUser(ctx.userId, 'cryoem', method, path, { timeoutMs: 60000, ...opts });
   if (r.ok) return r.data;
   if (r.refused) throw new Error(`MFF did not let the AI reach the CryoEM module (${r.reason})`);

@@ -11,7 +11,7 @@ async function isPolicyUser(coreApi, user) {
 }
 
 // Core's page access for the page "switch", at write level (administrators and developers always
-// have it; core < 0.1.329 has no levels and ignores the option).
+// have it).
 async function canSwitch(coreApi, user) {
   return Boolean(await coreApi.hasPage(user, 'switch', { level: 'write' }));
 }

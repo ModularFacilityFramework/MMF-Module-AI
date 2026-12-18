@@ -20,7 +20,7 @@ function why(r) {
 }
 
 async function get(ctx, pathname) {
-  if (!ctx.coreApi || typeof ctx.coreApi.callModuleAsUser !== 'function') throw new Error('the ABCFold module cannot be reached from the AI module here');
+  if (!ctx.coreApi) throw new Error('the ABCFold module cannot be reached from the AI module here');
   const r = await ctx.coreApi.callModuleAsUser(ctx.userId, 'abcfold', 'GET', pathname, { timeoutMs: 20000 });
   if (!r || !r.ok) throw new Error(why(r || {}));
   return r.data;

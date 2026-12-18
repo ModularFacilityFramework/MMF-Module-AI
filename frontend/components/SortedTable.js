@@ -19,7 +19,7 @@ function SortedTable({ coreApi, rows, columns, rememberAs, defaultSort = null, h
       <table style={S.table}>
         <thead style={S.thead}>
           <tr>
-            {head.map(h => (columns[h.key] && SortHeader
+            {head.map(h => (columns[h.key]
               ? <SortHeader key={h.key} table={table} column={h.key} label={h.label} style={{ ...S.th, ...(h.style || {}) }}>{h.tip || h.label}</SortHeader>
               : <th key={h.key} style={{ ...S.th, ...(h.style || {}) }}>{h.tip || h.label}</th>))}
           </tr>

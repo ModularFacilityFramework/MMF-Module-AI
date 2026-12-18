@@ -26,7 +26,6 @@ const newer = (v, min) => {
 // its staff only when the installed slurm honours scope=own (0.1.49 or newer).
 async function ownJobStateSafe(ctx) {
   if (!ctx.user || !(await ctx.coreApi.isStaff(ctx.user))) return true;
-  if (typeof ctx.coreApi.getModulesForUser !== 'function') return false;
   const mods = await ctx.coreApi.getModulesForUser(ctx.user).catch(() => []);
   const slurm = (mods || []).find(m => m.id === 'slurm');
   return Boolean(slurm && newer(slurm.version, SCOPE_OWN_FROM));
@@ -47,7 +46,7 @@ function why(r, what) {
 }
 
 async function get(ctx, pathname, params, what) {
-  if (!ctx.coreApi || typeof ctx.coreApi.callModuleAsUser !== 'function') throw new Error('the Slurm module cannot be reached from the AI module here');
+  if (!ctx.coreApi) throw new Error('the Slurm module cannot be reached from the AI module here');
   const r = await ctx.coreApi.callModuleAsUser(ctx.userId, 'slurm', 'GET', pathname, { ...(params && { params }), timeoutMs: 15000 });
   if (!r || !r.ok) throw new Error(why(r || {}, what));
   return r.data;

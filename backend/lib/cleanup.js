@@ -64,7 +64,6 @@ async function run(coreApi) {
 }
 
 function schedule(coreApi) {
-  if (typeof coreApi.getUserWorkspacePathForUserId !== 'function') return;
   let running = false;
   const go = async () => {
     if (running) return;

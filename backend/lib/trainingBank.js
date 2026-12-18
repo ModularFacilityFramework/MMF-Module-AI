@@ -82,7 +82,7 @@ let people = { at: 0, list: [] };
 // Usernames, "First Last" and e-mails of MFF's users (10 minutes): a value holding one is stripped.
 async function knownPeople(coreApi) {
   if (Date.now() - people.at < 600000) return people.list;
-  const users = typeof coreApi.listUsers === 'function' ? await coreApi.listUsers().catch(() => []) : [];
+  const users = await coreApi.listUsers().catch(() => []);
   const list = new Set();
   for (const u of users || []) {
     if (u.username && String(u.username).length >= 3) list.add(String(u.username).toLowerCase());

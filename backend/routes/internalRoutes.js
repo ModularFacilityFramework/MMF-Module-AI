@@ -1,8 +1,7 @@
 // Routes for other programs, not people: Nucleo's AI jobs (lib/jobs.js).
 // Core's access gate lets only a service token through here (manifest
-// "serviceRoutes", core >= 0.1.238) and sets req.service; there is no
-// req.user. Every route also checks req.service itself: an older core ignores
-// the manifest key and would let a signed-in person through without it.
+// "serviceRoutes") and sets req.service; there is no req.user. Every route also checks
+// req.service itself.
 const express = require('express');
 const jobs = require('../lib/jobs');
 const live = require('../lib/live');

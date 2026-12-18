@@ -340,7 +340,7 @@ async function runOf(pool, runId) {
 
 // Writes into the chat the run was started from (nothing when it has none, or the chat was deleted).
 async function tell(coreApi, run, text) {
-  if (!run || !run.chat_id || typeof coreApi.getUserWorkspacePathForUserId !== 'function') return false;
+  if (!run || !run.chat_id) return false;
   try {
     const ws = await coreApi.getUserWorkspacePathForUserId(Number(run.user_id));
     if (!ws || !ws.active) return false;

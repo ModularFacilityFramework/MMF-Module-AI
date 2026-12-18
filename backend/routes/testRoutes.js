@@ -175,7 +175,7 @@ module.exports = function buildTestRouter(coreApi) {
     const g = startAnswer(coreApi, { user, root, chatId: chat.id, think: b.think !== false, limits, trace: true });
     const result = await finished(g);
     const m = (result && result.message) || {};
-    const modules = typeof coreApi.getModulesForUser === 'function' ? await coreApi.getModulesForUser(user).catch(() => []) : [];
+    const modules = await coreApi.getModulesForUser(user).catch(() => []);
     const version = id => ((modules || []).find(x => x.id === id) || {}).version || null;
     return {
       chatId: chat.id,

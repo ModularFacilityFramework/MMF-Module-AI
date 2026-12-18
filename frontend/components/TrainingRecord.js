@@ -55,8 +55,7 @@ function TrainingRecord({ coreApi, id, cases, onClose, onChanged, onGone }) {
   const { api, usePageState } = coreApi;
   const { HelpIcon } = useHelp(coreApi);
   // Read access on the Training data page (core's Access page): the record can be looked at, not reviewed.
-  const access = coreApi.useModuleAccess ? coreApi.useModuleAccess('ai') : null;
-  const canWrite = !access || typeof access.canWrite !== 'function' || access.canWrite('training');
+  const canWrite = coreApi.useModuleAccess('ai').canWrite('training');
   const [savedDraft, setSavedDraft, resetSavedDraft] = usePageState('ai.training.draft', null, validDraft);
   const [toolState, setToolState] = usePageState('ai.training.tool', { tool: 'select', label: '' }, validTool);
   const [sectionsSaved, setSections] = usePageState('ai.training.recordSections', SECTIONS, validSections);
@@ -300,7 +299,7 @@ function TrainingRecord({ coreApi, id, cases, onClose, onChanged, onGone }) {
       {notice && !error && <div style={S.successBanner}>{notice}</div>}
 
       {rotation && <RotationResult record={record} rows={rows} />}
-      {rotation && <ScoreStrip rows={rows} index={index} onGo={go} />}
+      {rotation && <ScoreStrip coreApi={coreApi} rows={rows} index={index} onGo={go} />}
       {images.length > 1 && (
         <div style={{ display: 'flex', gap: '6px', alignItems: 'center', margin: '8px 0', flexWrap: 'wrap' }}>
           <button type="button" style={S.button(S.GREY, index === 0)} disabled={index === 0} onClick={() => go(index - 1)} title="←">Previous</button>

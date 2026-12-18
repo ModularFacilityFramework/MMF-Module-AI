@@ -36,10 +36,9 @@ function AnswerTable({ node, children }) {
   const coreApi = useContext(TableCore);
   const owner = useContext(TableOwner);
   const at = (node && node.position && node.position.start && node.position.start.offset) || 0;
-  const sortable = coreApi && coreApi.useSortedRows && coreApi.ui && coreApi.ui.SortHeader && node;
-  return (
+    return (
     <div className={css.tableWrap}>
-      {sortable ? <Sorted coreApi={coreApi} node={node} rememberAs={`ai.chat.table.${owner}.${at}`}>{children}</Sorted> : <table>{children}</table>}
+      <Sorted coreApi={coreApi} node={node} rememberAs={`ai.chat.table.${owner}.${at}`}>{children}</Sorted>
     </div>
   );
 }

@@ -290,7 +290,7 @@ function SkillsPanel({ coreApi }) {
   const [filter, setFilter] = usePageState('ai.setup.skills.filter', FILTER, validFilter);
   const [sections, setSections] = usePageState('ai.setup.skills.sections', SECTIONS, validSections);
   // The draft of the old "Groups always on" field is forgotten (that setting is gone).
-  useEffect(() => { if (typeof coreApi.clearPageState === 'function') coreApi.clearPageState('ai.setup.skills.alwaysOnDraft'); }, [coreApi]);
+  useEffect(() => { coreApi.clearPageState('ai.setup.skills.alwaysOnDraft'); }, [coreApi]);
   const [savedDraft, setSavedDraft, resetSavedDraft] = usePageState('ai.setup.skills.draft', null, validDraft);
   const [bigDraft, setBigDraft] = useState(null); // too large for page state: kept here only
   const [deleting, setDeleting] = useState(null);

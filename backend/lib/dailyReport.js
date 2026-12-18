@@ -1,4 +1,4 @@
-// AI's part of core's daily report (coreApi.registerDailyReport, core >= 0.1.379).
+// AI's part of core's daily report (coreApi.registerDailyReport).
 // Counts only, from what the module already records (ai_usage, ai_model_switch_log) and the model's
 // state now: never a question, an answer or who asked. The module keeps no history of the model's
 // health, so "ran the whole day" is said only when the model server is still the one started before
@@ -90,9 +90,7 @@ async function build(coreApi, { day, from, to }) {
   };
 }
 
-// Does nothing on a core without the daily report.
 function register(coreApi, moduleApi) {
-  if (typeof coreApi.registerDailyReport !== 'function') return false;
   try {
     coreApi.registerDailyReport(when => build(moduleApi, when), { area: 'computing' });
     return true;

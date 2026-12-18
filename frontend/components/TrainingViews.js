@@ -76,26 +76,17 @@ export function RotationResult({ record, rows }) {
 }
 
 // Every view's score as a bar, coloured by its verdict (green approved, red rejected,
-// light red flagged); click a bar to go to that view.
-export function ScoreStrip({ rows, index, onGo }) {
-  const w = 12; const h = 46;
-  return (
-    <svg viewBox={`0 0 ${rows.length * w} ${h + 14}`} style={{ width: '100%', maxWidth: `${rows.length * 16}px`, height: '62px', display: 'block', margin: '6px 0' }} data-testid="score-strip" role="img"
-      aria-label="Agreement score of every view">
-      <line x1="0" x2={rows.length * w} y1={h - VIEW_THRESHOLD * h} y2={h - VIEW_THRESHOLD * h} style={{ stroke: S.C.line }} strokeDasharray="2 2" strokeWidth="0.5" />
-      {rows.map((r) => {
-        const s = r.score ?? 0;
-        return (
-          <g key={r.i} onClick={() => onGo(r.i)} style={{ cursor: 'pointer' }} data-view={r.i}>
-            <rect x={r.i * w} y="0" width={w} height={h + 14} style={{ fill: r.i === index ? S.tint(S.C.brand) : 'transparent' }} />
-            <rect x={r.i * w + 2} y={h - s * h} width={w - 4} height={Math.max(1, s * h)} style={{ fill: verdictColour(r) || S.C.inkMuted }} opacity={r.pending ? 0.6 : 1} />
-            {r.flagged && <text x={r.i * w + w / 2} y={h + 11} fontSize="9" textAnchor="middle" style={{ fill: S.C.warn }}>!</text>}
-            <title>{`View ${r.n}, ${r.angle}°: score ${r.score ?? '-'}${r.flagged ? ', flagged' : ''}${r.verdict ? `, ${r.verdict === 'validated' ? 'approved' : 'rejected'}${r.pending ? ' (not sent yet)' : ''}` : ''}`}</title>
-          </g>
-        );
-      })}
-    </svg>
-  );
+// light red flagged); click a bar to go to that view. Core's BarStrips.
+export function ScoreStrip({ coreApi, rows, index, onGo }) {
+  const items = rows.map(r => ({
+    key: r.i,
+    name: `View ${r.n}, ${r.angle}°: score ${r.score ?? '-'}${r.flagged ? ', flagged' : ''}${r.verdict ? `, ${r.verdict === 'validated' ? 'approved' : 'rejected'}${r.pending ? ' (not sent yet)' : ''}` : ''}`,
+    colour: verdictColour(r) || S.C.inkMuted,
+    faded: Boolean(r.pending),
+    mark: r.flagged ? '!' : undefined
+  }));
+  const strips = [{ key: 'score', label: 'Agreement', values: rows.map(r => r.score ?? 0), max: 1, digits: 2, line: VIEW_THRESHOLD }];
+  return <coreApi.BarStrips items={items} strips={strips} selected={index} onOpen={key => onGo(Number(key))} label="Agreement score of every view" />;
 }
 
 export function ViewTable({ coreApi, rows, index, onGo }) {
