@@ -15,7 +15,6 @@
 // Developers are not slowed down: no scope check and no scan for them, and the
 // guard only when it is switched on for them on Setup -> Safety.
 const { getSetting, setSetting } = require('./settings');
-const { POLICY_ROLES } = require('./permissions');
 
 const LEVELS = ['standard', 'advanced'];
 const LEVEL_LABEL = { standard: 'Standard (everyone)', advanced: 'Advanced (developers and administrators)' };
@@ -69,11 +68,9 @@ async function saveSettings(coreApi, body, userId) {
   return clean;
 }
 
-// 'advanced' for core's administrator and developer roles, else 'standard'.
-// The roles come from core (security stays in core).
+// 'advanced' for administrators and developers (core's check), else 'standard'.
 async function levelFor(coreApi, user) {
-  const roles = await coreApi.getUserRoles(user).catch(() => []);
-  return roles.some(r => POLICY_ROLES.includes(r)) ? 'advanced' : 'standard';
+  return (await coreApi.isAdministrator(user)) ? 'advanced' : 'standard';
 }
 
 const allowed = (audience, level) => LEVELS.indexOf(norm(level)) >= LEVELS.indexOf(norm(audience));

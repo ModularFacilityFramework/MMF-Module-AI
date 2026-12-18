@@ -65,7 +65,7 @@ export function Question({ message, canEdit, onEdit, onDownload, draft = null, s
             </div>
           )}
           <div className={css.messageTools}>
-            {message.at && <span className={css.muted} title={formatDateTime(message.at, { seconds: true })} data-testid="message-time">{when(message.at)}</span>}
+            {message.at && <span className={css.muted} title={`${formatDate(message.at)} ${formatTime(message.at, { seconds: true })}`} data-testid="message-time">{when(message.at)}</span>}
             <CopyButton text={message.text} />
             {canEdit && <button type="button" className={css.linkButton} onClick={() => setDraft(message.text)}>Edit</button>}
           </div>

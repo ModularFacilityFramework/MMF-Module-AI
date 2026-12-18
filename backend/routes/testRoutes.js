@@ -29,7 +29,6 @@ const { getLimits } = require('../lib/limits');
 const storage = require('../lib/storage');
 const gens = require('../lib/generations');
 const { startAnswer, requireReady } = require('../lib/answer');
-const { POLICY_ROLES } = require('../lib/permissions');
 const safety = require('../lib/safety');
 const live = require('../lib/live');
 
@@ -86,8 +85,7 @@ module.exports = function buildTestRouter(coreApi) {
     if (typeof b.asUser !== 'string' || !/^[A-Za-z0-9._@-]{1,64}$/.test(b.asUser)) throw new TestError(400, 'bad_user', 'Give asUser, an MFF username.');
     const skill = b.skill === undefined ? 'trackball-calibration' : String(b.skill);
     const user = await coreApi.findServiceUser(req, { username: b.asUser });
-    const roles = user ? await coreApi.getUserRoles(user).catch(() => []) : [];
-    if (!user || !roles.some(r => POLICY_ROLES.includes(r))) throw new TestError(403, 'not_allowed', 'asUser must be an existing administrator or developer account.');
+    if (!user || !(await coreApi.isAdministrator(user))) throw new TestError(403, 'not_allowed', 'asUser must be an existing administrator or developer account.');
     const level = await safety.levelFor(coreApi, user);
     const base = { asUser: user.username, level, skill, mode: b.mode === undefined ? null : String(b.mode).slice(0, 40) };
     // The real request with the instrument's body: core's findServiceUser accepts only the service request itself
@@ -112,8 +110,7 @@ module.exports = function buildTestRouter(coreApi) {
   async function testUser(req, b) {
     if (typeof b.asUser !== 'string' || !/^[A-Za-z0-9._@-]{1,100}$/.test(b.asUser)) throw new TestError(400, 'bad_user', 'Give asUser, an MFF username.');
     const user = await coreApi.findServiceUser(req, { username: b.asUser });
-    const roles = user ? await coreApi.getUserRoles(user).catch(() => []) : [];
-    if (!user || !roles.some(r => POLICY_ROLES.includes(r))) throw new TestError(403, 'not_allowed', 'asUser must be an existing administrator or developer account.');
+    if (!user || !(await coreApi.isAdministrator(user))) throw new TestError(403, 'not_allowed', 'asUser must be an existing administrator or developer account.');
     return user;
   }
   const uidOk = (v, re, what) => { const x = String(v || '').trim().toUpperCase(); if (!re.test(x)) throw new TestError(400, 'bad_' + what, `Give ${what} like ${what === 'project' ? 'P12' : 'J20'}.`); return x; };
@@ -148,8 +145,7 @@ module.exports = function buildTestRouter(coreApi) {
     // An existing account that may sign in and use this module, with core's administrator or developer role.
     const user = await coreApi.findServiceUser(req, { username: b.asUser });
     if (!user) throw new TestError(403, 'not_allowed', 'asUser must be an existing administrator or developer account.');
-    const roles = await coreApi.getUserRoles(user).catch(() => []);
-    if (!roles.some(r => POLICY_ROLES.includes(r))) throw new TestError(403, 'not_allowed', 'asUser must be an existing administrator or developer account.');
+    if (!(await coreApi.isAdministrator(user))) throw new TestError(403, 'not_allowed', 'asUser must be an existing administrator or developer account.');
 
     // The person's own storage, as for their chats.
     const root = await storage.rootForWorkspace(await coreApi.getUserWorkspacePath(user), readConfig(coreApi).storageSubdir);

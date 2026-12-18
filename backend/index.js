@@ -17,7 +17,7 @@ const cleanup = require('./lib/cleanup');
 const dates = require('./lib/dates');
 
 module.exports = function register(coreApi) {
-  // Day month year dates from core's shared formatter (core >= 0.1.247); older core: our own.
+  // Day month year dates from core's shared formatter.
   dates.setCoreDates(coreApi.dates);
   // Core >= 0.1.343: no new process or worker once the backend is stopping.
   require('./lib/shutdown').init(coreApi);

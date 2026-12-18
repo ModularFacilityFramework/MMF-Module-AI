@@ -2,11 +2,12 @@
 // (Access page; requirePage): the page "setup" opens Setup, the page "switch" lets a person
 // switch the model and run benchmarks. Changing the policy (limits, tools, the switch list of
 // models) is for administrators and developers.
+// Only for the role list on the tool settings (administrators and developers always have every tool).
 const POLICY_ROLES = ['administrator', 'developer'];
 
+// Core's administrator check (administrators and developers).
 async function isPolicyUser(coreApi, user) {
-  const roles = await coreApi.getUserRoles(user);
-  return roles.some(r => POLICY_ROLES.includes(r));
+  return Boolean(await coreApi.isAdministrator(user));
 }
 
 // Core's page access for the page "switch", at write level (administrators and developers always

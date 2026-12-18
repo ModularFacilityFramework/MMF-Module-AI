@@ -12,7 +12,6 @@
 const MAX_JOBS = 60;
 // The slurm module's staff roles (its own rule) and the first slurm version that
 // honours scope=own on job-state and cluster-state (mff-slurm, ed44c73).
-const SLURM_STAFF_ROLES = ['facility_manager', 'facility_staff'];
 const SCOPE_OWN_FROM = [0, 1, 49];
 const MFF_JOBS = 'Jobs sent to Slurm through an MFF module run under MFF\'s own account, so they are not listed as yours here; see them in that module.';
 
@@ -26,8 +25,7 @@ const newer = (v, min) => {
 // own jobs only? Yes for anyone the slurm module does not count as staff; for
 // its staff only when the installed slurm honours scope=own (0.1.49 or newer).
 async function ownJobStateSafe(ctx) {
-  const roles = ctx.user ? await ctx.coreApi.getUserRoles(ctx.user).catch(() => []) : [];
-  if (!roles.some(r => SLURM_STAFF_ROLES.includes(r))) return true;
+  if (!ctx.user || !(await ctx.coreApi.isStaff(ctx.user))) return true;
   if (typeof ctx.coreApi.getModulesForUser !== 'function') return false;
   const mods = await ctx.coreApi.getModulesForUser(ctx.user).catch(() => []);
   const slurm = (mods || []).find(m => m.id === 'slurm');

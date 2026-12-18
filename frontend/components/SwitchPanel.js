@@ -125,7 +125,7 @@ function SwitchPanel({ coreApi, loaded, onFinished }) {
             <strong>{PHASE[active.phase]}</strong> ({active.toLabel}, {active.seconds} s)
             {active.phase === 'waiting' && `: ${load.mffRunning} answers in MFF, ${outside} from outside MFF.`}
           </div>
-          {active.lines.length > 0 && <pre style={{ ...S.pre, padding: '10px', maxHeight: '180px', whiteSpace: 'pre-wrap' }}>{active.lines.join('\n')}</pre>}
+          {active.lines.length > 0 && <coreApi.ui.LogViewer text={active.lines.join('\n')} />}
           {active.phase === 'waiting' && data.canSwitch && (
             <button type="button" style={S.button(S.GREY, busy)} disabled={busy} onClick={() => act(() => api.post('/ai/setup/switch/cancel'))}>Cancel the switch</button>
           )}
