@@ -82,7 +82,7 @@ function Sidebar({ coreApi, chats, trash, trashDays, selected, search, setSearch
         <button type="button" className="mff-btn mff-btn-primary" onClick={onNew}>New chat</button>
         <button type="button" className="mff-btn" title="Hide the list" aria-label="Hide the list of chats" onClick={onCollapse}>‹</button>
       </div>
-      <div className={css.search}><coreApi.ui.SearchBox value={search} onChange={v => setSearch(typeof v === "string" ? v : v.target.value)} placeholder="Search chats" /></div>
+      <div className={css.search}><coreApi.ui.SearchBox value={search} onChange={setSearch} placeholder="Search chats" /></div>
       <div className={css.list}>
         {chats === null && <div className={css.centre}>Loading...</div>}
         {chats && search.trim() && (chats.length ? rows(chats) : <div className="mff-muted">Nothing found.</div>)}
