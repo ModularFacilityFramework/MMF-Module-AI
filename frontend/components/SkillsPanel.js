@@ -13,8 +13,8 @@ import useHelp from './help';
 
 const text = err => err.response?.data?.error || 'That did not work. Try again.';
 const SHOW = [['all', 'All'], ['on', 'On'], ['off', 'Off']];
-const FILTER = { search: '', tag: '', show: 'all' };
-const validFilter = v => Boolean(v) && typeof v.search === 'string' && typeof v.tag === 'string' && SHOW.some(s => s[0] === v.show);
+const FILTER = { tag: '', show: 'all' };
+const validFilter = v => Boolean(v) && typeof v.tag === 'string' && SHOW.some(s => s[0] === v.show);
 const SECTIONS = { uses: false, changes: false };
 const validSections = v => Boolean(v) && typeof v.uses === 'boolean' && typeof v.changes === 'boolean';
 // A draft: { id (0 = new), content, tag, enabled, files: [{ name, content } | { name, from }] }.
@@ -310,6 +310,7 @@ function SkillsPanel({ coreApi }) {
   };
   const resetDraft = () => { setBigDraft(null); resetSavedDraft(); };
 
+  const found = coreApi.useSearchedRows(data ? data.skills : [], { rememberAs: 'ai.setup.skills.find', fields: ['name', 'description'] });
   const load = useCallback(() => api.get('/ai/setup/skills').then((r) => { setData(r.data); setError(''); }).catch(e => setError(text(e))), [api]);
   useEffect(() => { load(); }, [load]);
 
@@ -321,9 +322,7 @@ function SkillsPanel({ coreApi }) {
   if (!data) return error ? <div className="mff-error">{error}</div> : <div className="mff-loading">Loading...</div>;
   const tags = [...new Set(data.skills.map(s => s.tag).filter(Boolean))].sort();
   const tag = tags.includes(filter.tag) ? filter.tag : ''; // a tag nobody uses any more: show all
-  const q = filter.search.trim().toLowerCase();
-  const shown = data.skills.filter(s => (!q || `${s.name} ${s.description}`.toLowerCase().includes(q))
-    && (!tag || s.tag === tag) && (filter.show === 'all' || (filter.show === 'on') === s.enabled));
+  const shown = found.rows.filter(s => (!tag || s.tag === tag) && (filter.show === 'all' || (filter.show === 'on') === s.enabled));
   const onCount = data.skills.filter(s => s.enabled).length;
   // Skills that are on but name tools that are not installed or are switched off on Setup -> Tools.
   const lacking = data.skills.filter(s => s.enabled && (s.toolsMissing || []).length);
@@ -374,7 +373,7 @@ function SkillsPanel({ coreApi }) {
       )}
       {draft && <EditorLoader coreApi={coreApi} api={api} data={data} draft={draft} setDraft={setDraft} resetDraft={resetDraft} tooBig={Boolean(bigDraft)} readOnly={!data.canEdit} reload={load} usePageState={usePageState} />}
       <div style={{ marginBottom: '12px' }}>
-        <input type="search" className="mff-input" placeholder="Search skills" aria-label="Search skills" value={filter.search} onChange={e => setFilter(f => ({ ...f, search: e.target.value }))} />{' '}
+        <coreApi.ui.SearchBox search={found} placeholder="Search skills" />{' '}
         <select className="mff-input" aria-label="Module tag filter" value={tag} onChange={e => setFilter(f => ({ ...f, tag: e.target.value }))}>
           <option value="">All tags</option>
           {tags.map(t => <option key={t} value={t}>{t}</option>)}

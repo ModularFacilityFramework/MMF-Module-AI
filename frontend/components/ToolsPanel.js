@@ -9,7 +9,7 @@ import { formatDateTime } from './dates';
 
 const text = err => err.response?.data?.error || 'That did not work. Try again.';
 const SHOW = [['all', 'All'], ['installed', 'Installed'], ['catalogue', 'Not installed']];
-const validFilter = v => Boolean(v) && typeof v.search === 'string' && SHOW.some(s => s[0] === v.show) && (v.source === undefined || typeof v.source === 'string');
+const validFilter = v => Boolean(v) && SHOW.some(s => s[0] === v.show) && (v.source === undefined || typeof v.source === 'string');
 // The two AI levels (core's roles decide): earlier stored values are read as one of them.
 const LEVELS = [['standard', 'Standard: everyone'], ['advanced', 'Advanced: developers and administrators']];
 const validOpen = v => Array.isArray(v) && v.every(x => typeof x === 'string');
@@ -101,11 +101,13 @@ function ToolsPanel({ coreApi }) {
   const { api, usePageState } = coreApi;
   const [data, setData] = useState(null);
   const [error, setError] = useState('');
-  const [filter, setFilter] = usePageState('ai.setup.tools.filter', { search: '', show: 'all', source: 'all' }, validFilter);
+  const [filter, setFilter] = usePageState('ai.setup.tools.filter', { show: 'all', source: 'all' }, validFilter);
   const [logOpen, setLogOpen] = usePageState('ai.setup.tools.logOpen', false, [true, false]);
   const [openRows, setOpenRows] = usePageState('ai.setup.tools.openRows', [], validOpen);
   const toggleRow = key => setOpenRows(o => (o.includes(key) ? o.filter(k => k !== key) : [...o, key]));
   const [open, setOpen] = usePageState('ai.setup.tools.sections', { docs: false, uses: false }, v => Boolean(v) && typeof v.docs === 'boolean' && typeof v.uses === 'boolean');
+
+  const found = coreApi.useSearchedRows(data ? data.tools : [], { rememberAs: 'ai.setup.tools.find', fields: ['name', 'what', 'example'] });
 
   const load = useCallback(() => api.get('/ai/setup/tools').then(r => setData(r.data)).catch(e => setError(text(e))), [api]);
   useEffect(() => { load(); }, [load]);
@@ -119,15 +121,13 @@ function ToolsPanel({ coreApi }) {
   };
 
   if (!data) return error ? <div className="mff-error">{error}</div> : <div className="mff-loading">Loading...</div>;
-  const q = filter.search.trim().toLowerCase();
   const servers = data.mcpServers || [];
   // a source that no longer exists falls back to all
   const source = filter.source && (filter.source === 'builtin' || servers.some(sv => sv.key === filter.source)) ? filter.source : 'all';
-  const match = t => (!q || `${t.name} ${t.what} ${t.example}`.toLowerCase().includes(q))
-    && (filter.show === 'all' || (filter.show === 'installed') === t.installed)
+  const match = t => (filter.show === 'all' || (filter.show === 'installed') === t.installed)
     && (source === 'all' || (source === 'builtin' ? !t.mcp : t.mcp && t.mcp.servers.some(x => x.key === source)));
 
-  const shown = data.tools.filter(match);
+  const shown = found.rows.filter(match);
   const nameOf = key => (data.tools.find(t => t.key === key) || { name: key }).name;
 
   return (
@@ -144,7 +144,7 @@ function ToolsPanel({ coreApi }) {
       )}
       {error && <div className="mff-error">{error}</div>}
       <div style={{ marginBottom: '12px' }}>
-        <input type="search" className="mff-input" placeholder="Search tools" aria-label="Search tools" value={filter.search} onChange={e => setFilter(f => ({ ...f, search: e.target.value }))} />{' '}
+        <coreApi.ui.SearchBox search={found} placeholder="Search tools" />
         <select className="mff-input" aria-label="Show" value={filter.show} onChange={e => setFilter(f => ({ ...f, show: e.target.value }))}>
           {SHOW.map(([k, l]) => <option key={k} value={k}>{l}</option>)}
         </select>{' '}
@@ -172,7 +172,7 @@ function ToolsPanel({ coreApi }) {
           rowKey={t => t.key}
           renderRow={t => <ToolRow tool={t} data={data} act={act} isOpen={openRows.includes(t.key)} toggle={() => toggleRow(t.key)} />}
         />
-      ) : <div className="mff-empty">No tools{q ? ' that match' : ''}.</div>}
+      ) : <div className="mff-empty">No tools{found.searching ? ' that match' : ''}.</div>}
       <div className="mff-meta" style={{ margin: '14px 0' }}>
         Tool servers (PDBe, BioMCP, ...) are added, switched on or off, and their tools ticked on the <strong>Tool servers</strong> tab.
         Their tools also appear above, to set who may use them.
