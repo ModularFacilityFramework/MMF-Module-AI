@@ -93,7 +93,7 @@ function ModelCard({ coreApi }) {
           {data.keyword && <span style={{ color: S.C.inkMuted, fontSize: '12px' }}> ({data.controllerKeyword || data.keyword})</span>}
         </div>
         <span style={{ color: S.C.inkMuted, fontSize: '11px', marginRight: '8px' }}>
-          checked {formatTime(data.checkedAt, { seconds: true })}
+          checked {formatTime(data.checkedAt)}
         </span>
         <button
           className={S.btn(S.GREY)}

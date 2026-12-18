@@ -2,7 +2,7 @@
 import React, { Suspense, useEffect, useState } from 'react';
 import copyText from './copyText';
 import css from './chat.module.css';
-import { formatDate, formatDateTime, formatTime, readableDates } from '../dates';
+import { formatDate, formatDateTime, formatTime, formatTimeShort, readableDates } from '../dates';
 
 // The Markdown renderer is large: load it only when an answer is shown.
 const Markdown = React.lazy(() => import('./Markdown'));
@@ -13,7 +13,7 @@ const seconds = ms => (ms < 1000 ? 'less than a second' : `${Math.round(ms / 100
 function when(at) {
   const d = new Date(at);
   if (!at || Number.isNaN(d.getTime())) return '';
-  return formatDate(d) === formatDate(new Date()) ? formatTime(d) : formatDateTime(d);
+  return formatDate(d) === formatDate(new Date()) ? formatTimeShort(d) : formatDateTime(d);
 }
 
 export function fileSize(bytes) {
@@ -65,7 +65,7 @@ export function Question({ message, canEdit, onEdit, onDownload, draft = null, s
             </div>
           )}
           <div className={css.messageTools}>
-            {message.at && <span className="mff-muted" title={`${formatDate(message.at)} ${formatTime(message.at, { seconds: true })}`} data-testid="message-time">{when(message.at)}</span>}
+            {message.at && <span className="mff-muted" title={`${formatDate(message.at)} ${formatTime(message.at)}`} data-testid="message-time">{when(message.at)}</span>}
             <CopyButton text={message.text} />
             {canEdit && <button type="button" className="mff-btn mff-btn-link" onClick={() => setDraft(message.text)}>Edit</button>}
           </div>
