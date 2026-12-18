@@ -159,6 +159,7 @@ function ToolsPanel({ coreApi }) {
           coreApi={coreApi}
           rows={shown}
           rememberAs="ai.setup.tools.list"
+          search={false}
           defaultSort={{ column: 'status', direction: 'asc' }}
           testId="tools-table"
           columns={{

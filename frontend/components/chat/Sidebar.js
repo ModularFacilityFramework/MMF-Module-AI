@@ -21,30 +21,7 @@ function groupOf(iso) {
 }
 
 function Row({ chat, selected, onSelect, onRename, onDelete }) {
-  const [name, setName] = useState(null);
   const [menu, setMenu] = useState(false);
-  const finish = () => {
-    const next = name.trim();
-    setName(null);
-    if (next && next !== chat.title) onRename(chat, next);
-  };
-  if (name !== null) {
-    return (
-      <input
-        className={"mff-input mff-input-block"}
-        value={name}
-        autoFocus
-        maxLength={120}
-        aria-label="Chat name"
-        onChange={e => setName(e.target.value)}
-        onBlur={finish}
-        onKeyDown={(e) => {
-          if (e.key === 'Enter') e.currentTarget.blur();
-          if (e.key === 'Escape') setName(null);
-        }}
-      />
-    );
-  }
   return (
     <div className={`${css.row} ${selected ? css.rowSelected : ''}`} onMouseLeave={() => setMenu(false)}>
       <button type="button" className={css.rowTitle} title={chat.title} onClick={() => onSelect(chat.id)}>
@@ -54,7 +31,7 @@ function Row({ chat, selected, onSelect, onRename, onDelete }) {
       <button type="button" className={css.rowMenuButton} aria-label={`Options for ${chat.title}`} onClick={() => setMenu(m => !m)}>…</button>
       {menu && (
         <div className={css.rowMenu}>
-          <button type="button" onClick={() => { setMenu(false); setName(chat.title); }}>Rename</button>
+          <button type="button" onClick={() => { setMenu(false); onRename(chat); }}>Rename</button>
           <button type="button" className={css.danger} onClick={() => { setMenu(false); onDelete(chat); }}>Delete</button>
         </div>
       )}
@@ -64,12 +41,43 @@ function Row({ chat, selected, onSelect, onRename, onDelete }) {
 
 function Sidebar({ coreApi, chats, trash, trashDays, selected, search, setSearch, open, setOpen, onNew, onSelect, onRename, onDelete, onRestore, onCollapse }) {
   const { HelpTip } = useHelp(coreApi);
+  const [renaming, setRenaming] = coreApi.usePageState('ai.chat.rename', null, v => v === null || (Boolean(v) && Number.isInteger(v.id) && typeof v.name === 'string'));
+  const renamed = renaming && chats ? chats.find(c => c.id === renaming.id) : null; // a chat that is gone: no dialog, no error
+  const finish = () => {
+    const next = renaming.name.trim();
+    const chat = renamed;
+    setRenaming(null);
+    if (chat && next && next !== chat.title) onRename(chat, next);
+  };
   const toggle = key => setOpen(o => ({ ...o, [key]: !o[key] }));
   const rows = list => list.map(c => (
-    <Row key={c.id} chat={c} selected={c.id === selected} onSelect={onSelect} onRename={onRename} onDelete={onDelete} />
+    <Row key={c.id} chat={c} selected={c.id === selected} onSelect={onSelect} onRename={chat => setRenaming({ id: chat.id, name: chat.title })} onDelete={onDelete} />
   ));
   return (
     <div className={css.sidebar}>
+      {renamed && (
+        <coreApi.ui.Dialog
+          title="Rename chat"
+          onClose={() => setRenaming(null)}
+          width={460}
+          actions={(
+            <>
+              <button type="button" className="mff-btn" onClick={() => setRenaming(null)}>Cancel</button>
+              <button type="button" className="mff-btn mff-btn-primary" onClick={finish}>Save</button>
+            </>
+          )}
+        >
+          <input
+            className="mff-input mff-input-block"
+            value={renaming.name}
+            autoFocus
+            maxLength={120}
+            aria-label="Chat name"
+            onChange={e => setRenaming(r => ({ ...r, name: e.target.value }))}
+            onKeyDown={(e) => { if (e.key === 'Enter') finish(); }}
+          />
+        </coreApi.ui.Dialog>
+      )}
       <div className={css.sidebarTop}>
         <button type="button" className="mff-btn mff-btn-primary" onClick={onNew}>New chat</button>
         <button type="button" className="mff-btn" title="Hide the list" aria-label="Hide the list of chats" onClick={onCollapse}>‹</button>

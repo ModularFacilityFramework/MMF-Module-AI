@@ -57,7 +57,6 @@
 .spacer { flex: 1; }
 .chips { display: flex; flex-wrap: wrap; gap: 6px; margin: 4px 0 8px; }
 .chipRemove { border: none; background: none; cursor: pointer; color: var(--danger); font-size: 14px; padding: 0 2px; }
-.editArea { width: 480px; max-width: 100%; box-sizing: border-box; font-size: 14px; padding: 6px; }
 .toast { position: fixed; left: 50%; bottom: 24px; transform: translateX(-50%); z-index: 50; background: var(--chrome); color: var(--on-chrome); padding: 10px 16px; border-radius: 4px; font-size: 13px; }
 .toast :global(.mff-btn-link) { color: var(--accent); margin-left: 8px; }
 

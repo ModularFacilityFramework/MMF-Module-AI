@@ -233,7 +233,7 @@ function Conversation({ coreApi, chatId, limits, speech, level, status, think, s
           </div>
         )}
         {(messages || []).map(m => (m.role === 'user' ? (
-          <Question key={m.id} message={m} onDownload={download} onEdit={edit} canEdit={!answering && !busy && ready && m === lastQuestion}
+          <Question key={m.id} coreApi={coreApi} message={m} onDownload={download} onEdit={edit} canEdit={!answering && !busy && ready && m === lastQuestion}
             draft={m === lastQuestion && editing && editing.id === m.id ? editing.text : null} setDraft={t => setEditing(t === null ? null : { id: m.id, text: t })} />
         ) : (
           <Answer

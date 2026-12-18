@@ -153,19 +153,41 @@ function Results({ coreApi, run, runId, view, set, canScore, reload }) {
   );
 }
 
-function Prompts({ api, data, reload, usePageState }) {
+function Prompts({ coreApi, data, reload }) {
+  const { api, usePageState, ui } = coreApi;
   const [draft, setDraft, resetDraft] = usePageState('ai.setup.benchmark.draft', null, validDraft);
   const [error, setError] = useState('');
+  const [formError, setFormError] = useState('');
+  const [typed, setTyped] = usePageState('ai.setup.benchmark.promptSearch', '', v => typeof v === 'string');
+  const q = data.prompts.length > 8 ? typed.trim().toLowerCase() : '';
+  const shownPrompts = q ? data.prompts.filter(p => `${p.title} ${p.prompt}`.toLowerCase().includes(q)) : data.prompts;
   const act = async (fn) => {
     try { await fn(); setError(''); return true; } catch (err) { setError(text(err)); return false; } finally { reload(); }
   };
   const save = async () => {
-    const ok = await act(() => (draft.id ? api.put(`/ai/setup/benchmark/prompts/${draft.id}`, draft) : api.post('/ai/setup/benchmark/prompts', draft)));
-    if (ok) resetDraft();
+    try {
+      await (draft.id ? api.put(`/ai/setup/benchmark/prompts/${draft.id}`, draft) : api.post('/ai/setup/benchmark/prompts', draft));
+      setFormError('');
+      resetDraft();
+      reload();
+    } catch (err) { setFormError(text(err)); }
   };
+  const close = () => { setFormError(''); resetDraft(); };
   return (
     <div>
-      {data.prompts.map(p => (
+      {data.canEdit && (
+        <div className="mff-toolbar" style={{ marginBottom: '10px' }}>
+          <button type="button" className={S.btn(S.GREEN)} onClick={() => setDraft({ title: '', kind: 'text', prompt: '', check: '', enabled: true })}>Add a question</button>
+        </div>
+      )}
+      {data.prompts.length > 8 && (
+        <div className="mff-toolbar" style={{ marginBottom: '6px' }}>
+          <input type="search" className="mff-input" placeholder="Search the questions" aria-label="Search the questions" value={typed} onChange={e => setTyped(e.target.value)} />
+        </div>
+      )}
+      {error && <div className="mff-error">{error}</div>}
+      {q && !shownPrompts.length && <div className="mff-empty">No question matches.</div>}
+      {shownPrompts.map(p => (
         <div key={p.id} style={{ display: 'flex', alignItems: 'center', fontSize: '13px', borderBottom: `1px solid ${S.C.line}`, padding: '6px 0' }}>
           <input type="checkbox" aria-label={`Use ${p.title}`} disabled={!data.canEdit} checked={p.enabled} onChange={e => act(() => api.put(`/ai/setup/benchmark/prompts/${p.id}`, { ...p, enabled: e.target.checked }))} />
           <span style={{ flex: 1, margin: '0 8px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}><strong>{p.title}</strong> <span className="mff-meta">{p.prompt}</span></span>
@@ -174,23 +196,26 @@ function Prompts({ api, data, reload, usePageState }) {
           <button type="button" className={S.btn(S.RED)} onClick={() => act(() => api.delete(`/ai/setup/benchmark/prompts/${p.id}`))}>Remove</button></div>}
         </div>
       ))}
-      {data.canEdit && !draft && (
-        <button type="button" className={S.btn(S.GREEN)} style={{ marginTop: '10px' }} onClick={() => setDraft({ title: '', kind: 'text', prompt: '', check: '', enabled: true })}>Add a question</button>
-      )}
-      {error && <div className="mff-error">{error}</div>}
       {data.canEdit && draft && (
-        <div className="mff-box" style={{ marginTop: '10px' }}>
+        <ui.Dialog
+          title={draft.id ? 'Edit question' : 'Add a question'}
+          onClose={close}
+          width={720}
+          actions={(
+            <>
+              <button type="button" className={S.btn(S.GREY)} onClick={close}>Cancel</button>
+              <button type="button" className={S.btn(S.BLUE)} onClick={save}>Save</button>
+            </>
+          )}
+        >
+          {formError && <div className="mff-error">{formError}</div>}
           <input className="mff-input" style={{ width: '260px' }} placeholder="Title" aria-label="Title" maxLength={100} value={draft.title} onChange={e => setDraft(d => ({ ...d, title: e.target.value }))} />{' '}
           <select className="mff-input" aria-label="Kind" value={draft.kind} onChange={e => setDraft(d => ({ ...d, kind: e.target.value }))}>
             {Object.entries(KIND).map(([k, l]) => <option key={k} value={k}>{l}</option>)}
           </select>
-          <textarea className="mff-input" style={{ width: '100%', boxSizing: 'border-box', marginTop: '8px' }} rows={4} placeholder="Question" aria-label="Question" maxLength={20000} value={draft.prompt} onChange={e => setDraft(d => ({ ...d, prompt: e.target.value }))} />
+          <textarea className="mff-input" style={{ width: '100%', boxSizing: 'border-box', marginTop: '8px' }} rows={8} placeholder="Question" aria-label="Question" maxLength={20000} value={draft.prompt} onChange={e => setDraft(d => ({ ...d, prompt: e.target.value }))} />
           <input className="mff-input" style={{ width: '100%', boxSizing: 'border-box', marginTop: '8px' }} placeholder="Expected answer (a text or pattern that must occur; empty = scored by hand)" aria-label="Expected answer" maxLength={500} value={draft.check} onChange={e => setDraft(d => ({ ...d, check: e.target.value }))} />
-          <div className="mff-toolbar" style={{ marginTop: '8px' }}>
-            <button type="button" className={S.btn(S.BLUE)} onClick={save}>Save</button>
-            <button type="button" className={S.btn(S.GREY)} onClick={() => resetDraft()}>Cancel</button>
-          </div>
-        </div>
+        </ui.Dialog>
       )}
     </div>
   );
@@ -279,7 +304,7 @@ function BenchmarkPanel({ coreApi }) {
       )}
 
       <div className="mff-box-title" style={{ cursor: 'pointer' }} onClick={() => set({ promptsOpen: !view.promptsOpen })}>{view.promptsOpen ? '▾' : '▸'} Questions ({data.prompts.filter(p => p.enabled).length} in use)</div>
-      {view.promptsOpen && <Prompts api={api} data={data} reload={load} usePageState={usePageState} />}
+      {view.promptsOpen && <Prompts coreApi={coreApi} data={data} reload={load} />}
 
       <LiveBench coreApi={coreApi} />
     </div>

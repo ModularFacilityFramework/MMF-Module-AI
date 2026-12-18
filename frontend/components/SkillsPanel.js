@@ -205,13 +205,22 @@ function Editor({ coreApi, api, data, draft, setDraft, resetDraft, tooBig, readO
     }
   };
 
+  const closeEditor = () => { resetDraft(); setOpenFile('SKILL.md'); };
   const tags = [...new Set(data.skills.map(s => s.tag).filter(Boolean))].sort();
   const limit = shown === 'SKILL.md' ? data.max.skillChars : data.max.fileChars;
   return (
-    <div className="mff-box" style={{ padding: '14px', marginBottom: '15px' }} data-testid="skill-editor">
-      <div style={{ fontSize: '14px', fontWeight: 600, marginBottom: '8px' }}>
-        {readOnly ? 'Skill' : draft.id ? 'Edit skill' : 'New skill'}: {front.name || '(no name yet)'}
-      </div>
+    <coreApi.ui.Dialog
+      title={`${readOnly ? 'Skill' : draft.id ? 'Edit skill' : 'New skill'}: ${front.name || '(no name yet)'}`}
+      onClose={closeEditor}
+      width={1000}
+      actions={(
+        <>
+          <button type="button" className={S.btn(S.GREY)} onClick={closeEditor}>{readOnly ? 'Close' : 'Cancel'}</button>
+          {!readOnly && <button type="button" className={S.btn(S.BLUE)} disabled={busy} onClick={save}>Save</button>}
+        </>
+      )}
+    >
+    <div data-testid="skill-editor">
       <div style={{ marginBottom: '8px', fontSize: '13px' }}>
         <label>
           Module tag{' '}
@@ -273,12 +282,9 @@ function Editor({ coreApi, api, data, draft, setDraft, resetDraft, tooBig, readO
       </div>
       {tooBig && <div className="mff-warning" style={{ marginTop: '8px' }}>This draft is too large to be kept if you leave the page: save it first.</div>}
       {error && <div className="mff-error">{error}</div>}
-      <div className="mff-toolbar" style={{ marginTop: '10px' }}>
-        {!readOnly && <button type="button" className={S.btn(S.BLUE)} disabled={busy} onClick={save}>Save</button>}
-        <button type="button" className={S.btn(S.GREY)} onClick={() => { resetDraft(); setOpenFile('SKILL.md'); }}>{readOnly ? 'Close' : 'Cancel'}</button>
-      </div>
       {draft.id > 0 && <History coreApi={coreApi} id={draft.id} readOnly={readOnly} reload={reload} onRestored={() => { resetDraft(); setOpenFile('SKILL.md'); }} />}
     </div>
+    </coreApi.ui.Dialog>
   );
 }
 
@@ -376,7 +382,7 @@ function SkillsPanel({ coreApi }) {
         <select className="mff-input" aria-label="Show" value={filter.show} onChange={e => setFilter(f => ({ ...f, show: e.target.value }))}>
           {SHOW.map(([k, l]) => <option key={k} value={k}>{l}</option>)}
         </select>{' '}
-        {data.canEdit && !draft && (
+        {data.canEdit && (
           <button type="button" className={S.btn(S.GREEN)} onClick={() => setDraft({ id: 0, content: data.template, tag: '', enabled: true, files: [] })}>New skill</button>
         )}
       </div>
@@ -385,6 +391,7 @@ function SkillsPanel({ coreApi }) {
           coreApi={coreApi}
           rows={shown}
           rememberAs="ai.setup.skills.list"
+          search={false}
           columns={{
             name: s => s.name, description: s => s.description, tag: s => s.tag, audience: s => levelOf(s.audience),
             files: { value: s => s.files.length, type: 'number' }, state: s => (s.enabled ? 'on' : 'off')
@@ -410,7 +417,7 @@ function SkillsPanel({ coreApi }) {
                     )}
                   </td>
                   <td style={{ whiteSpace: 'nowrap' }}><div className="mff-toolbar">
-                    {!draft && <button type="button" className={S.btn(S.GREY)} onClick={() => open(s)}>{data.canEdit ? 'Edit' : 'View'}</button>}
+                    <button type="button" className={S.btn(S.GREY)} onClick={() => open(s)}>{data.canEdit ? 'Edit' : 'View'}</button>
                     {data.canEdit && (
                       <button type="button" className={S.btn(s.enabled ? S.GREY : S.BLUE)} onClick={() => act(() => api.post(`/ai/setup/skills/${s.id}/enabled`, { enabled: !s.enabled }))}>
                         {s.enabled ? 'Switch off' : 'Switch on'}
@@ -474,7 +481,13 @@ function EditorLoader(props) {
     return () => { alive = false; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [draft.loading, draft.id]);
-  if (draft.loading) return error ? <div className="mff-error">{error}</div> : <div className="mff-loading">Loading...</div>;
+  if (draft.loading) {
+    return (
+      <props.coreApi.ui.Dialog title="Skill" onClose={resetDraft} actions={<button type="button" className={S.btn(S.GREY)} onClick={resetDraft}>Close</button>}>
+        {error ? <div className="mff-error">{error}</div> : <div className="mff-loading">Loading...</div>}
+      </props.coreApi.ui.Dialog>
+    );
+  }
   return <Editor {...props} />;
 }
 

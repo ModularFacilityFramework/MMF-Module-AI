@@ -102,29 +102,47 @@ function ToolServersPanel({ coreApi }) {
       </div>
       {error && <div className="mff-error">{error}</div>}
 
-      {canEdit && (
-        <div className="mff-box" style={{ marginBottom: '15px', fontSize: '13px' }} data-testid="add-server">
-          <div style={{ fontWeight: 600, marginBottom: '6px' }}>Add a server</div>
-          <div className="mff-toolbar">
-          <input className="mff-input" style={{ width: '200px' }} aria-label="Server name" placeholder="Name, for example PDBe API" value={form.name} onChange={e => setDraft({ ...form, name: e.target.value })} />{' '}
-          <input className="mff-input" style={{ width: '300px' }} aria-label="Server address" placeholder="Address, for example http://127.0.0.1:8901/api/" value={form.url} onChange={e => setDraft({ ...form, url: e.target.value })} />{' '}
-          <input className="mff-input" style={{ width: '160px' }} aria-label="Tool family" placeholder="Family (optional)" value={form.group} onChange={e => setDraft({ ...form, group: e.target.value })} />{' '}
-          <button type="button" className={S.btn(S.GREEN)} disabled={busy || !form.name.trim() || !form.url.trim()} onClick={add}>Add server</button>
-          {draft && <button type="button" className={S.btn(S.GREY)} onClick={() => resetDraft()}>Clear</button>}
-          </div>
-          {form.name.trim() && (
-            <div className="mff-meta" style={{ marginTop: '4px' }}>
-              Short name used inside the module: {keyOf(form.name) || '(type a name with letters)'}.
-              {' '}Its tools become operations of the tool family <strong>{groupOf(form) || '-'}</strong>
-              {families.some(f => f.key === groupOf(form)) ? ' (an existing family: they join its one tool)' : ' (a new tool)'}.
-              {' '}By default the family is the first word of the short name.
-            </div>
+      {canEdit && draft && (
+        <coreApi.ui.Dialog
+          title="Add a server"
+          onClose={() => resetDraft()}
+          width={640}
+          actions={(
+            <>
+              <button type="button" className={S.btn(S.GREY)} onClick={() => resetDraft()}>Cancel</button>
+              <button type="button" className={S.btn(S.GREEN)} disabled={busy || !form.name.trim() || !form.url.trim()} onClick={add}>Add server</button>
+            </>
           )}
-        </div>
+        >
+          <div data-testid="add-server" style={{ fontSize: '13px' }}>
+            {error && <div className="mff-error">{error}</div>}
+            <div className="mff-field">
+              <label className="mff-label" htmlFor="ai-server-name">Name</label>
+              <input id="ai-server-name" className="mff-input mff-input-block" placeholder="for example PDBe API" value={form.name} onChange={e => setDraft({ ...form, name: e.target.value })} />
+            </div>
+            <div className="mff-field">
+              <label className="mff-label" htmlFor="ai-server-url">Address</label>
+              <input id="ai-server-url" className="mff-input mff-input-block" placeholder="for example http://127.0.0.1:8901/api/" value={form.url} onChange={e => setDraft({ ...form, url: e.target.value })} />
+            </div>
+            <div className="mff-field">
+              <label className="mff-label" htmlFor="ai-server-family">Tool family (optional)</label>
+              <input id="ai-server-family" className="mff-input mff-input-block" value={form.group} onChange={e => setDraft({ ...form, group: e.target.value })} />
+            </div>
+            {form.name.trim() && (
+              <div className="mff-meta" style={{ marginTop: '4px' }}>
+                Short name used inside the module: {keyOf(form.name) || '(type a name with letters)'}.
+                {' '}Its tools become operations of the tool family <strong>{groupOf(form) || '-'}</strong>
+                {families.some(f => f.key === groupOf(form)) ? ' (an existing family: they join its one tool)' : ' (a new tool)'}.
+                {' '}By default the family is the first word of the short name.
+              </div>
+            )}
+          </div>
+        </coreApi.ui.Dialog>
       )}
 
       <div className="mff-box-title" style={{ marginTop: 0 }}>
         Servers{' '}
+        {canEdit && <button type="button" className={S.btn(S.GREEN)} onClick={() => setDraft({ name: '', url: '', group: '' })}>Add a server</button>}{' '}
         <button type="button" className={S.btn(S.GREY)} disabled={busy} onClick={() => load(true)}>Check again</button>
       </div>
       {data.servers.length ? (

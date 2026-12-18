@@ -268,6 +268,7 @@ function Example({ coreApi, id, onClose, onDecided, onGone }) {
 function Datasets({ coreApi, summary }) {
   const { api, usePageState } = coreApi;
   const [form, setForm] = usePageState('ai.training.bank.datasetForm', FORM, validForm);
+  const [dialog, setDialog] = usePageState('ai.training.bank.datasetOpen', false, v => typeof v === 'boolean');
   const [rows, setRows] = useState(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -282,7 +283,7 @@ function Datasets({ coreApi, summary }) {
     setBusy(true);
     setMade(null);
     api.post('/ai/training/bank/datasets', { area: pick.slice(0, i), task: pick.slice(i + 1), kind: form.kind || undefined, note: form.note, includeUnreviewedAuto: includeAuto })
-      .then((r) => { setMade(r.data.dataset); setError(''); setForm(f => ({ ...f, note: '' })); load(); })
+      .then((r) => { setMade(r.data.dataset); setError(''); setForm(f => ({ ...f, note: '' })); setDialog(false); load(); })
       .catch(e => setError(text(e)))
       .finally(() => setBusy(false));
   };
@@ -295,23 +296,47 @@ function Datasets({ coreApi, summary }) {
         (all examples of one session go to the same set). Points and boxes are written in COCO format, classes as one folder per class, values as JSON lines.
         A version never changes: make a new one when more examples are accepted.
       </p>
-      <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px', alignItems: 'center', marginBottom: '10px' }}>
-        <select className="mff-input" aria-label="Task" value={pick} onChange={e => setForm(f => ({ ...f, pick: e.target.value }))}>
-          <option value="">{includeAuto ? 'Choose a task with accepted or unreviewed automatic examples' : 'Choose a task with accepted examples'}</option>
-          {ready.map(t => <option key={`${t.area}/${t.task}`} value={`${t.area}/${t.task}`}>{t.area}/{t.task} ({t.accepted} accepted{includeAuto ? `, ${t.uncheckedAuto || 0} unreviewed automatic` : ''})</option>)}
-        </select>
-        <select className="mff-input" aria-label="Label kind" value={form.kind} onChange={e => setForm(f => ({ ...f, kind: e.target.value }))}>
-          <option value="">Label kind: the task's own</option>
-          {['points', 'boxes', 'classes', 'values'].map(k => <option key={k} value={k}>{k}</option>)}
-        </select>
-        <input className="mff-input" style={{ flex: '1 1 200px' }} aria-label="Note" placeholder="Note (optional)" maxLength={500} value={form.note} onChange={e => setForm(f => ({ ...f, note: e.target.value }))} />
-        <label style={{ display: 'flex', alignItems: 'center', gap: '4px' }}>
-          <input type="checkbox" checked={includeAuto} onChange={e => setForm(f => ({ ...f, includeAuto: e.target.checked }))} />
-          Include unreviewed automatic labels
-        </label>
-        <button type="button" disabled={!pick || busy} className={S.btn(S.BLUE)} onClick={make}>{busy ? 'Making...' : 'Make a new version'}</button>
+      <div className="mff-toolbar" style={{ marginBottom: '10px' }}>
+        <button type="button" className={S.btn(S.GREEN)} onClick={() => setDialog(true)}>Make a new version</button>
       </div>
-      {error && <div className="mff-error">{error}</div>}
+      {dialog && (
+        <coreApi.ui.Dialog
+          title="Make a new dataset version"
+          onClose={() => setDialog(false)}
+          width={640}
+          actions={(
+            <>
+              <button type="button" className={S.btn(S.GREY)} onClick={() => setDialog(false)}>Cancel</button>
+              <button type="button" disabled={!pick || busy} className={S.btn(S.BLUE)} onClick={make}>{busy ? 'Making...' : 'Make a new version'}</button>
+            </>
+          )}
+        >
+          {error && <div className="mff-error">{error}</div>}
+          <div className="mff-field">
+            <label className="mff-label" htmlFor="ai-ds-task">Task</label>
+            <select id="ai-ds-task" className="mff-input mff-input-block" value={pick} onChange={e => setForm(f => ({ ...f, pick: e.target.value }))}>
+              <option value="">{includeAuto ? 'Choose a task with accepted or unreviewed automatic examples' : 'Choose a task with accepted examples'}</option>
+              {ready.map(t => <option key={`${t.area}/${t.task}`} value={`${t.area}/${t.task}`}>{t.area}/{t.task} ({t.accepted} accepted{includeAuto ? `, ${t.uncheckedAuto || 0} unreviewed automatic` : ''})</option>)}
+            </select>
+          </div>
+          <div className="mff-field">
+            <label className="mff-label" htmlFor="ai-ds-kind">Label kind</label>
+            <select id="ai-ds-kind" className="mff-input mff-input-block" value={form.kind} onChange={e => setForm(f => ({ ...f, kind: e.target.value }))}>
+              <option value="">The task's own</option>
+              {['points', 'boxes', 'classes', 'values'].map(k => <option key={k} value={k}>{k}</option>)}
+            </select>
+          </div>
+          <div className="mff-field">
+            <label className="mff-label" htmlFor="ai-ds-note">Note (optional)</label>
+            <input id="ai-ds-note" className="mff-input mff-input-block" maxLength={500} value={form.note} onChange={e => setForm(f => ({ ...f, note: e.target.value }))} />
+          </div>
+          <label style={{ display: 'flex', alignItems: 'center', gap: '4px' }}>
+            <input type="checkbox" checked={includeAuto} onChange={e => setForm(f => ({ ...f, includeAuto: e.target.checked }))} />
+            Include unreviewed automatic labels
+          </label>
+        </coreApi.ui.Dialog>
+      )}
+      {!dialog && error && <div className="mff-error">{error}</div>}
       {made && <div className="mff-ok">{made.area}/{made.task} v{made.version} made: {made.examples} examples{made.unreviewedAuto ? `, of which ${made.unreviewedAuto} unreviewed automatic` : ''} ({made.train} training, {made.val} validation, {made.test} test), in <code>{made.folder}</code>.</div>}
       {!rows ? <div className="mff-loading">Loading...</div> : rows.length ? (
         <SortedTable

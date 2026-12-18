@@ -53,31 +53,35 @@ function FileChip({ file, title, onDownload }) {
   );
 }
 
-export function Question({ message, canEdit, onEdit, onDownload, draft = null, setDraft }) {
+export function Question({ coreApi, message, canEdit, onEdit, onDownload, draft = null, setDraft }) {
+  const ask = async () => { if (await onEdit(message, draft)) setDraft(null); };
   return (
     <div className={css.question} data-testid="question">
-      {draft === null ? (
-        <>
-          {message.text && <div className={css.questionText}>{message.text}</div>}
-          {message.files && message.files.length > 0 && (
-            <div className={css.chips}>
-              {message.files.map(f => <FileChip key={f.id} file={f} title="Download the original file" onDownload={onDownload} />)}
-            </div>
-          )}
-          <div className={css.messageTools}>
-            {message.at && <span className="mff-muted" title={`${formatDate(message.at)} ${formatTime(message.at)}`} data-testid="message-time">{when(message.at)}</span>}
-            <CopyButton text={message.text} />
-            {canEdit && <button type="button" className="mff-btn mff-btn-link" onClick={() => setDraft(message.text)}>Edit</button>}
-          </div>
-        </>
-      ) : (
-        <div>
-          <textarea className={`mff-input ${css.editArea}`} value={draft} autoFocus rows={Math.min(10, draft.split('\n').length + 1)} onChange={e => setDraft(e.target.value)} />
-          <div className={css.messageTools}>
-            <button type="button" className="mff-btn mff-btn-primary" onClick={async () => { if (await onEdit(message, draft)) setDraft(null); }}>Ask again</button>
-            <button type="button" className="mff-btn" onClick={() => setDraft(null)}>Cancel</button>
-          </div>
+      {message.text && <div className={css.questionText}>{message.text}</div>}
+      {message.files && message.files.length > 0 && (
+        <div className={css.chips}>
+          {message.files.map(f => <FileChip key={f.id} file={f} title="Download the original file" onDownload={onDownload} />)}
         </div>
+      )}
+      <div className={css.messageTools}>
+        {message.at && <span className="mff-muted" title={`${formatDate(message.at)} ${formatTime(message.at)}`} data-testid="message-time">{when(message.at)}</span>}
+        <CopyButton text={message.text} />
+        {canEdit && <button type="button" className="mff-btn mff-btn-link" onClick={() => setDraft(message.text)}>Edit</button>}
+      </div>
+      {draft !== null && (
+        <coreApi.ui.Dialog
+          title="Edit the question"
+          onClose={() => setDraft(null)}
+          width={720}
+          actions={(
+            <>
+              <button type="button" className="mff-btn" onClick={() => setDraft(null)}>Cancel</button>
+              <button type="button" className="mff-btn mff-btn-primary" onClick={ask}>Ask again</button>
+            </>
+          )}
+        >
+          <textarea className="mff-input mff-input-block" value={draft} autoFocus rows={10} aria-label="Question" onChange={e => setDraft(e.target.value)} />
+        </coreApi.ui.Dialog>
       )}
     </div>
   );
