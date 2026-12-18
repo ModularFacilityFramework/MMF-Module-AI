@@ -86,7 +86,7 @@ function ModelSettings({ coreApi }) {
       ))}
       {error && <div className="mff-error">{error}</div>}
       {data.canEdit && (
-        <div style={{ marginTop: '10px' }}>
+        <div className="mff-toolbar" style={{ marginTop: '10px' }}>
           <button type="button" className={S.btn(S.BLUE)} disabled={!edited} onClick={save}>Save</button>
           {edited && <button type="button" className={S.btn(S.GREY)} onClick={discard}>Discard changes</button>}
           <button type="button" className={S.btn(S.GREY)} onClick={() => put({})}>Reset to default</button>

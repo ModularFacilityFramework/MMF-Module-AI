@@ -85,7 +85,7 @@ function LimitsPanel({ coreApi }) {
       />
       {error && <div className="mff-error">{error}</div>}
       {data.canEdit && (
-        <div style={{ marginTop: '12px' }}>
+        <div className="mff-toolbar" style={{ marginTop: '12px' }}>
           <button type="button" className={S.btn(S.BLUE)} disabled={!edited || bad.length > 0} onClick={save}>Save</button>
           {edited && <button type="button" className={S.btn(S.GREY)} onClick={() => resetDraft()}>Discard changes</button>}
           {bad.length > 0 && <span className="mff-meta" style={{ color: S.RED }}>Check: {bad.map(s => s.label).join(', ')}</span>}

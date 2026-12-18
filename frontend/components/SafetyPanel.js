@@ -95,7 +95,7 @@ function SafetyPanel({ coreApi }) {
         onChange={e => change({ hosts: e.target.value.split('\n') })}
       />
       {data.canEdit && (
-        <div style={{ marginTop: '8px' }}>
+        <div className="mff-toolbar" style={{ marginTop: '8px' }}>
           <button type="button" className={S.btn(S.BLUE)} disabled={!draft} onClick={save}>Save</button>
           {draft && <button type="button" className={S.btn(S.GREY)} onClick={() => resetDraft()}>Discard changes</button>}
           {saved && <span className="mff-meta">Saved.</span>}

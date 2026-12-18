@@ -73,7 +73,7 @@ function IdentityPanel({ coreApi }) {
       />
       <div className="mff-meta">{value.length} / {data.max} characters</div>
       {data.canEdit && (
-        <div style={{ marginTop: '6px' }}>
+        <div className="mff-toolbar" style={{ marginTop: '6px' }}>
           <button type="button" className={S.btn(S.GREEN)} disabled={busy || !changed} onClick={() => save(value, false)}>Save</button>{' '}
           <button type="button" className={S.btn(S.GREY)} disabled={busy || !changed} onClick={() => setDraft(null)}>Undo changes</button>{' '}
           <button type="button" className={S.btn(S.BLUE)} disabled={busy || data.text === data.defaultText}
@@ -98,10 +98,10 @@ function IdentityPanel({ coreApi }) {
             <tr>
               <td>{v.version}{v.version === latest ? ' (in use)' : ''}</td>
               <td>{formatDateTime(v.savedAt)}</td><td>{v.savedBy}</td><td>{v.action}</td><td>{v.chars}</td>
-              <td>
+              <td><div className="mff-toolbar">
                 <button type="button" className={S.btn(shown && shown.version === v.version ? S.BLUE : S.GREY)} onClick={() => setShownVersion(shownVersion === v.version ? 0 : v.version)}>Show</button>{' '}
                 {data.canEdit && v.version !== latest && <button type="button" className={S.btn(S.BLUE)} disabled={busy} onClick={() => restore(v.version)}>Restore</button>}
-              </td>
+              </div></td>
             </tr>
           )}
         />

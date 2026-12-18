@@ -1,6 +1,5 @@
 /* Colours, sizes and spacing follow docs/MFF-Core_module-ui-guide.md. */
 .page { display: flex; gap: 15px; height: calc(100vh - var(--ai-chat-offset, 120px)); min-height: 420px; font-size: 13px; color: var(--ink); }
-.page :global(.mff-btn.mff-btn) { margin-right: 0; }
 .sidebar { width: 240px; flex: none; display: flex; flex-direction: column; min-height: 0; border: 1px solid var(--line); border-radius: 4px; background: var(--surface-alt); }
 .sidebarClosed { flex: none; display: flex; flex-direction: column; gap: 6px; }
 .sidebarTop { display: flex; gap: 6px; padding: 10px; }

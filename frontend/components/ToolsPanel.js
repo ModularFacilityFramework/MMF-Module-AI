@@ -30,12 +30,12 @@ function Actions({ tool, data, act }) {
   if (!data.canEdit || !tool.available) return null;
   if (!tool.installed) return <button type="button" className={S.btn(S.GREEN)} onClick={() => act(tool, { action: 'install' })}>Install</button>;
   return (
-    <span style={{ whiteSpace: 'nowrap' }}>
+    <div className="mff-toolbar" style={{ flexWrap: 'nowrap' }}>
       <button type="button" className={S.btn(tool.enabled ? S.GREY : S.BLUE)} onClick={() => act(tool, { action: tool.enabled ? 'disable' : 'enable' })}>
         {tool.enabled ? 'Switch off' : 'Switch on'}
       </button>{' '}
       <button type="button" className={S.btn(S.RED)} onClick={() => act(tool, { action: 'remove' })}>Remove</button>
-    </span>
+    </div>
   );
 }
 

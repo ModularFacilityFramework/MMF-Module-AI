@@ -170,8 +170,8 @@ function Prompts({ api, data, reload, usePageState }) {
           <input type="checkbox" aria-label={`Use ${p.title}`} disabled={!data.canEdit} checked={p.enabled} onChange={e => act(() => api.put(`/ai/setup/benchmark/prompts/${p.id}`, { ...p, enabled: e.target.checked }))} />
           <span style={{ flex: 1, margin: '0 8px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}><strong>{p.title}</strong> <span className="mff-meta">{p.prompt}</span></span>
           <span className="mff-meta" style={{ marginRight: '8px' }}>{p.check ? 'checked automatically' : 'scored by hand'}</span>
-          {data.canEdit && <button type="button" className={S.btn(S.GREY)} onClick={() => setDraft({ ...p, check: p.check || '' })}>Edit</button>}
-          {data.canEdit && <button type="button" className={S.btn(S.RED)} onClick={() => act(() => api.delete(`/ai/setup/benchmark/prompts/${p.id}`))}>Remove</button>}
+          {data.canEdit && <div className="mff-toolbar"><button type="button" className={S.btn(S.GREY)} onClick={() => setDraft({ ...p, check: p.check || '' })}>Edit</button>
+          <button type="button" className={S.btn(S.RED)} onClick={() => act(() => api.delete(`/ai/setup/benchmark/prompts/${p.id}`))}>Remove</button></div>}
         </div>
       ))}
       {data.canEdit && !draft && (
@@ -186,7 +186,7 @@ function Prompts({ api, data, reload, usePageState }) {
           </select>
           <textarea className="mff-input" style={{ width: '100%', boxSizing: 'border-box', marginTop: '8px' }} rows={4} placeholder="Question" aria-label="Question" maxLength={20000} value={draft.prompt} onChange={e => setDraft(d => ({ ...d, prompt: e.target.value }))} />
           <input className="mff-input" style={{ width: '100%', boxSizing: 'border-box', marginTop: '8px' }} placeholder="Expected answer (a text or pattern that must occur; empty = scored by hand)" aria-label="Expected answer" maxLength={500} value={draft.check} onChange={e => setDraft(d => ({ ...d, check: e.target.value }))} />
-          <div style={{ marginTop: '8px' }}>
+          <div className="mff-toolbar" style={{ marginTop: '8px' }}>
             <button type="button" className={S.btn(S.BLUE)} onClick={save}>Save</button>
             <button type="button" className={S.btn(S.GREY)} onClick={() => resetDraft()}>Cancel</button>
           </div>
@@ -258,7 +258,7 @@ function BenchmarkPanel({ coreApi }) {
             </label>
           ))}
           <label style={{ marginRight: '14px' }}><input type="checkbox" checked={view.think} onChange={e => set({ think: e.target.checked })} /> Let models think first where it can be switched (slower)</label>
-          <div style={{ marginTop: '6px' }}>
+          <div className="mff-toolbar" style={{ marginTop: '6px' }}>
             <button type="button" className={S.btn(S.BLUE)} disabled={!chosen.length} onClick={() => start('wait')}>{busy ? 'Run when running answers finish' : 'Run'}</button>
             {busy && <button type="button" className={S.btn(S.RED)} disabled={!chosen.length} onClick={() => start('stop')}>Stop them and run now</button>}
             <span className="mff-meta">The chat stops answering for everyone until the benchmark has finished: several minutes. {busy ? 'The AI is being used right now.' : 'Nobody is using the AI right now.'}</span>

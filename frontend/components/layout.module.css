@@ -1,13 +1,2 @@
-/* The module's root: core's theme colours for every form field, so fields without their own
-   style follow core's light and dark themes too (inline styles still win). */
+/* The module's root: the text colour follows core's theme. */
 .root { color: var(--ink); }
-.root select,
-.root textarea,
-.root input:not([type="checkbox"]):not([type="radio"]):not([type="file"]):not([type="range"]) {
-  background-color: var(--surface);
-  color: var(--ink);
-  border-color: var(--line);
-}
-.root option { background-color: var(--surface); color: var(--ink); }
-/* Core's buttons (mff-btn) sit side by side with the same gap as before. */
-.root :global(.mff-btn) { margin-right: 6px; }

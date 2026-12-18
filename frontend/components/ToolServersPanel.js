@@ -105,11 +105,13 @@ function ToolServersPanel({ coreApi }) {
       {canEdit && (
         <div className="mff-box" style={{ marginBottom: '15px', fontSize: '13px' }} data-testid="add-server">
           <div style={{ fontWeight: 600, marginBottom: '6px' }}>Add a server</div>
+          <div className="mff-toolbar">
           <input className="mff-input" style={{ width: '200px' }} aria-label="Server name" placeholder="Name, for example PDBe API" value={form.name} onChange={e => setDraft({ ...form, name: e.target.value })} />{' '}
           <input className="mff-input" style={{ width: '300px' }} aria-label="Server address" placeholder="Address, for example http://127.0.0.1:8901/api/" value={form.url} onChange={e => setDraft({ ...form, url: e.target.value })} />{' '}
           <input className="mff-input" style={{ width: '160px' }} aria-label="Tool family" placeholder="Family (optional)" value={form.group} onChange={e => setDraft({ ...form, group: e.target.value })} />{' '}
           <button type="button" className={S.btn(S.GREEN)} disabled={busy || !form.name.trim() || !form.url.trim()} onClick={add}>Add server</button>
           {draft && <button type="button" className={S.btn(S.GREY)} onClick={() => resetDraft()}>Clear</button>}
+          </div>
           {form.name.trim() && (
             <div className="mff-meta" style={{ marginTop: '4px' }}>
               Short name used inside the module: {keyOf(form.name) || '(type a name with letters)'}.
@@ -157,7 +159,7 @@ function ToolServersPanel({ coreApi }) {
                   onChange={e => setFamilyUse(s.group, e.target.checked)}
                 />
               </td>
-              <td style={{ whiteSpace: 'nowrap' }}>
+              <td style={{ whiteSpace: 'nowrap' }}><div className="mff-toolbar">
                 <button type="button" className={S.btn(S.BLUE)} onClick={() => toggleOpen(s.key)}>{open.includes(s.key) ? 'Hide operations' : 'Show operations'}</button>
                 {canEdit && (s.enabled
                   ? <button type="button" className={S.btn(S.GREY)} disabled={busy} onClick={() => act(() => api.post(`/ai/setup/mcp-servers/${s.key}/enabled`, { enabled: false }))}>Disable</button>
@@ -170,7 +172,7 @@ function ToolServersPanel({ coreApi }) {
                     <button type="button" className={S.btn(S.GREY)} onClick={() => setRemoving(null)}>Keep</button>
                   </>
                 )}
-              </td>
+              </div></td>
             </tr>
           )}
         />

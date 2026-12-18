@@ -119,10 +119,10 @@ function History({ coreApi, id, readOnly, reload, onRestored }) {
             <tr>
               <td>{v.version}{list[0] && v.version === Math.max(...list.map(x => x.version)) ? ' (current)' : ''}</td>
               <td>{when(v.savedAt)}</td><td>{v.savedBy}</td><td>{v.action}</td><td>{v.chars}</td>
-              <td>
+              <td><div className="mff-toolbar">
                 <button type="button" className={S.btn(shown && shown.version === v.version ? S.BLUE : S.GREY)} onClick={() => setSeen(wanted === v.version ? null : { id, v: v.version })}>Show</button>{' '}
                 {!readOnly && v.version !== Math.max(...list.map(x => x.version)) && <button type="button" className={S.btn(S.BLUE)} onClick={() => restore(v.version)}>Restore</button>}
-              </td>
+              </div></td>
             </tr>
           )}
         />
@@ -273,7 +273,7 @@ function Editor({ coreApi, api, data, draft, setDraft, resetDraft, tooBig, readO
       </div>
       {tooBig && <div className="mff-warning" style={{ marginTop: '8px' }}>This draft is too large to be kept if you leave the page: save it first.</div>}
       {error && <div className="mff-error">{error}</div>}
-      <div style={{ marginTop: '10px' }}>
+      <div className="mff-toolbar" style={{ marginTop: '10px' }}>
         {!readOnly && <button type="button" className={S.btn(S.BLUE)} disabled={busy} onClick={save}>Save</button>}
         <button type="button" className={S.btn(S.GREY)} onClick={() => { resetDraft(); setOpenFile('SKILL.md'); }}>{readOnly ? 'Close' : 'Cancel'}</button>
       </div>
@@ -358,9 +358,9 @@ function SkillsPanel({ coreApi }) {
           {data.ready.filter(r => !r.added || r.newer).map(r => (
             <div key={r.name} style={{ marginTop: '4px' }}>
               {r.added
-                ? <button type="button" className={S.btn(S.GREEN)} title="Replace this skill's text with the module's version; the current text stays in its History"
+                ? <button type="button" className={S.btn(S.GREEN)} style={{ marginRight: '6px' }} title="Replace this skill's text with the module's version; the current text stays in its History"
                   onClick={() => act(() => api.post(`/ai/setup/skills/ready/${r.name}`))}>Update</button>
-                : <button type="button" className={S.btn(S.GREEN)} onClick={() => act(() => api.post(`/ai/setup/skills/ready/${r.name}`))}>Add</button>}{' '}
+                : <button type="button" className={S.btn(S.GREEN)} style={{ marginRight: '6px' }} onClick={() => act(() => api.post(`/ai/setup/skills/ready/${r.name}`))}>Add</button>}{' '}
               <b>{r.name}</b>{r.added && <span className="mff-meta"> (its text differs from the module's version)</span>}: <span className="mff-meta">{r.description}</span>
             </div>
           ))}
@@ -409,7 +409,7 @@ function SkillsPanel({ coreApi }) {
                       </div>
                     )}
                   </td>
-                  <td style={{ whiteSpace: 'nowrap' }}>
+                  <td style={{ whiteSpace: 'nowrap' }}><div className="mff-toolbar">
                     {!draft && <button type="button" className={S.btn(S.GREY)} onClick={() => open(s)}>{data.canEdit ? 'Edit' : 'View'}</button>}
                     {data.canEdit && (
                       <button type="button" className={S.btn(s.enabled ? S.GREY : S.BLUE)} onClick={() => act(() => api.post(`/ai/setup/skills/${s.id}/enabled`, { enabled: !s.enabled }))}>
@@ -424,7 +424,7 @@ function SkillsPanel({ coreApi }) {
                         <button type="button" className={S.btn(S.GREY)} onClick={() => setDeleting(null)}>Keep</button>
                       </>
                     )}
-                  </td>
+                  </div></td>
                 </tr>
           )}
         />
