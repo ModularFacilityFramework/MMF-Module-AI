@@ -9,19 +9,18 @@
 // header. columns: core's column definitions, given raw values (timestamps,
 // numbers), not formatted text.
 import React from 'react';
-import * as S from './styles';
 
 function SortedTable({ coreApi, rows, columns, rememberAs, defaultSort = null, head, rowKey, renderRow, wrapperStyle, testId }) {
   const table = coreApi.useSortedRows(rows, columns, { rememberAs, defaultSort });
   const { SortHeader } = coreApi.ui;
   return (
-    <div style={{ ...S.tableWrapper, ...(wrapperStyle || {}) }} data-testid={testId}>
-      <table style={S.table}>
-        <thead style={S.thead}>
+    <div className="mff-table-wrap" style={wrapperStyle} data-testid={testId}>
+      <table className="mff-table">
+        <thead>
           <tr>
             {head.map(h => (columns[h.key]
-              ? <SortHeader key={h.key} table={table} column={h.key} label={h.label} style={{ ...S.th, ...(h.style || {}) }}>{h.tip || h.label}</SortHeader>
-              : <th key={h.key} style={{ ...S.th, ...(h.style || {}) }}>{h.tip || h.label}</th>))}
+              ? <SortHeader key={h.key} table={table} column={h.key} label={h.label} style={h.style}>{h.tip || h.label}</SortHeader>
+              : <th key={h.key} style={h.style}>{h.tip || h.label}</th>))}
           </tr>
         </thead>
         <tbody>

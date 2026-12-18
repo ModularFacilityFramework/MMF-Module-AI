@@ -226,7 +226,7 @@ function Conversation({ coreApi, chatId, limits, speech, level, status, think, s
         {messages && !messages.length && !live && (
           <div className={css.centre}>
             <p>Ask a question, or attach files and ask about them.</p>
-            <p className={css.muted}>
+            <p className="mff-muted">
               The AI runs on the facility's own computers: nothing is sent outside. Conversations are kept in your own
               server storage until you delete them. The AI can make mistakes, so check important answers.
             </p>
@@ -264,23 +264,23 @@ function Conversation({ coreApi, chatId, limits, speech, level, status, think, s
           />
         )}
         {!answering && !busy && last && last.role === 'user' && (
-          <div className={css.notice}>
+          <div className="mff-warning">
             This question has no answer (the server may have restarted).{' '}
-            <button type="button" className={css.linkButton} disabled={!ready} onClick={regenerate}>Answer it now</button>
+            <button type="button" className="mff-btn mff-btn-link" disabled={!ready} onClick={regenerate}>Answer it now</button>
           </div>
         )}
       </div>
       {skillShown && (
-        <div className={css.notice} data-testid="skill-view" style={{ maxHeight: '40vh', overflow: 'auto' }}>
+        <div className="mff-warning" data-testid="skill-view" style={{ maxHeight: '40vh', overflow: 'auto' }}>
           <b>Skill: {skillShown.name}</b>{skillShown.command ? ` · /${skillShown.command}` : ''}{' '}
-          <button type="button" className={css.linkButton} onClick={() => setSkillOpen(null)}>Close</button>
-          <div className={css.muted}>Read-only here. Administrators change it on Setup → Skills.</div>
+          <button type="button" className="mff-btn mff-btn-link" onClick={() => setSkillOpen(null)}>Close</button>
+          <div className="mff-muted">Read-only here. Administrators change it on Setup → Skills.</div>
           <pre style={{ whiteSpace: 'pre-wrap', fontSize: '12px', margin: '6px 0 0' }}>{skillShown.content}</pre>
         </div>
       )}
       {error && (
-        <div className={css.errorNote} role="alert">
-          {error} <button type="button" className={css.linkButton} onClick={() => setError('')}>Dismiss</button>
+        <div className="mff-error" role="alert">
+          {error} <button type="button" className="mff-btn mff-btn-link" onClick={() => setError('')}>Dismiss</button>
         </div>
       )}
       <Composer

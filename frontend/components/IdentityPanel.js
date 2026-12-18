@@ -8,7 +8,6 @@ import { formatDateTime } from './dates';
 
 const text = err => err.response?.data?.error || 'That did not work. Try again.';
 // A button greyed out while it cannot be used.
-const btn = (colour, off) => ({ ...S.button(colour), ...(off ? { opacity: 0.45, cursor: 'default' } : {}) });
 const mono = { fontFamily: 'SFMono-Regular, Consolas, monospace', fontSize: '12px' };
 
 function IdentityPanel({ coreApi }) {
@@ -50,39 +49,39 @@ function IdentityPanel({ coreApi }) {
     } catch (e) { setError(text(e)); } finally { setBusy(false); }
   };
 
-  if (!data) return error ? <div style={S.errorBanner}>{error}</div> : <div style={S.loading}>Loading...</div>;
+  if (!data) return error ? <div className="mff-error">{error}</div> : <div className="mff-loading">Loading...</div>;
   const value = draft !== null ? draft : data.text;
   const latest = data.versions.length ? Math.max(...data.versions.map(v => v.version)) : null;
   return (
     <div data-testid="identity-panel">
-      <div style={S.heading}>Who the AI is (in every chat)</div>
-      <div style={{ ...S.small, marginBottom: '8px' }}>
+      <div className="mff-box-title">Who the AI is (in every chat)</div>
+      <div className="mff-meta" style={{ marginBottom: '8px' }}>
         This text is put in the system prompt of every chat, for every model, before the model's own prompt (Model tab).
         It says who the AI is, its field, what to decline and the order of work. For developers and administrators this is added:
         <i> {data.advancedNote}</i>
       </div>
-      {error && <div style={S.errorBanner}>{error}</div>}
-      {notice && <div style={S.successBanner}>{notice}</div>}
-      <div style={S.small}>
+      {error && <div className="mff-error">{error}</div>}
+      {notice && <div className="mff-ok">{notice}</div>}
+      <div className="mff-meta">
         {data.version ? `In use: version ${data.version}, saved ${formatDateTime(data.savedAt)} by ${data.savedBy || 'unknown'}${data.isDefault ? ' (the default text)' : ''}.` : 'In use: the default text (never changed).'}
         {changed && <b style={{ color: S.C.ink, background: S.tint(S.C.warn, 30), padding: '0 4px', borderRadius: '3px' }}> Not saved yet.</b>}
       </div>
       <textarea
-        aria-label="Identity text" style={{ ...S.field, ...mono, width: '100%', minHeight: '260px', boxSizing: 'border-box', marginTop: '4px' }}
+        aria-label="Identity text" className="mff-input" style={{ ...mono, width: '100%', minHeight: '260px', boxSizing: 'border-box', marginTop: '4px' }}
         value={value} readOnly={!data.canEdit} maxLength={data.max}
         onChange={e => setDraft(e.target.value)}
       />
-      <div style={S.small}>{value.length} / {data.max} characters</div>
+      <div className="mff-meta">{value.length} / {data.max} characters</div>
       {data.canEdit && (
         <div style={{ marginTop: '6px' }}>
-          <button type="button" style={btn(S.GREEN, busy || !changed)} disabled={busy || !changed} onClick={() => save(value, false)}>Save</button>{' '}
-          <button type="button" style={btn(S.GREY, busy || !changed)} disabled={busy || !changed} onClick={() => setDraft(null)}>Undo changes</button>{' '}
-          <button type="button" style={btn(S.BLUE, busy || data.text === data.defaultText)} disabled={busy || data.text === data.defaultText}
+          <button type="button" className={S.btn(S.GREEN)} disabled={busy || !changed} onClick={() => save(value, false)}>Save</button>{' '}
+          <button type="button" className={S.btn(S.GREY)} disabled={busy || !changed} onClick={() => setDraft(null)}>Undo changes</button>{' '}
+          <button type="button" className={S.btn(S.BLUE)} disabled={busy || data.text === data.defaultText}
             title="The current text stays in the History" onClick={() => save(data.defaultText, true)}>Back to the default</button>
         </div>
       )}
 
-      <div style={{ ...S.heading, cursor: 'pointer', marginTop: '14px' }} onClick={() => setHistoryOpen(o => !o)}>
+      <div className="mff-box-title" style={{ cursor: 'pointer', marginTop: '14px' }} onClick={() => setHistoryOpen(o => !o)}>
         {historyOpen ? '▾' : '▸'} History (saved versions: {data.versions.length})
       </div>
       {historyOpen && (data.versions.length ? (
@@ -97,20 +96,20 @@ function IdentityPanel({ coreApi }) {
           rowKey={v => v.version}
           renderRow={v => (
             <tr>
-              <td style={S.td}>{v.version}{v.version === latest ? ' (in use)' : ''}</td>
-              <td style={S.td}>{formatDateTime(v.savedAt)}</td><td style={S.td}>{v.savedBy}</td><td style={S.td}>{v.action}</td><td style={S.td}>{v.chars}</td>
-              <td style={S.td}>
-                <button type="button" style={S.button(shown && shown.version === v.version ? S.BLUE : S.GREY)} onClick={() => setShownVersion(shownVersion === v.version ? 0 : v.version)}>Show</button>{' '}
-                {data.canEdit && v.version !== latest && <button type="button" style={S.button(S.BLUE, busy)} disabled={busy} onClick={() => restore(v.version)}>Restore</button>}
+              <td>{v.version}{v.version === latest ? ' (in use)' : ''}</td>
+              <td>{formatDateTime(v.savedAt)}</td><td>{v.savedBy}</td><td>{v.action}</td><td>{v.chars}</td>
+              <td>
+                <button type="button" className={S.btn(shown && shown.version === v.version ? S.BLUE : S.GREY)} onClick={() => setShownVersion(shownVersion === v.version ? 0 : v.version)}>Show</button>{' '}
+                {data.canEdit && v.version !== latest && <button type="button" className={S.btn(S.BLUE)} disabled={busy} onClick={() => restore(v.version)}>Restore</button>}
               </td>
             </tr>
           )}
         />
-      ) : <div style={S.empty}>No saved versions yet: the default text is in use. The first save keeps the default as version 1.</div>)}
+      ) : <div className="mff-empty">No saved versions yet: the default text is in use. The first save keeps the default as version 1.</div>)}
       {historyOpen && shown && (
         <div style={{ marginTop: '8px' }} data-testid="identity-version">
-          <div style={S.small}>Version {shown.version}, saved {formatDateTime(shown.savedAt)} ({shown.action}). Read-only.</div>
-          <pre style={{ ...S.pre, ...mono, whiteSpace: 'pre-wrap', maxHeight: '320px' }}>{shown.content}</pre>
+          <div className="mff-meta">Version {shown.version}, saved {formatDateTime(shown.savedAt)} ({shown.action}). Read-only.</div>
+          <pre className="mff-pre" style={{ ...mono, whiteSpace: 'pre-wrap', maxHeight: '320px' }}>{shown.content}</pre>
         </div>
       )}
     </div>

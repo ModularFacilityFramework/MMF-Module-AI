@@ -18,7 +18,7 @@ function Overview({ title, items, coreApi, stateKey, defaultOpen = true }) {
   const count = k => items.filter(i => i.status === k).length;
   return (
     <div style={{ marginBottom: '15px' }} data-testid="overview">
-      <div style={{ ...S.heading, marginTop: 0, cursor: 'pointer' }} onClick={() => setOpen(o => !o)}>
+      <div className="mff-box-title" style={{ marginTop: 0, cursor: 'pointer' }} onClick={() => setOpen(o => !o)}>
         {open ? '▾' : '▸'} {title}: {count('tested')} tested, {count('done')} done, {count('planned')} planned
       </div>
       {open && (
@@ -32,13 +32,13 @@ function Overview({ title, items, coreApi, stateKey, defaultOpen = true }) {
             rowKey={i => i.name}
             renderRow={i => (
               <tr>
-                <td style={{ ...S.td, padding: '6px 12px' }}><span style={S.chip(STATUS[i.status].color)} title={STATUS[i.status].help}>{STATUS[i.status].text}</span></td>
-                <td style={{ ...S.td, padding: '6px 12px' }}>{i.name}</td>
-                <td style={{ ...S.td, padding: '6px 12px', ...S.muted }}>{i.note}</td>
+                <td style={{ padding: '6px 12px' }}><span className={S.chipClass(STATUS[i.status].color)} title={STATUS[i.status].help}>{STATUS[i.status].text}</span></td>
+                <td style={{ padding: '6px 12px' }}>{i.name}</td>
+                <td className="mff-muted" style={{ padding: '6px 12px' }}>{i.note}</td>
               </tr>
             )}
           />
-          <div style={{ ...S.small, padding: '6px 12px' }}>Tested: {STATUS.tested.help}. Done: {STATUS.done.help}. Planned: {STATUS.planned.help}.</div>
+          <div className="mff-meta" style={{ padding: '6px 12px' }}>Tested: {STATUS.tested.help}. Done: {STATUS.done.help}. Planned: {STATUS.planned.help}.</div>
         </div>
       )}
     </div>

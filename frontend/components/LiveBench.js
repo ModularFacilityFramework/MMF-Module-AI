@@ -33,13 +33,13 @@ function Cases({ coreApi, run }) {
       rowKey={r => r.case}
       renderRow={r => (
         <tr>
-          <td style={S.td}>{r.case}<div style={S.small}>{r.note}{Number.isFinite(r.off_px) ? `; ${r.off_px} px from the operator's point` : ''}</div></td>
-          <td style={S.td}><span style={S.chip(r.pass ? S.GREEN : S.RED)}>{r.pass ? 'pass' : 'fail'}</span> {r.why}</td>
-          <td style={S.td}>
+          <td>{r.case}<div className="mff-meta">{r.note}{Number.isFinite(r.off_px) ? `; ${r.off_px} px from the operator's point` : ''}</div></td>
+          <td><span className={S.chipClass(r.pass ? S.GREEN : S.RED)}>{r.pass ? 'pass' : 'fail'}</span> {r.why}</td>
+          <td>
             {r.answer || (r.action ? `${r.action.type}${r.action.dx || r.action.dy ? ` (${r.action.dx}, ${r.action.dy} px)` : ''}` : '-')}
             {r.done ? ', done' : ''}{r.stop_reason ? `, ${r.stop_reason}` : ''}
           </td>
-          <td style={S.td}>{sec(r.ms)}</td>
+          <td>{sec(r.ms)}</td>
         </tr>
       )}
     />
@@ -58,12 +58,12 @@ function LiveBench({ coreApi }) {
   useEffect(() => { if (view.open) load(); }, [view.open, load]);
 
   const header = (
-    <div style={{ ...S.heading, cursor: 'pointer' }} onClick={() => set({ open: !view.open })}>
+    <div className="mff-box-title" style={{ cursor: 'pointer' }} onClick={() => set({ open: !view.open })}>
       {view.open ? '▾' : '▸'} Live skills (camera)
     </div>
   );
   if (!view.open) return header;
-  if (!data) return <div>{header}{error ? <div style={S.errorBanner}>{error}</div> : <div style={S.loading}>Loading...</div>}</div>;
+  if (!data) return <div>{header}{error ? <div className="mff-error">{error}</div> : <div className="mff-loading">Loading...</div>}</div>;
 
   // A saved choice that no longer exists falls back to the first one.
   const chosen = data.skills.find(s => s.skill === view.skill && s.source === (view.source || 'module')) || data.skills[0] || null;
@@ -82,25 +82,25 @@ function LiveBench({ coreApi }) {
   return (
     <div data-testid="live-bench">
       {header}
-      <p style={S.paragraph}>
+      <p className="mff-muted">
         Each case is one camera frame with the instrument's own measurements and the answer the skill should give.
         A run asks the loaded model every case once, as the first turn of a live session. Saved records are pictures
         an instrument saved in the training-data store, with the operator's marks as the expected answer (the newest 50).
       </p>
-      {!data.skills.length ? <div style={S.empty}>No live skill has benchmark cases.</div> : (
+      {!data.skills.length ? <div className="mff-empty">No live skill has benchmark cases.</div> : (
         <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px', alignItems: 'center', marginBottom: '10px' }}>
-          <select style={S.field} aria-label="Live skill" value={chosen ? choiceOf(chosen) : ''} onChange={(e) => { const [k, src] = e.target.value.split('|'); set({ skill: k, source: src }); }}>
+          <select className="mff-input" aria-label="Live skill" value={chosen ? choiceOf(chosen) : ''} onChange={(e) => { const [k, src] = e.target.value.split('|'); set({ skill: k, source: src }); }}>
             {data.skills.map(s => <option key={choiceOf(s)} value={choiceOf(s)}>{choiceLabel(s)}</option>)}
           </select>
-          <select style={S.field} aria-label="Thinking" value={view.think} onChange={e => set({ think: e.target.value })}>
+          <select className="mff-input" aria-label="Thinking" value={view.think} onChange={e => set({ think: e.target.value })}>
             {Object.entries(THINK).map(([k, l]) => <option key={k} value={k}>{l}</option>)}
           </select>
           {data.canRun
-            ? <button type="button" style={S.button(S.BLUE, busy || data.running)} disabled={busy || data.running} onClick={runIt}>{busy ? 'Running...' : 'Run on the loaded model'}</button>
-            : <span style={S.small}>Running needs the page "Switch the AI model and run benchmarks" on core's Access page.</span>}
+            ? <button type="button" className={S.btn(S.BLUE)} disabled={busy || data.running} onClick={runIt}>{busy ? 'Running...' : 'Run on the loaded model'}</button>
+            : <span className="mff-meta">Running needs the page "Switch the AI model and run benchmarks" on core's Access page.</span>}
         </div>
       )}
-      {error && <div style={S.errorBanner}>{error}</div>}
+      {error && <div className="mff-error">{error}</div>}
       {data.runs.length > 0 && (
         <SortedTable
           coreApi={coreApi}
@@ -121,18 +121,18 @@ function LiveBench({ coreApi }) {
           rowKey={r => r.id}
           renderRow={r => (
             <tr style={{ cursor: 'pointer', ...(r.id === view.runId ? { fontWeight: 600 } : {}) }} onClick={() => set({ runId: r.id === view.runId ? null : r.id })}>
-              <td style={S.td}>{formatDateTime(r.at)}</td>
-              <td style={S.td}>{r.skill}{r.source === 'saved' ? <div style={S.small}>{SOURCE.saved}</div> : null}</td>
-              <td style={S.td}>{r.keyword || '-'}</td>
-              <td style={S.td}>{r.think}</td>
-              <td style={S.td}>{r.passed} of {r.cases}</td>
-              <td style={S.td}>{sec(r.medianMs)}</td>
-              <td style={S.td}>{sec(r.p95Ms)}</td>
+              <td>{formatDateTime(r.at)}</td>
+              <td>{r.skill}{r.source === 'saved' ? <div className="mff-meta">{SOURCE.saved}</div> : null}</td>
+              <td>{r.keyword || '-'}</td>
+              <td>{r.think}</td>
+              <td>{r.passed} of {r.cases}</td>
+              <td>{sec(r.medianMs)}</td>
+              <td>{sec(r.p95Ms)}</td>
             </tr>
           )}
         />
       )}
-      {run && <div style={{ marginTop: '10px' }}><div style={S.small}>Cases of the run of {formatDateTime(run.at)}{run.by ? `, started by ${run.by}` : ''}:</div><Cases coreApi={coreApi} run={run} /></div>}
+      {run && <div style={{ marginTop: '10px' }}><div className="mff-meta">Cases of the run of {formatDateTime(run.at)}{run.by ? `, started by ${run.by}` : ''}:</div><Cases coreApi={coreApi} run={run} /></div>}
     </div>
   );
 }

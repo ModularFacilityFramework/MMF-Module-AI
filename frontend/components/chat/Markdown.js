@@ -35,7 +35,7 @@ function CodeBlock({ children }) {
   };
   return (
     <div className={css.codeBlock}>
-      <button type="button" className={css.codeCopy} onClick={copy}>{copied ? 'Copied' : 'Copy'}</button>
+      <button type="button" className={`mff-btn mff-btn-small ${css.codeCopy}`} onClick={copy}>{copied ? 'Copied' : 'Copy'}</button>
       <pre ref={ref}>{children}</pre>
     </div>
   );

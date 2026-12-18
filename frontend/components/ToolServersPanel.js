@@ -49,13 +49,13 @@ function ServerOperations({ coreApi, server }) {
           rowKey={o => o.key}
           renderRow={o => (
             <tr>
-              <td style={{ ...S.td, fontFamily: 'monospace', fontSize: '12px' }}>{o.name}</td>
-              <td style={{ ...S.td, fontFamily: 'monospace', fontSize: '11px', ...S.muted }}>{o.tool}</td>
-              <td style={{ ...S.td, ...S.muted }}>{o.about || '-'}</td>
+              <td style={{ fontFamily: 'monospace', fontSize: '12px' }}>{o.name}</td>
+              <td className="mff-muted" style={{ fontFamily: 'monospace', fontSize: '11px' }}>{o.tool}</td>
+              <td className="mff-muted">{o.about || '-'}</td>
             </tr>
           )}
         />
-      ) : <div style={S.empty}>{server.state === 'ok' ? 'This server offers no tools.' : 'Its tools are shown when the server answers.'}</div>}
+      ) : <div className="mff-empty">{server.state === 'ok' ? 'This server offers no tools.' : 'Its tools are shown when the server answers.'}</div>}
     </div>
   );
 }
@@ -79,7 +79,7 @@ function ToolServersPanel({ coreApi }) {
     try { await fn(); setError(''); return true; } catch (err) { setError(text(err)); return false; } finally { setBusy(false); load(false); }
   };
 
-  if (!data) return error ? <div style={S.errorBanner}>{error}</div> : <div style={S.loading}>Loading...</div>;
+  if (!data) return error ? <div className="mff-error">{error}</div> : <div className="mff-loading">Loading...</div>;
   const canEdit = data.canEdit;
   const form = { group: '', ...(draft || { name: '', url: '' }) };
   const add = async () => {
@@ -94,24 +94,24 @@ function ToolServersPanel({ coreApi }) {
 
   return (
     <div>
-      <div style={S.infoPanel}>
+      <div className="mff-note">
         <strong>What is a tool server?</strong> A separate program that gives the AI more tools, for example to look up protein
         structures (PDBe) or scientific articles and genes (BioMCP). Servers of one family (for example PDBe API and PDBe Search) are
         ONE tool of the AI: each tool of the servers is an operation of it, and the AI picks the operation it needs. Tick a family to
         offer its tool to the AI. Who may use each tool (Standard or Advanced level) is set on the Tools tab.
       </div>
-      {error && <div style={S.errorBanner}>{error}</div>}
+      {error && <div className="mff-error">{error}</div>}
 
       {canEdit && (
-        <div style={{ ...S.panel, marginBottom: '15px', fontSize: '13px' }} data-testid="add-server">
+        <div className="mff-box" style={{ marginBottom: '15px', fontSize: '13px' }} data-testid="add-server">
           <div style={{ fontWeight: 600, marginBottom: '6px' }}>Add a server</div>
-          <input style={{ ...S.field, width: '200px' }} aria-label="Server name" placeholder="Name, for example PDBe API" value={form.name} onChange={e => setDraft({ ...form, name: e.target.value })} />{' '}
-          <input style={{ ...S.field, width: '300px' }} aria-label="Server address" placeholder="Address, for example http://127.0.0.1:8901/api/" value={form.url} onChange={e => setDraft({ ...form, url: e.target.value })} />{' '}
-          <input style={{ ...S.field, width: '160px' }} aria-label="Tool family" placeholder="Family (optional)" value={form.group} onChange={e => setDraft({ ...form, group: e.target.value })} />{' '}
-          <button type="button" style={S.button(S.GREEN, busy || !form.name.trim() || !form.url.trim())} disabled={busy || !form.name.trim() || !form.url.trim()} onClick={add}>Add server</button>
-          {draft && <button type="button" style={S.button(S.GREY)} onClick={() => resetDraft()}>Clear</button>}
+          <input className="mff-input" style={{ width: '200px' }} aria-label="Server name" placeholder="Name, for example PDBe API" value={form.name} onChange={e => setDraft({ ...form, name: e.target.value })} />{' '}
+          <input className="mff-input" style={{ width: '300px' }} aria-label="Server address" placeholder="Address, for example http://127.0.0.1:8901/api/" value={form.url} onChange={e => setDraft({ ...form, url: e.target.value })} />{' '}
+          <input className="mff-input" style={{ width: '160px' }} aria-label="Tool family" placeholder="Family (optional)" value={form.group} onChange={e => setDraft({ ...form, group: e.target.value })} />{' '}
+          <button type="button" className={S.btn(S.GREEN)} disabled={busy || !form.name.trim() || !form.url.trim()} onClick={add}>Add server</button>
+          {draft && <button type="button" className={S.btn(S.GREY)} onClick={() => resetDraft()}>Clear</button>}
           {form.name.trim() && (
-            <div style={{ ...S.small, marginTop: '4px' }}>
+            <div className="mff-meta" style={{ marginTop: '4px' }}>
               Short name used inside the module: {keyOf(form.name) || '(type a name with letters)'}.
               {' '}Its tools become operations of the tool family <strong>{groupOf(form) || '-'}</strong>
               {families.some(f => f.key === groupOf(form)) ? ' (an existing family: they join its one tool)' : ' (a new tool)'}.
@@ -121,9 +121,9 @@ function ToolServersPanel({ coreApi }) {
         </div>
       )}
 
-      <div style={{ ...S.heading, marginTop: 0 }}>
+      <div className="mff-box-title" style={{ marginTop: 0 }}>
         Servers{' '}
-        <button type="button" style={S.button(S.GREY, busy)} disabled={busy} onClick={() => load(true)}>Check again</button>
+        <button type="button" className={S.btn(S.GREY)} disabled={busy} onClick={() => load(true)}>Check again</button>
       </div>
       {data.servers.length ? (
         <SortedTable
@@ -142,12 +142,12 @@ function ToolServersPanel({ coreApi }) {
           rowKey={s => s.key}
           renderRow={s => (
             <tr data-testid={`server-${s.key}`}>
-              <td style={S.td}><Light state={s.state} />{s.error && <div style={S.small}>{s.error}</div>}</td>
-              <td style={S.td}>{s.name}</td>
-              <td style={{ ...S.td, fontFamily: 'monospace', fontSize: '12px' }}>{s.url}</td>
-              <td style={S.td}>{s.family} <span style={{ ...S.small, fontFamily: 'monospace' }}>({s.group})</span></td>
-              <td style={S.td}>{s.enabled ? s.toolCount : '-'}</td>
-              <td style={S.td}>
+              <td><Light state={s.state} />{s.error && <div className="mff-meta">{s.error}</div>}</td>
+              <td>{s.name}</td>
+              <td style={{ fontFamily: 'monospace', fontSize: '12px' }}>{s.url}</td>
+              <td>{s.family} <span className="mff-meta" style={{ fontFamily: 'monospace' }}>({s.group})</span></td>
+              <td>{s.enabled ? s.toolCount : '-'}</td>
+              <td>
                 <input
                   type="checkbox"
                   aria-label={`Use the tool ${s.family}`}
@@ -157,24 +157,24 @@ function ToolServersPanel({ coreApi }) {
                   onChange={e => setFamilyUse(s.group, e.target.checked)}
                 />
               </td>
-              <td style={{ ...S.td, whiteSpace: 'nowrap' }}>
-                <button type="button" style={S.button(S.BLUE)} onClick={() => toggleOpen(s.key)}>{open.includes(s.key) ? 'Hide operations' : 'Show operations'}</button>
+              <td style={{ whiteSpace: 'nowrap' }}>
+                <button type="button" className={S.btn(S.BLUE)} onClick={() => toggleOpen(s.key)}>{open.includes(s.key) ? 'Hide operations' : 'Show operations'}</button>
                 {canEdit && (s.enabled
-                  ? <button type="button" style={S.button(S.GREY, busy)} disabled={busy} onClick={() => act(() => api.post(`/ai/setup/mcp-servers/${s.key}/enabled`, { enabled: false }))}>Disable</button>
-                  : <button type="button" style={S.button(S.GREEN, busy)} disabled={busy} onClick={() => act(() => api.post(`/ai/setup/mcp-servers/${s.key}/enabled`, { enabled: true }))}>Enable</button>)}
-                {canEdit && removing !== s.key && <button type="button" style={S.button(S.RED)} onClick={() => setRemoving(s.key)}>Remove…</button>}
+                  ? <button type="button" className={S.btn(S.GREY)} disabled={busy} onClick={() => act(() => api.post(`/ai/setup/mcp-servers/${s.key}/enabled`, { enabled: false }))}>Disable</button>
+                  : <button type="button" className={S.btn(S.GREEN)} disabled={busy} onClick={() => act(() => api.post(`/ai/setup/mcp-servers/${s.key}/enabled`, { enabled: true }))}>Enable</button>)}
+                {canEdit && removing !== s.key && <button type="button" className={S.btn(S.RED)} onClick={() => setRemoving(s.key)}>Remove…</button>}
                 {canEdit && removing === s.key && (
                   <>
-                    <span style={S.small}>Remove {s.name}? </span>
-                    <button type="button" style={S.button(S.RED, busy)} disabled={busy} onClick={() => { setRemoving(null); act(() => api.delete(`/ai/setup/mcp-servers/${s.key}`)); }}>Remove</button>
-                    <button type="button" style={S.button(S.GREY)} onClick={() => setRemoving(null)}>Keep</button>
+                    <span className="mff-meta">Remove {s.name}? </span>
+                    <button type="button" className={S.btn(S.RED)} disabled={busy} onClick={() => { setRemoving(null); act(() => api.delete(`/ai/setup/mcp-servers/${s.key}`)); }}>Remove</button>
+                    <button type="button" className={S.btn(S.GREY)} onClick={() => setRemoving(null)}>Keep</button>
                   </>
                 )}
               </td>
             </tr>
           )}
         />
-      ) : <div style={S.empty}>No tool servers yet.</div>}
+      ) : <div className="mff-empty">No tool servers yet.</div>}
 
       {shown.map(s => <ServerOperations key={s.key} coreApi={coreApi} server={s} />)}
     </div>

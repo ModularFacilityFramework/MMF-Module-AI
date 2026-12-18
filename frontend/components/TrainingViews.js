@@ -66,9 +66,9 @@ export function RotationResult({ record, rows }) {
     <div style={{ display: 'flex', flexWrap: 'wrap', gap: '6px 18px', margin: '8px 0', padding: '8px 10px', background: S.C.surfaceAlt, borderRadius: '4px' }} data-testid="rotation-result">
       {items.map(([k, v, hint]) => (
         <div key={k} style={{ minWidth: '120px' }}>
-          <div style={S.small}>{k}</div>
+          <div className="mff-meta">{k}</div>
           <div style={{ fontWeight: 600 }}>{v}</div>
-          {hint && <div style={{ ...S.small, fontSize: '11px' }}>{hint}</div>}
+          {hint && <div className="mff-meta" style={{ fontSize: '11px' }}>{hint}</div>}
         </div>
       ))}
     </div>
@@ -105,10 +105,10 @@ export function ViewTable({ coreApi, rows, index, onGo }) {
       rowKey={r => r.i}
       renderRow={r => (
         <tr onClick={() => onGo(r.i)} style={{ cursor: 'pointer', backgroundColor: r.i === index ? S.tint(S.C.brand) : undefined }}>
-          <td style={S.td}>{r.n}</td><td style={S.td}>{fmt(r.angle, 1)}</td><td style={S.td}>{r.score === null ? '-' : fmt(r.score, 2)}</td>
-          <td style={{ ...S.td, color: S.C.warn, fontWeight: 600 }}>{r.flagged ? 'flagged' : ''}</td>
-          <td style={S.td}>{r.verdict ? <span style={S.chip(VERDICT_COLOUR[r.verdict])}>{r.verdict === 'validated' ? 'approved' : 'rejected'}{r.pending ? ' *' : ''}</span> : '-'}</td>
-          <td style={S.td}>{r.contour ? r.source || '-' : 'no outline'}</td>
+          <td>{r.n}</td><td>{fmt(r.angle, 1)}</td><td>{r.score === null ? '-' : fmt(r.score, 2)}</td>
+          <td style={{ color: S.C.warn, fontWeight: 600 }}>{r.flagged ? 'flagged' : ''}</td>
+          <td>{r.verdict ? <span className={S.chipClass(VERDICT_COLOUR[r.verdict])}>{r.verdict === 'validated' ? 'approved' : 'rejected'}{r.pending ? ' *' : ''}</span> : '-'}</td>
+          <td>{r.contour ? r.source || '-' : 'no outline'}</td>
         </tr>
       )}
     />

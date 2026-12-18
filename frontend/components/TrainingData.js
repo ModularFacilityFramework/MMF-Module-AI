@@ -50,13 +50,13 @@ function TrainingData({ coreApi }) {
 
   return (
     <div>
-      <div style={{ ...S.subTabBar, marginBottom: '12px' }}>
-        {SUBS.map(t => <div key={t.key} style={S.subTab(t.key === sub)} onClick={() => setSub(t.key)}>{t.label}</div>)}
+      <div className="mff-tabs mff-subtabs" role="tablist" style={{ marginBottom: '12px' }}>
+        {SUBS.map(t => <button type="button" role="tab" aria-selected={t.key === sub} key={t.key} className="mff-tab" onClick={() => setSub(t.key)}>{t.label}</button>)}
         <span style={{ marginLeft: 'auto', alignSelf: 'center', padding: '0 8px' }}>
           <HelpIcon page="training" anchor={`bank-${sub}`} label={SUBS.find(t => t.key === sub).label} />
         </span>
       </div>
-      {error && sub !== 'nucleo' && <div style={S.errorBanner}>{error}</div>}
+      {error && sub !== 'nucleo' && <div className="mff-error">{error}</div>}
       {sub === 'bank' && <Overview coreApi={coreApi} summary={summary} onOpen={openReview} />}
       {sub === 'review' && <Review coreApi={coreApi} summary={summary} filter={filter} setFilter={setFilter} onChanged={loadSummary} />}
       {sub === 'datasets' && <Datasets coreApi={coreApi} summary={summary} />}
@@ -66,19 +66,19 @@ function TrainingData({ coreApi }) {
 }
 
 function Overview({ coreApi, summary, onOpen }) {
-  if (!summary) return <div style={S.loading}>Loading...</div>;
+  if (!summary) return <div className="mff-loading">Loading...</div>;
   const n = v => ({ value: r => r[v], type: 'number' });
   return (
     <div>
-      <p style={S.paragraph}>
+      <p className="mff-muted">
         Training examples sent by CrystalEye, Scouteum, TemControl and the CryoEM module: an image, the same image marked for people, and its details.
         Nothing in them names a project, a sample or a person. Click a number to review those examples.
       </p>
-      <div style={S.infoPanel}>
+      <div className="mff-note">
         Folder on disc: <code>{summary.root}</code>{' '}
-        {summary.writable ? <span style={S.chip(S.GREEN)}>ready</span> : <span style={S.chip(S.RED)}>{summary.exists ? 'not writable' : 'not created yet'}</span>}
-        {summary.freeBytes !== null && summary.freeBytes !== undefined && <span style={S.small}> {size(summary.freeBytes)} free</span>}
-        <span style={S.small}> (changed on Setup, Training bank)</span>
+        {summary.writable ? <span className={S.chipClass(S.GREEN)}>ready</span> : <span className={S.chipClass(S.RED)}>{summary.exists ? 'not writable' : 'not created yet'}</span>}
+        {summary.freeBytes !== null && summary.freeBytes !== undefined && <span className="mff-meta"> {size(summary.freeBytes)} free</span>}
+        <span className="mff-meta"> (changed on Setup, Training bank)</span>
       </div>
       {summary.tasks.length ? (
         <SortedTable
@@ -93,16 +93,16 @@ function Overview({ coreApi, summary, onOpen }) {
           rowKey={r => `${r.area}/${r.task}`}
           renderRow={r => (
             <tr>
-              <td style={S.td}>{r.area}/{r.task}</td>
-              <td style={S.td}><a href="#review" onClick={(e) => { e.preventDefault(); onOpen(r, ''); }}>{r.total}</a></td>
-              {['unchecked', 'accepted', 'rejected'].map(s => <td key={s} style={S.td}><a href="#review" onClick={(e) => { e.preventDefault(); onOpen(r, s); }}>{r[s]}</a></td>)}
-              <td style={S.td}>{r.sessions}</td>
+              <td>{r.area}/{r.task}</td>
+              <td><a href="#review" onClick={(e) => { e.preventDefault(); onOpen(r, ''); }}>{r.total}</a></td>
+              {['unchecked', 'accepted', 'rejected'].map(s => <td key={s} ><a href="#review" onClick={(e) => { e.preventDefault(); onOpen(r, s); }}>{r[s]}</a></td>)}
+              <td>{r.sessions}</td>
             </tr>
           )}
         />
-      ) : <div style={S.empty}>No examples yet: they arrive from CrystalEye, Scouteum, TemControl and the CryoEM module.</div>}
-      <div style={S.heading}>Who may send what</div>
-      <div style={S.small}>
+      ) : <div className="mff-empty">No examples yet: they arrive from CrystalEye, Scouteum, TemControl and the CryoEM module.</div>}
+      <div className="mff-box-title">Who may send what</div>
+      <div className="mff-meta">
         {Object.entries(summary.sources).map(([app, s]) => <div key={app}>{app}: {s.tasks.join(', ')}</div>)}
       </div>
     </div>
@@ -137,26 +137,26 @@ function Review({ coreApi, summary, filter, setFilter, onChanged }) {
   return (
     <div>
       <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px', alignItems: 'center', marginBottom: '10px' }}>
-        <select style={S.field} aria-label="Task" value={filter.area && filter.task ? `${filter.area}/${filter.task}` : ''}
+        <select className="mff-input" aria-label="Task" value={filter.area && filter.task ? `${filter.area}/${filter.task}` : ''}
           onChange={(e) => { const v = e.target.value; const i = v.indexOf('/'); setFilter(f => ({ ...f, area: v ? v.slice(0, i) : '', task: v ? v.slice(i + 1) : '' })); }}>
           <option value="">All tasks</option>
           {tasks.map(t => <option key={`${t.area}/${t.task}`} value={`${t.area}/${t.task}`}>{t.area}/{t.task}</option>)}
         </select>
-        <select style={S.field} aria-label="Status" value={filter.status} onChange={e => set('status', e.target.value)}>
+        <select className="mff-input" aria-label="Status" value={filter.status} onChange={e => set('status', e.target.value)}>
           <option value="">Any status</option><option value="unchecked">To review</option><option value="accepted">Accepted</option><option value="rejected">Rejected</option>
         </select>
-        <select style={S.field} aria-label="Source" value={filter.source} onChange={e => set('source', e.target.value)}>
+        <select className="mff-input" aria-label="Source" value={filter.source} onChange={e => set('source', e.target.value)}>
           <option value="">All sources</option>
           {sources.map(s => <option key={s} value={s}>{s}</option>)}
         </select>
-        <select style={S.field} aria-label="Labelled by" value={filter.labelledBy} onChange={e => set('labelledBy', e.target.value)}>
+        <select className="mff-input" aria-label="Labelled by" value={filter.labelledBy} onChange={e => set('labelledBy', e.target.value)}>
           <option value="">Labelled by anyone</option>
           {Object.entries(LABELLED).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
         </select>
-        <span style={S.small}>{rows ? `${rows.length} example${rows.length === 1 ? '' : 's'} shown${more ? ' (the newest; narrow the filter for older ones)' : ''}` : ''}</span>
+        <span className="mff-meta">{rows ? `${rows.length} example${rows.length === 1 ? '' : 's'} shown${more ? ' (the newest; narrow the filter for older ones)' : ''}` : ''}</span>
       </div>
-      {error && <div style={S.errorBanner}>{error}</div>}
-      {!rows ? <div style={S.loading}>Loading...</div> : rows.length ? (
+      {error && <div className="mff-error">{error}</div>}
+      {!rows ? <div className="mff-loading">Loading...</div> : rows.length ? (
         <SortedTable
           coreApi={coreApi}
           rows={rows}
@@ -174,14 +174,14 @@ function Review({ coreApi, summary, filter, setFilter, onChanged }) {
           rowKey={r => r.id}
           renderRow={r => (
             <tr onClick={() => setSelected(r.id)} style={{ cursor: 'pointer', backgroundColor: r.id === selected ? S.tint(S.C.brand) : undefined }}>
-              <td style={S.td}>{formatDateTime(r.created_at)}</td><td style={S.td}>{dayText(r.day)}</td><td style={S.td}>{r.area}/{r.task}</td>
-              <td style={S.td}>{r.source_app}{r.via === 'nucleo' ? ' (via Nucleo)' : ''}</td><td style={S.td}>{r.label_kind}{r.label_classes ? `: ${r.label_classes}` : ''}</td>
-              <td style={S.td}>{LABELLED[r.labelled_by] || r.labelled_by}</td><td style={S.td}>{r.width} x {r.height}, {r.bit_depth}-bit</td>
-              <td style={S.td}><code>{r.session_code}</code></td><td style={S.td}><span style={S.chip(STATUS_COLOUR[r.status] || S.GREY)}>{r.status === 'unchecked' ? 'to review' : r.status}</span></td>
+              <td>{formatDateTime(r.created_at)}</td><td>{dayText(r.day)}</td><td>{r.area}/{r.task}</td>
+              <td>{r.source_app}{r.via === 'nucleo' ? ' (via Nucleo)' : ''}</td><td>{r.label_kind}{r.label_classes ? `: ${r.label_classes}` : ''}</td>
+              <td>{LABELLED[r.labelled_by] || r.labelled_by}</td><td>{r.width} x {r.height}, {r.bit_depth}-bit</td>
+              <td><code>{r.session_code}</code></td><td><span className={S.chipClass(STATUS_COLOUR[r.status] || S.GREY)}>{r.status === 'unchecked' ? 'to review' : r.status}</span></td>
             </tr>
           )}
         />
-      ) : <div style={S.empty}>No examples match this filter.</div>}
+      ) : <div className="mff-empty">No examples match this filter.</div>}
       {selected && <Example key={selected} coreApi={coreApi} id={selected} onClose={() => setSelected(null)} onDecided={decided} onGone={() => setSelected(null)} />}
     </div>
   );
@@ -199,8 +199,8 @@ function Picture({ coreApi, id, which, label }) {
   }, [coreApi, id, which]);
   return (
     <figure style={{ margin: 0, flex: '1 1 320px', minWidth: 0 }}>
-      <figcaption style={S.small}>{label}</figcaption>
-      {error ? <div style={S.warningBanner}>{error}</div> : url ? <img src={url} alt={label} style={{ maxWidth: '100%', maxHeight: '480px', border: `1px solid ${S.C.line}` }} /> : <div style={S.loading}>Loading...</div>}
+      <figcaption className="mff-meta">{label}</figcaption>
+      {error ? <div className="mff-warning">{error}</div> : url ? <img src={url} alt={label} style={{ maxWidth: '100%', maxHeight: '480px', border: `1px solid ${S.C.line}` }} /> : <div className="mff-loading">Loading...</div>}
     </figure>
   );
 }
@@ -224,42 +224,42 @@ function Example({ coreApi, id, onClose, onDecided, onGone }) {
       .catch(e => setError(text(e)))
       .finally(() => setBusy(false));
   };
-  if (error && !data) return <div style={S.errorBanner}>{error}</div>;
-  if (!data) return <div style={S.loading}>Loading...</div>;
+  if (error && !data) return <div className="mff-error">{error}</div>;
+  if (!data) return <div className="mff-loading">Loading...</div>;
   const { example: e, meta } = data;
   return (
-    <div style={{ ...S.panel, marginTop: '12px' }} data-testid="bank-example">
+    <div className="mff-box" style={{ marginTop: '12px' }} data-testid="bank-example">
       <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginBottom: '8px' }}>
         <b>{e.area}/{e.task}</b>
-        <span style={S.chip(STATUS_COLOUR[e.status] || S.GREY)}>{e.status === 'unchecked' ? 'to review' : e.status}</span>
-        <span style={S.small}>example {e.id}</span>
-        <button type="button" style={{ ...S.button(S.GREY), marginLeft: 'auto' }} onClick={onClose}>Close</button>
+        <span className={S.chipClass(STATUS_COLOUR[e.status] || S.GREY)}>{e.status === 'unchecked' ? 'to review' : e.status}</span>
+        <span className="mff-meta">example {e.id}</span>
+        <button type="button" className={S.btn(S.GREY)} style={{ marginLeft: 'auto' }} onClick={onClose}>Close</button>
       </div>
-      {error && <div style={S.errorBanner}>{error}</div>}
-      {data.missing && <div style={S.warningBanner}>The files of this example are not on disc any more.</div>}
+      {error && <div className="mff-error">{error}</div>}
+      {data.missing && <div className="mff-warning">The files of this example are not on disc any more.</div>}
       <div style={{ display: 'flex', gap: '12px', flexWrap: 'wrap' }}>
         <Picture coreApi={coreApi} id={id} which="raw" label="Image (shown with its contrast stretched)" />
         <Picture coreApi={coreApi} id={id} which="marked" label={`Marked (${meta && meta.image.markedBy === 'source' ? 'by the source' : 'drawn from the label'})`} />
       </div>
       {meta && (
-        <table style={{ ...S.table, marginTop: '10px' }}>
+        <table className="mff-table" style={{ marginTop: '10px' }}>
           <tbody>
-            <tr><td style={S.td}>Label</td><td style={S.td}>{labelText(meta.label)}{meta.label.values ? ` (${valuesText(meta.label.values)})` : ''}{meta.label.confidence !== undefined ? `, confidence ${meta.label.confidence}` : ''}</td></tr>
-            <tr><td style={S.td}>Labelled by</td><td style={S.td}>{LABELLED[meta.labelledBy]}{meta.autoLabel ? `; the automatic answer was: ${labelText(meta.autoLabel)}${meta.autoLabel.values ? ` (${valuesText(meta.autoLabel.values)})` : ''}` : ''}</td></tr>
-            <tr><td style={S.td}>Source</td><td style={S.td}>{meta.source.app}{meta.source.version ? ` ${meta.source.version}` : ''}{meta.source.via === 'nucleo' ? ', through Nucleo' : ''}</td></tr>
-            <tr><td style={S.td}>Instrument</td><td style={S.td}>{flatText(meta.instrument) || '-'}</td></tr>
-            <tr><td style={S.td}>Taken</td><td style={S.td}>{dayText(meta.date)}, session <code>{meta.session}</code></td></tr>
-            <tr><td style={S.td}>Settings</td><td style={S.td}>{flatText(meta.acquisition) || '-'}</td></tr>
-            <tr><td style={S.td}>Image</td><td style={S.td}>{meta.image.raw.file}, {meta.image.raw.width} x {meta.image.raw.height}, {meta.image.raw.channels} channel{meta.image.raw.channels === 1 ? '' : 's'}, {meta.image.raw.dtype}, {size(meta.image.raw.bytes)}{meta.image.blankedAreas ? `; ${meta.image.blankedAreas} area${meta.image.blankedAreas === 1 ? '' : 's'} blanked` : ''}</td></tr>
-            {e.stripped.length > 0 && <tr><td style={S.td}>Left out on arrival</td><td style={S.td}>{e.stripped.join('; ')}</td></tr>}
+            <tr><td>Label</td><td>{labelText(meta.label)}{meta.label.values ? ` (${valuesText(meta.label.values)})` : ''}{meta.label.confidence !== undefined ? `, confidence ${meta.label.confidence}` : ''}</td></tr>
+            <tr><td>Labelled by</td><td>{LABELLED[meta.labelledBy]}{meta.autoLabel ? `; the automatic answer was: ${labelText(meta.autoLabel)}${meta.autoLabel.values ? ` (${valuesText(meta.autoLabel.values)})` : ''}` : ''}</td></tr>
+            <tr><td>Source</td><td>{meta.source.app}{meta.source.version ? ` ${meta.source.version}` : ''}{meta.source.via === 'nucleo' ? ', through Nucleo' : ''}</td></tr>
+            <tr><td>Instrument</td><td>{flatText(meta.instrument) || '-'}</td></tr>
+            <tr><td>Taken</td><td>{dayText(meta.date)}, session <code>{meta.session}</code></td></tr>
+            <tr><td>Settings</td><td>{flatText(meta.acquisition) || '-'}</td></tr>
+            <tr><td>Image</td><td>{meta.image.raw.file}, {meta.image.raw.width} x {meta.image.raw.height}, {meta.image.raw.channels} channel{meta.image.raw.channels === 1 ? '' : 's'}, {meta.image.raw.dtype}, {size(meta.image.raw.bytes)}{meta.image.blankedAreas ? `; ${meta.image.blankedAreas} area${meta.image.blankedAreas === 1 ? '' : 's'} blanked` : ''}</td></tr>
+            {e.stripped.length > 0 && <tr><td>Left out on arrival</td><td>{e.stripped.join('; ')}</td></tr>}
           </tbody>
         </table>
       )}
       <div style={{ display: 'flex', gap: '8px', alignItems: 'center', marginTop: '10px', flexWrap: 'wrap' }}>
-        <input style={{ ...S.field, flex: '1 1 240px' }} aria-label="Review note" placeholder="Note (optional, kept in MFF only)" maxLength={500} value={note} onChange={ev => setNote(ev.target.value)} />
-        <button type="button" disabled={busy} style={S.button(S.GREEN, busy)} onClick={() => decide('accepted')}>Accept</button>
-        <button type="button" disabled={busy} style={S.button(S.RED, busy)} onClick={() => decide('rejected')}>Reject</button>
-        {e.status !== 'unchecked' && <button type="button" disabled={busy} style={S.button(S.GREY, busy)} onClick={() => decide('unchecked')}>Back to review</button>}
+        <input className="mff-input" style={{ flex: '1 1 240px' }} aria-label="Review note" placeholder="Note (optional, kept in MFF only)" maxLength={500} value={note} onChange={ev => setNote(ev.target.value)} />
+        <button type="button" disabled={busy} className={S.btn(S.GREEN)} onClick={() => decide('accepted')}>Accept</button>
+        <button type="button" disabled={busy} className={S.btn(S.RED)} onClick={() => decide('rejected')}>Reject</button>
+        {e.status !== 'unchecked' && <button type="button" disabled={busy} className={S.btn(S.GREY)} onClick={() => decide('unchecked')}>Back to review</button>}
       </div>
     </div>
   );
@@ -289,31 +289,31 @@ function Datasets({ coreApi, summary }) {
   const n = v => ({ value: r => r[v], type: 'number' });
   return (
     <div>
-      <p style={S.paragraph}>
+      <p className="mff-muted">
         A dataset version is a frozen copy of the accepted examples of one task (and, if you tick the box, the automatic labels nobody has reviewed yet; rejected
         examples never go in), numbered v1, v2, ..., split into training, validation and test sets by session
         (all examples of one session go to the same set). Points and boxes are written in COCO format, classes as one folder per class, values as JSON lines.
         A version never changes: make a new one when more examples are accepted.
       </p>
       <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px', alignItems: 'center', marginBottom: '10px' }}>
-        <select style={S.field} aria-label="Task" value={pick} onChange={e => setForm(f => ({ ...f, pick: e.target.value }))}>
+        <select className="mff-input" aria-label="Task" value={pick} onChange={e => setForm(f => ({ ...f, pick: e.target.value }))}>
           <option value="">{includeAuto ? 'Choose a task with accepted or unreviewed automatic examples' : 'Choose a task with accepted examples'}</option>
           {ready.map(t => <option key={`${t.area}/${t.task}`} value={`${t.area}/${t.task}`}>{t.area}/{t.task} ({t.accepted} accepted{includeAuto ? `, ${t.uncheckedAuto || 0} unreviewed automatic` : ''})</option>)}
         </select>
-        <select style={S.field} aria-label="Label kind" value={form.kind} onChange={e => setForm(f => ({ ...f, kind: e.target.value }))}>
+        <select className="mff-input" aria-label="Label kind" value={form.kind} onChange={e => setForm(f => ({ ...f, kind: e.target.value }))}>
           <option value="">Label kind: the task's own</option>
           {['points', 'boxes', 'classes', 'values'].map(k => <option key={k} value={k}>{k}</option>)}
         </select>
-        <input style={{ ...S.field, flex: '1 1 200px' }} aria-label="Note" placeholder="Note (optional)" maxLength={500} value={form.note} onChange={e => setForm(f => ({ ...f, note: e.target.value }))} />
+        <input className="mff-input" style={{ flex: '1 1 200px' }} aria-label="Note" placeholder="Note (optional)" maxLength={500} value={form.note} onChange={e => setForm(f => ({ ...f, note: e.target.value }))} />
         <label style={{ display: 'flex', alignItems: 'center', gap: '4px' }}>
           <input type="checkbox" checked={includeAuto} onChange={e => setForm(f => ({ ...f, includeAuto: e.target.checked }))} />
           Include unreviewed automatic labels
         </label>
-        <button type="button" disabled={!pick || busy} style={S.button(S.BLUE, !pick || busy)} onClick={make}>{busy ? 'Making...' : 'Make a new version'}</button>
+        <button type="button" disabled={!pick || busy} className={S.btn(S.BLUE)} onClick={make}>{busy ? 'Making...' : 'Make a new version'}</button>
       </div>
-      {error && <div style={S.errorBanner}>{error}</div>}
-      {made && <div style={S.successBanner}>{made.area}/{made.task} v{made.version} made: {made.examples} examples{made.unreviewedAuto ? `, of which ${made.unreviewedAuto} unreviewed automatic` : ''} ({made.train} training, {made.val} validation, {made.test} test), in <code>{made.folder}</code>.</div>}
-      {!rows ? <div style={S.loading}>Loading...</div> : rows.length ? (
+      {error && <div className="mff-error">{error}</div>}
+      {made && <div className="mff-ok">{made.area}/{made.task} v{made.version} made: {made.examples} examples{made.unreviewedAuto ? `, of which ${made.unreviewedAuto} unreviewed automatic` : ''} ({made.train} training, {made.val} validation, {made.test} test), in <code>{made.folder}</code>.</div>}
+      {!rows ? <div className="mff-loading">Loading...</div> : rows.length ? (
         <SortedTable
           coreApi={coreApi}
           rows={rows}
@@ -327,14 +327,14 @@ function Datasets({ coreApi, summary }) {
           rowKey={r => r.id}
           renderRow={r => (
             <tr>
-              <td style={S.td}>{formatDateTime(r.created_at)}</td><td style={S.td}>{r.area}/{r.task}</td><td style={S.td}>v{r.version}</td><td style={S.td}>{r.kind}</td>
-              <td style={S.td}>{r.format === 'coco' ? 'COCO' : r.format === 'classes' ? 'folder per class' : 'JSON lines'}</td><td style={S.td}>{r.examples}</td><td style={S.td}>{r.unreviewed_auto || 0}</td><td style={S.td}>{r.sessions}</td>
-              <td style={S.td}>{r.train}</td><td style={S.td}>{r.val}</td><td style={S.td}>{r.test}</td><td style={S.td}>{r.note || ''}</td>
+              <td>{formatDateTime(r.created_at)}</td><td>{r.area}/{r.task}</td><td>v{r.version}</td><td>{r.kind}</td>
+              <td>{r.format === 'coco' ? 'COCO' : r.format === 'classes' ? 'folder per class' : 'JSON lines'}</td><td>{r.examples}</td><td>{r.unreviewed_auto || 0}</td><td>{r.sessions}</td>
+              <td>{r.train}</td><td>{r.val}</td><td>{r.test}</td><td>{r.note || ''}</td>
             </tr>
           )}
         />
-      ) : <div style={S.empty}>No dataset versions yet.</div>}
-      {summary && <div style={{ ...S.small, marginTop: '8px' }}>Dataset versions are in <code>{summary.root}/_datasets/&lt;area&gt;/&lt;task&gt;/v&lt;N&gt;</code>.</div>}
+      ) : <div className="mff-empty">No dataset versions yet.</div>}
+      {summary && <div className="mff-meta" style={{ marginTop: '8px' }}>Dataset versions are in <code>{summary.root}/_datasets/&lt;area&gt;/&lt;task&gt;/v&lt;N&gt;</code>.</div>}
     </div>
   );
 }

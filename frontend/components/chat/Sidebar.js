@@ -31,7 +31,7 @@ function Row({ chat, selected, onSelect, onRename, onDelete }) {
   if (name !== null) {
     return (
       <input
-        className={css.renameInput}
+        className={"mff-input mff-input-block"}
         value={name}
         autoFocus
         maxLength={120}
@@ -48,7 +48,7 @@ function Row({ chat, selected, onSelect, onRename, onDelete }) {
   return (
     <div className={`${css.row} ${selected ? css.rowSelected : ''}`} onMouseLeave={() => setMenu(false)}>
       <button type="button" className={css.rowTitle} title={chat.title} onClick={() => onSelect(chat.id)}>
-        {chat.title}{chat.answering && <span className={css.muted}> · answering</span>}
+        {chat.title}{chat.answering && <span className="mff-muted"> · answering</span>}
         {chat.snippet && <span className={css.snippet}>{chat.snippet}</span>}
       </button>
       <button type="button" className={css.rowMenuButton} aria-label={`Options for ${chat.title}`} onClick={() => setMenu(m => !m)}>…</button>
@@ -71,14 +71,14 @@ function Sidebar({ coreApi, chats, trash, trashDays, selected, search, setSearch
   return (
     <div className={css.sidebar}>
       <div className={css.sidebarTop}>
-        <button type="button" className={css.primary} onClick={onNew}>New chat</button>
-        <button type="button" className={css.secondary} title="Hide the list" aria-label="Hide the list of chats" onClick={onCollapse}>‹</button>
+        <button type="button" className="mff-btn mff-btn-primary" onClick={onNew}>New chat</button>
+        <button type="button" className="mff-btn" title="Hide the list" aria-label="Hide the list of chats" onClick={onCollapse}>‹</button>
       </div>
-      <input className={css.search} type="search" placeholder="Search chats" aria-label="Search chats" value={search} onChange={e => setSearch(e.target.value)} />
+      <input className={`mff-input ${css.search}`} type="search" placeholder="Search chats" aria-label="Search chats" value={search} onChange={e => setSearch(e.target.value)} />
       <div className={css.list}>
         {chats === null && <div className={css.centre}>Loading...</div>}
-        {chats && search.trim() && (chats.length ? rows(chats) : <div className={css.muted}>Nothing found.</div>)}
-        {chats && !search.trim() && !chats.length && <div className={css.muted}>No chats yet.</div>}
+        {chats && search.trim() && (chats.length ? rows(chats) : <div className="mff-muted">Nothing found.</div>)}
+        {chats && !search.trim() && !chats.length && <div className="mff-muted">No chats yet.</div>}
         {chats && !search.trim() && GROUPS.map((g) => {
           const list = chats.filter(c => groupOf(c.updatedAt) === g.key);
           if (!list.length) return null;
@@ -96,11 +96,11 @@ function Sidebar({ coreApi, chats, trash, trashDays, selected, search, setSearch
             <button type="button" className={css.groupTitle} aria-expanded={open.trash} onClick={() => toggle('trash')}>
               {open.trash ? '▾' : '▸'} Deleted ({trash.length})
             </button>
-            {open.trash && <div className={css.muted}>Removed for good {trashDays} days after deletion. <HelpTip tab="ai" tipKey="deleted_chats" anchor="chat-list" /></div>}
+            {open.trash && <div className="mff-muted">Removed for good {trashDays} days after deletion. <HelpTip tab="ai" tipKey="deleted_chats" anchor="chat-list" /></div>}
             {open.trash && trash.map(c => (
               <div key={c.id} className={css.row}>
                 <span className={css.rowTitle} title={c.title}>{c.title}</span>
-                <button type="button" className={css.linkButton} onClick={() => onRestore(c)}>Restore</button>
+                <button type="button" className="mff-btn mff-btn-link" onClick={() => onRestore(c)}>Restore</button>
               </div>
             ))}
           </div>

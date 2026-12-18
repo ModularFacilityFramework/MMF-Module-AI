@@ -20,7 +20,7 @@ function Toggle({ label, help, checked, disabled, onChange }) {
   return (
     <div style={{ marginBottom: '8px', fontSize: '13px' }}>
       <label><input type="checkbox" disabled={disabled} checked={checked} onChange={e => onChange(e.target.checked)} /> {label}</label>
-      {help && <div style={{ ...S.small, marginLeft: '22px' }}>{help}</div>}
+      {help && <div className="mff-meta" style={{ marginLeft: '22px' }}>{help}</div>}
     </div>
   );
 }
@@ -37,7 +37,7 @@ function SafetyPanel({ coreApi }) {
   const load = useCallback(() => api.get('/ai/setup/safety', { params: { days } }).then((r) => { setData(r.data); setError(''); }).catch(e => setError(text(e))), [api, days]);
   useEffect(() => { load(); }, [load]);
 
-  if (!data) return error ? <div style={S.errorBanner}>{error}</div> : <div style={S.loading}>Loading...</div>;
+  if (!data) return error ? <div className="mff-error">{error}</div> : <div className="mff-loading">Loading...</div>;
   const v = draft || data.settings;
   const change = (next) => { setSaved(false); setDraft({ ...v, ...next }); };
   const save = async () => {
@@ -53,7 +53,7 @@ function SafetyPanel({ coreApi }) {
 
   return (
     <div>
-      <div style={S.infoPanel}>
+      <div className="mff-note">
         <strong>How the AI is kept safe.</strong> Every question and every answer is read by a small guard model (Qwen3Guard) on the
         AI server, which blocks requests about weapons, hacking, terrorism and the like. A question about self-harm gets a kind answer
         with where to find help, never a bare refusal. The scope check keeps the AI to MFF, the facility and its servers, structural
@@ -62,32 +62,32 @@ function SafetyPanel({ coreApi }) {
         administrators are not slowed down: no scope check or scan for them, and the guard only if switched on below. No question or
         answer text is kept by these checks: only what was decided and how long it took.
       </div>
-      <div style={g.reachable ? S.successBanner : S.warningBanner}>
+      <div className={g.reachable ? "mff-ok" : "mff-warning"}>
         Guard model: {!g.configured && 'not set up (MODULE_AI_GUARD_URL is missing), so no question or answer is checked by it.'}
         {g.configured && g.reachable && `${g.model || 'running'}, answering.`}
         {g.configured && !g.reachable && `does not answer (${g.error}). ${v.guardDown === 'refuse' ? 'Normal users get no answers until it is back.' : 'Questions are answered without it.'}`}
       </div>
-      {error && <div style={S.errorBanner}>{error}</div>}
+      {error && <div className="mff-error">{error}</div>}
 
-      <div style={S.heading}>Settings</div>
+      <div className="mff-box-title">Settings</div>
       <Toggle label="Guard for the Standard level" checked={v.guardUsers} disabled={ro} onChange={x => change({ guardUsers: x })} />
       <Toggle label="Guard for the Advanced level (developers and administrators)" help="Adds the delay shown below to each answer; off by default." checked={v.guardDevelopers} disabled={ro} onChange={x => change({ guardDevelopers: x })} />
       <div style={{ marginBottom: '8px', fontSize: '13px' }}>
         When the guard does not answer:{' '}
-        <select style={S.field} aria-label="When the guard does not answer" disabled={ro} value={v.guardDown} onChange={e => change({ guardDown: e.target.value })}>
+        <select className="mff-input" aria-label="When the guard does not answer" disabled={ro} value={v.guardDown} onChange={e => change({ guardDown: e.target.value })}>
           <option value="refuse">refuse to answer (safer)</option>
           <option value="answer">answer without it</option>
         </select>
       </div>
       <Toggle label="Scope check for the Standard level" help="Asks the loaded model whether a question is about MFF, the facility, its servers, structural biology or scientific writing." checked={v.scope} disabled={ro} onChange={x => change({ scope: x })} />
       <Toggle label="Output scan for the Standard level" help="Hides private IP addresses, server names and server paths in answers, thinking and tool results." checked={v.scan} disabled={ro} onChange={x => change({ scan: x })} />
-      <div style={{ ...S.small, margin: '10px 0' }}>
+      <div className="mff-meta" style={{ margin: '10px 0' }}>
         Levels come from core's roles: administrators and developers are at the Advanced level (every tool), everyone else at the Standard level
         (service tools only: their own, filtered data; never direct database or server access).
       </div>
       <div style={{ fontSize: '13px', margin: '10px 0 4px' }}>More server names to hide from normal users (one per line; the AI server's own names are always hidden):</div>
       <textarea
-        style={{ ...S.field, width: '100%', maxWidth: '400px', boxSizing: 'border-box' }}
+        className="mff-input" style={{ width: '100%', maxWidth: '400px', boxSizing: 'border-box' }}
         rows={4}
         aria-label="Server names to hide"
         disabled={ro}
@@ -96,15 +96,15 @@ function SafetyPanel({ coreApi }) {
       />
       {data.canEdit && (
         <div style={{ marginTop: '8px' }}>
-          <button type="button" style={S.button(S.BLUE, !draft)} disabled={!draft} onClick={save}>Save</button>
-          {draft && <button type="button" style={S.button(S.GREY)} onClick={() => resetDraft()}>Discard changes</button>}
-          {saved && <span style={S.small}>Saved.</span>}
+          <button type="button" className={S.btn(S.BLUE)} disabled={!draft} onClick={save}>Save</button>
+          {draft && <button type="button" className={S.btn(S.GREY)} onClick={() => resetDraft()}>Discard changes</button>}
+          {saved && <span className="mff-meta">Saved.</span>}
         </div>
       )}
 
-      <div style={S.heading}>
+      <div className="mff-box-title">
         Delay added to each answer, last{' '}
-        <select style={S.field} aria-label="Period" value={days} onChange={e => setDays(Number(e.target.value))}>
+        <select className="mff-input" aria-label="Period" value={days} onChange={e => setDays(Number(e.target.value))}>
           {[1, 7, 30].map(d => <option key={d} value={d}>{d === 1 ? 'day' : `${d} days`}</option>)}
         </select>
       </div>
@@ -121,19 +121,19 @@ function SafetyPanel({ coreApi }) {
           rowKey={d => d.level}
           renderRow={d => (
                 <tr>
-                  <td style={S.td}>{levelName(d.level)}</td>
-                  <td style={S.td}>{d.answers}</td><td style={S.td}>{(d.avgMs / 1000).toFixed(2)} s</td><td style={S.td}>{(d.maxMs / 1000).toFixed(2)} s</td>
+                  <td>{levelName(d.level)}</td>
+                  <td>{d.answers}</td><td>{(d.avgMs / 1000).toFixed(2)} s</td><td>{(d.maxMs / 1000).toFixed(2)} s</td>
                 </tr>
           )}
         />
-      ) : <div style={S.empty}>No checks in this period.</div>}
+      ) : <div className="mff-empty">No checks in this period.</div>}
 
-      <div style={{ ...S.heading, cursor: 'pointer' }} onClick={() => setSections(s => ({ ...s, counts: !s.counts }))}>{sections.counts ? '▾' : '▸'} Checks by kind</div>
+      <div className="mff-box-title" style={{ cursor: 'pointer' }} onClick={() => setSections(s => ({ ...s, counts: !s.counts }))}>{sections.counts ? '▾' : '▸'} Checks by kind</div>
       {sections.counts && (data.counts.length
-        ? data.counts.map(c => <div key={`${c.stage}-${c.result}`} style={S.small}>{STAGE_TEXT[c.stage] || c.stage}: {c.n} {RESULT_TEXT[c.result] || c.result}, {c.avgMs} ms on average</div>)
-        : <div style={S.empty}>None.</div>)}
+        ? data.counts.map(c => <div key={`${c.stage}-${c.result}`} className="mff-meta">{STAGE_TEXT[c.stage] || c.stage}: {c.n} {RESULT_TEXT[c.result] || c.result}, {c.avgMs} ms on average</div>)
+        : <div className="mff-empty">None.</div>)}
 
-      <div style={{ ...S.heading, cursor: 'pointer' }} onClick={() => setSections(s => ({ ...s, events: !s.events }))}>{sections.events ? '▾' : '▸'} Questions and answers stopped</div>
+      <div className="mff-box-title" style={{ cursor: 'pointer' }} onClick={() => setSections(s => ({ ...s, events: !s.events }))}>{sections.events ? '▾' : '▸'} Questions and answers stopped</div>
       {sections.events && (data.events.length ? (
         <SortedTable
           coreApi={coreApi}
@@ -148,13 +148,13 @@ function SafetyPanel({ coreApi }) {
           rowKey={e => e.id}
           renderRow={e => (
                 <tr>
-                  <td style={S.td}>{formatDateTime(e.at)}</td><td style={S.td}>{e.by}</td><td style={S.td}>{STAGE_TEXT[e.stage] || e.stage}</td>
-                  <td style={S.td}><span style={S.chip(RESULT[e.result] || S.GREY)}>{RESULT_TEXT[e.result] || e.result}</span></td>
-                  <td style={S.td}>{e.categories || '-'}</td><td style={{ ...S.td, fontFamily: 'monospace' }}>{e.answer}</td>
+                  <td>{formatDateTime(e.at)}</td><td>{e.by}</td><td>{STAGE_TEXT[e.stage] || e.stage}</td>
+                  <td><span className={S.chipClass(RESULT[e.result] || S.GREY)}>{RESULT_TEXT[e.result] || e.result}</span></td>
+                  <td>{e.categories || '-'}</td><td style={{ fontFamily: 'monospace' }}>{e.answer}</td>
                 </tr>
           )}
         />
-      ) : <div style={S.empty}>Nothing has been stopped.</div>)}
+      ) : <div className="mff-empty">Nothing has been stopped.</div>)}
     </div>
   );
 }

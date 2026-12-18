@@ -76,36 +76,36 @@ function TrainingTab({ coreApi }) {
     return () => clearTimeout(t);
   }, [typed, filter.marked_by, filter.subjectValue, setFilter]);
 
-  if (error && !status) return <div style={S.errorBanner}>{error}</div>;
-  if (!status) return <div style={S.loading}>Loading...</div>;
-  if (!status.connected) return <div style={S.warningBanner} data-testid="training-not-connected">{status.error}</div>;
-  if (!rows) return <div style={S.loading}>Loading...</div>;
+  if (error && !status) return <div className="mff-error">{error}</div>;
+  if (!status) return <div className="mff-loading">Loading...</div>;
+  if (!status.connected) return <div className="mff-warning" data-testid="training-not-connected">{status.error}</div>;
+  if (!rows) return <div className="mff-loading">Loading...</div>;
   const caseLabel = k => caseInfo(status.cases, k).label;
   const set = (k, v) => setFilter(f => ({ ...f, [k]: v }));
   const filtered = Object.values(filter).some(Boolean);
 
   return (
     <div>
-      <p style={S.paragraph}>
+      <p className="mff-muted">
         Images marked by people and instruments, kept by Nucleo for training and testing the AI. Check each record: validate it, correct it, or reject it.
         Records are never deleted.
       </p>
-      {error && <div style={S.errorBanner}>{error}</div>}
+      {error && <div className="mff-error">{error}</div>}
       <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px', alignItems: 'center', marginBottom: '10px' }}>
-        <select style={S.field} aria-label="Case" value={filter.case} onChange={e => set('case', e.target.value)}>
+        <select className="mff-input" aria-label="Case" value={filter.case} onChange={e => set('case', e.target.value)}>
           <option value="">All cases</option>
           {status.cases.map(c => { const i = caseInfo(status.cases, c); return <option key={i.key} value={i.key}>{i.label}</option>; })}
         </select>
-        <select style={S.field} aria-label="Status" value={filter.status} onChange={e => set('status', e.target.value)}>
+        <select className="mff-input" aria-label="Status" value={filter.status} onChange={e => set('status', e.target.value)}>
           <option value="">Any status</option>
           {STATUSES.map(s => <option key={s} value={s}>{s}</option>)}
         </select>
-        <input style={{ ...S.field, width: '120px' }} aria-label="App" placeholder="App" value={filter.app} onChange={e => set('app', e.target.value.trim())} />
-        <input style={{ ...S.field, width: '140px' }} aria-label="Marked by" placeholder="Marked by" value={typed.marked_by} onChange={e => setTyped(t => ({ ...t, marked_by: e.target.value }))} />
-        <input style={{ ...S.field, width: '110px' }} aria-label="Subject field" placeholder="Subject field" value={filter.subjectKey} onChange={e => set('subjectKey', e.target.value.trim())} />
-        <input style={{ ...S.field, width: '140px' }} aria-label="Subject value" placeholder="value" value={typed.subjectValue} onChange={e => setTyped(t => ({ ...t, subjectValue: e.target.value }))} />
-        {filtered && <button type="button" style={S.button(S.GREY)} onClick={() => { setTyped({ marked_by: '', subjectValue: '' }); setFilter(FILTER); }}>Clear</button>}
-        <span style={S.small}>{rows.length} record{rows.length === 1 ? '' : 's'} shown{next ? ', more available' : ''}</span>
+        <input className="mff-input" style={{ width: '120px' }} aria-label="App" placeholder="App" value={filter.app} onChange={e => set('app', e.target.value.trim())} />
+        <input className="mff-input" style={{ width: '140px' }} aria-label="Marked by" placeholder="Marked by" value={typed.marked_by} onChange={e => setTyped(t => ({ ...t, marked_by: e.target.value }))} />
+        <input className="mff-input" style={{ width: '110px' }} aria-label="Subject field" placeholder="Subject field" value={filter.subjectKey} onChange={e => set('subjectKey', e.target.value.trim())} />
+        <input className="mff-input" style={{ width: '140px' }} aria-label="Subject value" placeholder="value" value={typed.subjectValue} onChange={e => setTyped(t => ({ ...t, subjectValue: e.target.value }))} />
+        {filtered && <button type="button" className={S.btn(S.GREY)} onClick={() => { setTyped({ marked_by: '', subjectValue: '' }); setFilter(FILTER); }}>Clear</button>}
+        <span className="mff-meta">{rows.length} record{rows.length === 1 ? '' : 's'} shown{next ? ', more available' : ''}</span>
         <HelpIcon page="training" anchor="training-find" label="Finding records" />
       </div>
 
@@ -127,16 +127,16 @@ function TrainingTab({ coreApi }) {
           rowKey={r => r.id}
           renderRow={r => (
             <tr onClick={() => setSelected(r.id)} style={{ cursor: 'pointer', backgroundColor: r.id === selected ? S.tint(S.C.brand) : undefined }}>
-              <td style={S.td}>{formatDateTime(r.updated)}</td><td style={S.td}>{caseLabel(r.case)}{r.complete === false ? ' (in progress)' : ''}</td>
-              <td style={S.td}>{subjectText(r) || r.key || '-'}</td><td style={S.td}>{appOf(r) || '-'}</td>
-              <td style={S.td}>{r.marked_by || '-'}</td><td style={S.td}>{countOf(r, 'images', 'image_count') ?? '-'}</td>
-              <td style={S.td}>{countOf(r, 'marks', 'mark_count') ?? '-'}</td><td style={S.td}>{r.score ?? '-'}</td><td style={S.td}>{r.class || '-'}</td>
-              <td style={S.td}><span style={S.chip(STATUS_COLOUR[statusOf(r)] || S.GREY)}>{statusOf(r)}</span></td>
+              <td>{formatDateTime(r.updated)}</td><td>{caseLabel(r.case)}{r.complete === false ? ' (in progress)' : ''}</td>
+              <td>{subjectText(r) || r.key || '-'}</td><td>{appOf(r) || '-'}</td>
+              <td>{r.marked_by || '-'}</td><td>{countOf(r, 'images', 'image_count') ?? '-'}</td>
+              <td>{countOf(r, 'marks', 'mark_count') ?? '-'}</td><td>{r.score ?? '-'}</td><td>{r.class || '-'}</td>
+              <td><span className={S.chipClass(STATUS_COLOUR[statusOf(r)] || S.GREY)}>{statusOf(r)}</span></td>
             </tr>
           )}
         />
-      ) : <div style={S.empty}>No records{filtered ? ' match this filter' : ' yet: they arrive from CrystalEye, Scouteum, TemControl and cremp through Nucleo'}.</div>}
-      {next && <button type="button" style={{ ...S.button(S.BLUE), marginTop: '8px' }} onClick={more}>Show more</button>}
+      ) : <div className="mff-empty">No records{filtered ? ' match this filter' : ' yet: they arrive from CrystalEye, Scouteum, TemControl and cremp through Nucleo'}.</div>}
+      {next && <button type="button" className={S.btn(S.BLUE)} style={{ marginTop: '8px' }} onClick={more}>Show more</button>}
 
       {selected && (
         <TrainingRecord

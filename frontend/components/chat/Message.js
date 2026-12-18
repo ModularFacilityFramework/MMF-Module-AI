@@ -30,7 +30,7 @@ function CopyButton({ text }) {
       setTimeout(() => setCopied(false), 1500);
     }
   };
-  return <button type="button" className={css.linkButton} onClick={onClick}>{copied ? 'Copied' : 'Copy'}</button>;
+  return <button type="button" className="mff-btn mff-btn-link" onClick={onClick}>{copied ? 'Copied' : 'Copy'}</button>;
 }
 
 // An image the AI made (a chart): shown in the answer, loaded with the
@@ -47,8 +47,8 @@ function AnswerImage({ file, loadImage }) {
 
 function FileChip({ file, title, onDownload }) {
   return (
-    <button type="button" className={css.chip} title={title} onClick={() => onDownload(file)}>
-      {file.kind === 'image' ? '🖼️' : '📄'} {file.name} <span className={css.muted}>{fileSize(file.bytes)}</span>
+    <button type="button" className="mff-chip mff-chip-outline" title={title} onClick={() => onDownload(file)}>
+      {file.kind === 'image' ? '🖼️' : '📄'} {file.name} <span className="mff-muted">{fileSize(file.bytes)}</span>
     </button>
   );
 }
@@ -65,17 +65,17 @@ export function Question({ message, canEdit, onEdit, onDownload, draft = null, s
             </div>
           )}
           <div className={css.messageTools}>
-            {message.at && <span className={css.muted} title={`${formatDate(message.at)} ${formatTime(message.at, { seconds: true })}`} data-testid="message-time">{when(message.at)}</span>}
+            {message.at && <span className="mff-muted" title={`${formatDate(message.at)} ${formatTime(message.at, { seconds: true })}`} data-testid="message-time">{when(message.at)}</span>}
             <CopyButton text={message.text} />
-            {canEdit && <button type="button" className={css.linkButton} onClick={() => setDraft(message.text)}>Edit</button>}
+            {canEdit && <button type="button" className="mff-btn mff-btn-link" onClick={() => setDraft(message.text)}>Edit</button>}
           </div>
         </>
       ) : (
         <div>
-          <textarea className={css.editArea} value={draft} autoFocus rows={Math.min(10, draft.split('\n').length + 1)} onChange={e => setDraft(e.target.value)} />
+          <textarea className={`mff-input ${css.editArea}`} value={draft} autoFocus rows={Math.min(10, draft.split('\n').length + 1)} onChange={e => setDraft(e.target.value)} />
           <div className={css.messageTools}>
-            <button type="button" className={css.primary} onClick={async () => { if (await onEdit(message, draft)) setDraft(null); }}>Ask again</button>
-            <button type="button" className={css.secondary} onClick={() => setDraft(null)}>Cancel</button>
+            <button type="button" className="mff-btn mff-btn-primary" onClick={async () => { if (await onEdit(message, draft)) setDraft(null); }}>Ask again</button>
+            <button type="button" className="mff-btn" onClick={() => setDraft(null)}>Cancel</button>
           </div>
         </div>
       )}
@@ -141,7 +141,7 @@ export function Answer({ message, live, thinkingOpen, onToggleThinking, toolsOpe
           <Markdown text={message.content} id={message.id} />
         </Suspense>
       )}
-      {live && !message.content && !message.reasoning && <div className={css.muted}>{message.waiting || 'Reading your question…'} <Elapsed since={message.since} /></div>}
+      {live && !message.content && !message.reasoning && <div className="mff-muted">{message.waiting || 'Reading your question…'} <Elapsed since={message.since} /></div>}
       {live && message.content && <span className={css.cursor} />}
       {loadImage && (message.files || []).filter(f => f.kind === 'image').map(f => <AnswerImage key={`img-${f.id}`} file={f} loadImage={loadImage} />)}
       {message.files && message.files.length > 0 && (
@@ -150,26 +150,26 @@ export function Answer({ message, live, thinkingOpen, onToggleThinking, toolsOpe
         </div>
       )}
       {!live && Array.isArray(message.skills) && message.skills.length > 0 && (
-        <div className={css.muted} data-testid="skills-used">
+        <div className="mff-muted" data-testid="skills-used">
           Skill used: {message.skills.map((s, i) => (
-            <React.Fragment key={s}>{i ? ', ' : ''}<button type="button" className={css.linkButton} onClick={() => onOpenSkill && onOpenSkill(s)} title="Open this skill">{s}</button></React.Fragment>
+            <React.Fragment key={s}>{i ? ', ' : ''}<button type="button" className="mff-btn mff-btn-link" onClick={() => onOpenSkill && onOpenSkill(s)} title="Open this skill">{s}</button></React.Fragment>
           ))}
         </div>
       )}
       {!live && choices && choices.length > 0 && (
         <div className={css.choices} data-testid="answer-choices" role="group" aria-label="Answers you can click">
           {choices.map(c => <button key={c} type="button" className={css.choice} disabled={!onChoose} onClick={() => onChoose(c)}>{c}</button>)}
-          <span className={css.muted}>or write your own answer below</span>
+          <span className="mff-muted">or write your own answer below</span>
         </div>
       )}
-      {(message.notices || []).map(n => <div key={n} className={css.notice}>{n}</div>)}
-      {!live && ending && <div className={message.status === 'error' ? css.errorNote : css.notice}>{ending}</div>}
-      {message.unsaved && <div className={css.errorNote}>This answer is not saved. Copy it if you need it.</div>}
+      {(message.notices || []).map(n => <div key={n} className="mff-warning">{n}</div>)}
+      {!live && ending && <div className={message.status === 'error' ? "mff-error" : "mff-warning"}>{ending}</div>}
+      {message.unsaved && <div className="mff-error">This answer is not saved. Copy it if you need it.</div>}
       {!live && (
         <div className={css.messageTools}>
           {message.content && <CopyButton text={message.content} />}
-          {canRegenerate && <button type="button" className={css.linkButton} onClick={onRegenerate}>Answer again</button>}
-          <span className={css.muted}>
+          {canRegenerate && <button type="button" className="mff-btn mff-btn-link" onClick={onRegenerate}>Answer again</button>}
+          <span className="mff-muted">
             {[when(message.at), message.model, message.usage && `${message.usage.completion} tokens`, message.ms > 0 && seconds(message.ms)].filter(Boolean).join(' · ')}
           </span>
         </div>

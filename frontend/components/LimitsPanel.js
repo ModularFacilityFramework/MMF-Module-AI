@@ -17,7 +17,7 @@ function LimitsPanel({ coreApi }) {
   const load = useCallback(() => api.get('/ai/setup/limits').then(r => setData(r.data)).catch(e => setError(text(e))), [api]);
   useEffect(() => { load(); }, [load]);
 
-  if (!data) return error ? <div style={S.errorBanner}>{error}</div> : <div style={S.loading}>Loading...</div>;
+  if (!data) return error ? <div className="mff-error">{error}</div> : <div className="mff-loading">Loading...</div>;
 
   const shown = key => (key in draft ? (draft[key] === null ? data.defaults[key] : draft[key]) : data.values[key]);
   const invalid = (s) => {
@@ -42,7 +42,7 @@ function LimitsPanel({ coreApi }) {
 
   return (
     <div>
-      <p style={S.paragraph}>
+      <p className="mff-muted">
         Changes apply within a few seconds, without a restart. Answers already running keep the limits they started with.
         {!data.canEdit && ' Only administrators and developers can change them.'}
       </p>
@@ -60,12 +60,12 @@ function LimitsPanel({ coreApi }) {
         rowKey={s => s.key}
         renderRow={s => (
               <tr>
-                <td style={S.td}>{s.label}{s.help && <div style={S.small}>{s.help}</div>}</td>
-                <td style={S.td}>
+                <td>{s.label}{s.help && <div className="mff-meta">{s.help}</div>}</td>
+                <td>
                   <input
                     type="number"
                     aria-label={s.label}
-                    style={{ ...S.field, width: '100px', borderColor: invalid(s) ? S.RED : S.C.line, backgroundColor: s.key in draft ? S.tint(S.C.warn, 25) : S.C.surface }}
+                    className="mff-input" style={{ width: '100px', borderColor: invalid(s) ? S.RED : S.C.line, backgroundColor: s.key in draft ? S.tint(S.C.warn, 25) : S.C.surface }}
                     disabled={!data.canEdit}
                     min={s.min}
                     max={s.max}
@@ -73,23 +73,23 @@ function LimitsPanel({ coreApi }) {
                     onChange={e => set(s.key, e.target.value)}
                   /> {s.unit}
                 </td>
-                <td style={{ ...S.td, ...S.muted }}>{s.min.toLocaleString()} to {s.max.toLocaleString()}</td>
-                <td style={{ ...S.td, ...S.muted }}>{data.defaults[s.key].toLocaleString()}</td>
-                <td style={S.td}>
+                <td className="mff-muted">{s.min.toLocaleString()} to {s.max.toLocaleString()}</td>
+                <td className="mff-muted">{data.defaults[s.key].toLocaleString()}</td>
+                <td>
                   {data.canEdit && Number(shown(s.key)) !== data.defaults[s.key] && (
-                    <button type="button" style={S.button(S.GREY)} onClick={() => set(s.key, null)}>Reset to default</button>
+                    <button type="button" className={S.btn(S.GREY)} onClick={() => set(s.key, null)}>Reset to default</button>
                   )}
                 </td>
               </tr>
         )}
       />
-      {error && <div style={S.errorBanner}>{error}</div>}
+      {error && <div className="mff-error">{error}</div>}
       {data.canEdit && (
         <div style={{ marginTop: '12px' }}>
-          <button type="button" style={S.button(S.BLUE, !edited || bad.length > 0)} disabled={!edited || bad.length > 0} onClick={save}>Save</button>
-          {edited && <button type="button" style={S.button(S.GREY)} onClick={() => resetDraft()}>Discard changes</button>}
-          {bad.length > 0 && <span style={{ ...S.small, color: S.RED }}>Check: {bad.map(s => s.label).join(', ')}</span>}
-          {saved && <span style={S.small}>Saved.</span>}
+          <button type="button" className={S.btn(S.BLUE)} disabled={!edited || bad.length > 0} onClick={save}>Save</button>
+          {edited && <button type="button" className={S.btn(S.GREY)} onClick={() => resetDraft()}>Discard changes</button>}
+          {bad.length > 0 && <span className="mff-meta" style={{ color: S.RED }}>Check: {bad.map(s => s.label).join(', ')}</span>}
+          {saved && <span className="mff-meta">Saved.</span>}
         </div>
       )}
     </div>

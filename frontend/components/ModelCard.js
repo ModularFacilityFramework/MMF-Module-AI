@@ -31,8 +31,8 @@ const gib = mib => (mib === null || mib === undefined ? '-' : (mib / 1024).toFix
 function Row({ label, children }) {
   return (
     <tr>
-      <td style={{ ...S.td, width: '35%', color: S.C.inkMuted }}>{label}</td>
-      <td style={S.td}>{children}</td>
+      <td style={{ width: '35%', color: S.C.inkMuted }}>{label}</td>
+      <td>{children}</td>
     </tr>
   );
 }
@@ -76,8 +76,8 @@ function ModelCard({ coreApi }) {
 
   const toggle = key => setOpen(prev => ({ ...(isOpenState(prev) ? prev : {}), [key]: !(prev && prev[key]) }));
 
-  if (!data && error) return <div style={S.errorBanner}>{error}</div>;
-  if (!data) return <div style={S.loading}>Loading...</div>;
+  if (!data && error) return <div className="mff-error">{error}</div>;
+  if (!data) return <div className="mff-loading">Loading...</div>;
 
   const chip = STATE_CHIP[data.state] || { color: S.GREY, text: data.state };
   const m = data.vllm && data.vllm.metrics;
@@ -87,7 +87,7 @@ function ModelCard({ coreApi }) {
     <div>
       <div style={{ display: 'flex', alignItems: 'center', marginBottom: '10px' }}>
         <div style={{ flex: 1, fontSize: '15px' }}>
-          <span style={S.chip(chip.color)}>{chip.text}</span>{' '}
+          <span className={S.chipClass(chip.color)}>{chip.text}</span>{' '}
           <strong>{data.model ? data.model.label : (data.keyword || 'No model')}</strong>
           {data.variantLabel && <span> · {data.variantLabel}</span>}
           {data.keyword && <span style={{ color: S.C.inkMuted, fontSize: '12px' }}> ({data.controllerKeyword || data.keyword})</span>}
@@ -96,26 +96,26 @@ function ModelCard({ coreApi }) {
           checked {formatTime(data.checkedAt, { seconds: true })}
         </span>
         <button
-          style={S.button(S.GREY, busy)}
+          className={S.btn(S.GREY)}
           onClick={() => load(true)}
           disabled={busy}
         >
           {busy ? 'Checking...' : 'Refresh'}
         </button>
       </div>
-      {data.message && <div style={S.warningBanner}>{data.message}</div>}
+      {data.message && <div className="mff-warning">{data.message}</div>}
       {data.changedOutside && (
-        <div style={S.warningBanner}>The model was changed outside MFF (directly on the AI server, or by a restart).</div>
+        <div className="mff-warning">The model was changed outside MFF (directly on the AI server, or by a restart).</div>
       )}
-      {error && <div style={S.errorBanner}>Last refresh failed: {error}</div>}
-      {data.controllerError && <div style={S.warningBanner}>The model switcher on the AI server could not be reached: {data.controllerError}</div>}
-      {data.vllm && !data.vllm.reachable && <div style={S.warningBanner}>The AI server does not answer: {data.vllm.error}</div>}
+      {error && <div className="mff-error">Last refresh failed: {error}</div>}
+      {data.controllerError && <div className="mff-warning">The model switcher on the AI server could not be reached: {data.controllerError}</div>}
+      {data.vllm && !data.vllm.reachable && <div className="mff-warning">The AI server does not answer: {data.vllm.error}</div>}
 
       <SwitchPanel coreApi={coreApi} loaded={data.controllerKeyword || data.keyword} onFinished={() => load(true)} />
 
       <Section title="Loaded model" open={open.details} onToggle={() => toggle('details')}>
-        <div style={S.tableWrapper}>
-          <table style={S.table}>
+        <div className="mff-table-wrap">
+          <table className="mff-table">
             <tbody>
               <Row label="What it can do">
                 {data.model && data.model.capabilities.length
@@ -156,15 +156,15 @@ function ModelCard({ coreApi }) {
           rowKey={c => c.keyword}
           renderRow={c => (
                 <tr>
-                  <td style={S.td}>{c.label} <span style={S.muted}>({c.keyword})</span></td>
-                  <td style={S.td}>{c.capabilities.length ? c.capabilities.map(x => CAPABILITY_TEXT[x] || x).join('; ') : 'text only'}</td>
-                  <td style={S.td}>{c.details ? `${fmtInt(c.details.nativeContext)} tokens` : '-'}</td>
-                  <td style={S.td}>{c.details ? `${c.details.weightsGB} GB` : '-'}</td>
-                  <td style={S.td}>
-                    {c.keyword === data.keyword ? <span style={S.chip(S.GREEN)}>loaded</span> : null}
-                    {!c.knownToController && <span style={S.chip(S.RED)}>unknown to the server</span>}
+                  <td>{c.label} <span className="mff-muted">({c.keyword})</span></td>
+                  <td>{c.capabilities.length ? c.capabilities.map(x => CAPABILITY_TEXT[x] || x).join('; ') : 'text only'}</td>
+                  <td>{c.details ? `${fmtInt(c.details.nativeContext)} tokens` : '-'}</td>
+                  <td>{c.details ? `${c.details.weightsGB} GB` : '-'}</td>
+                  <td>
+                    {c.keyword === data.keyword ? <span className={S.chipClass(S.GREEN)}>loaded</span> : null}
+                    {!c.knownToController && <span className={S.chipClass(S.RED)}>unknown to the server</span>}
                     {c.variants && c.variants.length > 0 && (
-                      <div style={S.small}>
+                      <div className="mff-meta">
                         Precisions: {c.variants.map(v => `${v.label}${v.context ? ` (${fmtInt(v.context)} tokens)` : ''}`).join('; ')}
                       </div>
                     )}
@@ -173,11 +173,11 @@ function ModelCard({ coreApi }) {
           )}
         />
         {data.extraOnController.length > 0 && (
-          <p style={{ ...S.paragraph, fontSize: '13px' }}>
+          <p className="mff-muted" style={{ fontSize: '13px' }}>
             The server also knows: {data.extraOnController.join(', ')} (not listed in MODULE_AI_MODELS, so not offered here).
           </p>
         )}
-        <p style={{ ...S.paragraph, fontSize: '13px' }}>
+        <p className="mff-muted" style={{ fontSize: '13px' }}>
           Only one model can be loaded at a time. The loaded model accepts conversations of up to{' '}
           {fmtInt(data.vllm && data.vllm.maxModelLen)} tokens. Qwen can also be loaded with FP8 numbers (smaller, so longer
           conversations fit); the choice is made when switching.
@@ -190,8 +190,8 @@ function ModelCard({ coreApi }) {
 
       <Section title="Technical: how the model was started" open={open.flags} onToggle={() => toggle('flags')}>
         {data.serveArgs
-          ? <pre style={{ ...S.pre, padding: '10px', whiteSpace: 'pre-wrap' }}>vllm serve {data.serveArgs.join(' ')}</pre>
-          : <div style={S.empty}>Not available.</div>}
+          ? <pre className="mff-pre" style={{ padding: '10px', whiteSpace: 'pre-wrap' }}>vllm serve {data.serveArgs.join(' ')}</pre>
+          : <div className="mff-empty">Not available.</div>}
       </Section>
     </div>
   );

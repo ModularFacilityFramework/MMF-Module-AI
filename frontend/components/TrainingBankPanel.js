@@ -24,23 +24,23 @@ function TrainingBankPanel({ coreApi }) {
       .catch(e => setError(text(e)))
       .finally(() => setBusy(false));
   };
-  if (!status) return error ? <div style={S.errorBanner}>{error}</div> : <div style={S.loading}>Loading...</div>;
+  if (!status) return error ? <div className="mff-error">{error}</div> : <div className="mff-loading">Loading...</div>;
   return (
     <div>
-      <p style={S.paragraph}>
+      <p className="mff-muted">
         The folder where the training-data bank keeps its examples (one folder per example: the image, the marked image and its details) and its frozen dataset versions.
         The AI backend must be able to write there. Examples already written stay where they are when the folder is changed.
       </p>
-      {error && <div style={S.errorBanner}>{error}</div>}
-      {saved && <div style={S.successBanner}>Saved.</div>}
+      {error && <div className="mff-error">{error}</div>}
+      {saved && <div className="mff-ok">Saved.</div>}
       <div style={{ display: 'flex', gap: '8px', alignItems: 'center', flexWrap: 'wrap' }}>
-        <input style={{ ...S.field, flex: '1 1 320px' }} aria-label="Training bank folder" value={value} onChange={e => { setDraft(e.target.value); setSaved(false); }} />
-        <button type="button" disabled={busy || !value.trim() || value.trim() === status.root} style={S.button(S.BLUE, busy || !value.trim() || value.trim() === status.root)} onClick={save}>Save</button>
-        {value !== status.default && <button type="button" style={S.button(S.GREY)} onClick={() => setDraft(status.default)}>Use the default</button>}
+        <input className="mff-input" style={{ flex: '1 1 320px' }} aria-label="Training bank folder" value={value} onChange={e => { setDraft(e.target.value); setSaved(false); }} />
+        <button type="button" disabled={busy || !value.trim() || value.trim() === status.root} className={S.btn(S.BLUE)} onClick={save}>Save</button>
+        {value !== status.default && <button type="button" className={S.btn(S.GREY)} onClick={() => setDraft(status.default)}>Use the default</button>}
       </div>
-      <div style={{ ...S.small, marginTop: '8px' }}>
+      <div className="mff-meta" style={{ marginTop: '8px' }}>
         Now: <code>{status.root}</code>{' '}
-        {status.writable ? <span style={S.chip(S.GREEN)}>ready</span> : <span style={S.chip(S.RED)}>{status.exists ? 'not writable' : status.canCreate ? 'made when the first example arrives' : 'cannot be created'}</span>}
+        {status.writable ? <span className={S.chipClass(S.GREEN)}>ready</span> : <span className={S.chipClass(S.RED)}>{status.exists ? 'not writable' : status.canCreate ? 'made when the first example arrives' : 'cannot be created'}</span>}
         {status.freeBytes !== null && status.freeBytes !== undefined && ` ${size(status.freeBytes)} free`}. Default: <code>{status.default}</code>.
       </div>
     </div>

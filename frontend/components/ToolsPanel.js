@@ -28,13 +28,13 @@ const statusOf = t => (!t.available ? 'planned' : (!t.installed ? 'catalogue' : 
 // The buttons that fit the tool's state; nothing else.
 function Actions({ tool, data, act }) {
   if (!data.canEdit || !tool.available) return null;
-  if (!tool.installed) return <button type="button" style={S.button(S.GREEN)} onClick={() => act(tool, { action: 'install' })}>Install</button>;
+  if (!tool.installed) return <button type="button" className={S.btn(S.GREEN)} onClick={() => act(tool, { action: 'install' })}>Install</button>;
   return (
     <span style={{ whiteSpace: 'nowrap' }}>
-      <button type="button" style={S.button(tool.enabled ? S.GREY : S.BLUE)} onClick={() => act(tool, { action: tool.enabled ? 'disable' : 'enable' })}>
+      <button type="button" className={S.btn(tool.enabled ? S.GREY : S.BLUE)} onClick={() => act(tool, { action: tool.enabled ? 'disable' : 'enable' })}>
         {tool.enabled ? 'Switch off' : 'Switch on'}
       </button>{' '}
-      <button type="button" style={S.button(S.RED)} onClick={() => act(tool, { action: 'remove' })}>Remove</button>
+      <button type="button" className={S.btn(S.RED)} onClick={() => act(tool, { action: 'remove' })}>Remove</button>
     </span>
   );
 }
@@ -43,18 +43,18 @@ function Actions({ tool, data, act }) {
 function Details({ tool, data, act }) {
   return (
     <div style={{ padding: '4px 0 8px 0' }} data-testid={`tool-details-${tool.key}`}>
-      <p style={{ ...S.paragraph, margin: '0 0 4px 0' }}>{tool.what}</p>
-      <div style={S.small}>Example: "{tool.example}"</div>
-      <div style={S.small}>What it can see: {tool.sees}</div>
-      {tool.needs && <div style={S.small}>What it needs: {tool.needs}</div>}
-      <div style={S.small} data-testid={`kind-${tool.key}`}>
+      <p className="mff-muted" style={{ margin: '0 0 4px 0' }}>{tool.what}</p>
+      <div className="mff-meta">Example: "{tool.example}"</div>
+      <div className="mff-meta">What it can see: {tool.sees}</div>
+      {tool.needs && <div className="mff-meta">What it needs: {tool.needs}</div>}
+      <div className="mff-meta" data-testid={`kind-${tool.key}`}>
         {tool.kind === 'direct'
-          ? <><span style={S.chip(S.RED)}>Direct</span> direct access to a database or server: advanced level only, always.</>
-          : <><span style={S.chip(S.GREEN)}>Service</span> {tool.forModel ? 'gives the AI only the asker\'s own, filtered data or public data.' : 'a feature of the chat, not given to the AI.'}</>}
+          ? <><span className={S.chipClass(S.RED)}>Direct</span> direct access to a database or server: advanced level only, always.</>
+          : <><span className={S.chipClass(S.GREEN)}>Service</span> {tool.forModel ? 'gives the AI only the asker\'s own, filtered data or public data.' : 'a feature of the chat, not given to the AI.'}</>}
       </div>
-      {tool.mcp && <div style={S.small}>From the tool servers {tool.mcp.servers.map(x => x.name).join(', ')} ({tool.mcp.operations} operations).</div>}
+      {tool.mcp && <div className="mff-meta">From the tool servers {tool.mcp.servers.map(x => x.name).join(', ')} ({tool.mcp.operations} operations).</div>}
       {tool.installed && (
-        <div style={{ ...S.small, marginTop: '4px' }}>
+        <div className="mff-meta" style={{ marginTop: '4px' }}>
           Who may use it: {tool.roles.length ? '' : 'everyone with access to the chat. '}
           {data.roles.map(r => (
             <label key={r} style={{ marginRight: '10px', whiteSpace: 'nowrap' }}>
@@ -78,21 +78,21 @@ function ToolRow({ tool, data, act, isOpen, toggle }) {
   return (
     <>
       <tr data-testid={`tool-${tool.key}`}>
-        <td style={{ ...S.td, cursor: 'pointer' }} onClick={toggle} title={isOpen ? 'Hide the details' : 'Show the details'}>
-          {isOpen ? '▾' : '▸'} {tool.name}{tool.mcp && <> <span style={S.chip(S.INFO)}>MCP</span></>}
+        <td style={{ cursor: 'pointer' }} onClick={toggle} title={isOpen ? 'Hide the details' : 'Show the details'}>
+          {isOpen ? '▾' : '▸'} {tool.name}{tool.mcp && <> <span className={S.chipClass(S.INFO)}>MCP</span></>}
         </td>
-        <td style={S.td}><span style={S.chip(st.color)}>{st.label}</span></td>
-        <td style={S.td}><span style={S.chip(RISK[tool.risk] || S.GREY)}>{tool.risk}</span></td>
-        <td style={S.td}>
+        <td><span className={S.chipClass(st.color)}>{st.label}</span></td>
+        <td><span className={S.chipClass(RISK[tool.risk] || S.GREY)}>{tool.risk}</span></td>
+        <td>
           {tool.installed ? (
-            <select style={S.field} aria-label={`Level of ${tool.name}`} disabled={!data.canEdit || tool.kind === 'direct'} value={tool.kind === 'direct' ? 'advanced' : levelOf(tool.audience)} onChange={e => act(tool, { action: 'audience', audience: e.target.value })}>
+            <select className="mff-input" aria-label={`Level of ${tool.name}`} disabled={!data.canEdit || tool.kind === 'direct'} value={tool.kind === 'direct' ? 'advanced' : levelOf(tool.audience)} onChange={e => act(tool, { action: 'audience', audience: e.target.value })}>
               {LEVELS.map(([k, l]) => <option key={k} value={k}>{l}</option>)}
             </select>
           ) : '-'}
         </td>
-        <td style={S.td}><Actions tool={tool} data={data} act={act} /></td>
+        <td><Actions tool={tool} data={data} act={act} /></td>
       </tr>
-      {isOpen && <tr><td style={S.td} colSpan={5}><Details tool={tool} data={data} act={act} /></td></tr>}
+      {isOpen && <tr><td  colSpan={5}><Details tool={tool} data={data} act={act} /></td></tr>}
     </>
   );
 }
@@ -118,7 +118,7 @@ function ToolsPanel({ coreApi }) {
     load();
   };
 
-  if (!data) return error ? <div style={S.errorBanner}>{error}</div> : <div style={S.loading}>Loading...</div>;
+  if (!data) return error ? <div className="mff-error">{error}</div> : <div className="mff-loading">Loading...</div>;
   const q = filter.search.trim().toLowerCase();
   const servers = data.mcpServers || [];
   // a source that no longer exists falls back to all
@@ -132,23 +132,23 @@ function ToolsPanel({ coreApi }) {
 
   return (
     <div>
-      <div style={S.infoPanel}>
+      <div className="mff-note">
         A tool lets the AI do something besides writing text. It runs inside MFF as the person asking. "Install" downloads nothing.
         Open a row for what the tool does and who may use it.
       </div>
       <Overview title="What the AI can do" items={data.overview} coreApi={coreApi} stateKey="ai.setup.tools.overviewOpen" defaultOpen={false} />
       {!data.loadedCanUse && (
-        <div style={S.warningBanner}>
+        <div className="mff-warning">
           {data.loadedModel ? `The loaded model (${data.loadedModel}) cannot use tools.` : 'No model is loaded.'} Tools work with: {data.capableModels.join(', ') || 'none'}.
         </div>
       )}
-      {error && <div style={S.errorBanner}>{error}</div>}
+      {error && <div className="mff-error">{error}</div>}
       <div style={{ marginBottom: '12px' }}>
-        <input type="search" style={S.field} placeholder="Search tools" aria-label="Search tools" value={filter.search} onChange={e => setFilter(f => ({ ...f, search: e.target.value }))} />{' '}
-        <select style={S.field} aria-label="Show" value={filter.show} onChange={e => setFilter(f => ({ ...f, show: e.target.value }))}>
+        <input type="search" className="mff-input" placeholder="Search tools" aria-label="Search tools" value={filter.search} onChange={e => setFilter(f => ({ ...f, search: e.target.value }))} />{' '}
+        <select className="mff-input" aria-label="Show" value={filter.show} onChange={e => setFilter(f => ({ ...f, show: e.target.value }))}>
           {SHOW.map(([k, l]) => <option key={k} value={k}>{l}</option>)}
         </select>{' '}
-        <select style={S.field} aria-label="Source" value={source} onChange={e => setFilter(f => ({ ...f, source: e.target.value }))}>
+        <select className="mff-input" aria-label="Source" value={source} onChange={e => setFilter(f => ({ ...f, source: e.target.value }))}>
           <option value="all">All sources</option>
           <option value="builtin">Built into this module</option>
           {servers.map(sv => <option key={sv.key} value={sv.key}>MCP: {sv.name}</option>)}
@@ -171,21 +171,21 @@ function ToolsPanel({ coreApi }) {
           rowKey={t => t.key}
           renderRow={t => <ToolRow tool={t} data={data} act={act} isOpen={openRows.includes(t.key)} toggle={() => toggleRow(t.key)} />}
         />
-      ) : <div style={S.empty}>No tools{q ? ' that match' : ''}.</div>}
-      <div style={{ ...S.small, margin: '14px 0' }}>
+      ) : <div className="mff-empty">No tools{q ? ' that match' : ''}.</div>}
+      <div className="mff-meta" style={{ margin: '14px 0' }}>
         Tool servers (PDBe, BioMCP, ...) are added, switched on or off, and their tools ticked on the <strong>Tool servers</strong> tab.
         Their tools also appear above, to set who may use them.
       </div>
-      <div style={{ ...S.heading, cursor: 'pointer' }} onClick={() => setOpen(o => ({ ...o, docs: !o.docs }))}>
+      <div className="mff-box-title" style={{ cursor: 'pointer' }} onClick={() => setOpen(o => ({ ...o, docs: !o.docs }))}>
         {open.docs ? '▾' : '▸'} MFF docs the AI can read{data.docs ? ` (${data.docs.length}, from ${data.docsSource === 'core' ? 'core' : 'MODULE_AI_DOCS_DIR'})` : ': not available here'}
       </div>
       {!data.docs && data.tools.some(t => ['docs_index', 'search_docs', 'read_doc'].includes(t.key) && t.installed) && (
-        <div style={S.warningBanner}>
+        <div className="mff-warning">
           The MFF docs are not available on this server, so the AI cannot look anything up in them and says so when asked.
           They come from core's documentation (coreApi.docs: the MFF-Module-Help-Documentation repo), or from MODULE_AI_DOCS_DIR.
         </div>
       )}
-      {open.docs && (!data.docs ? <div style={S.empty}>The MFF docs are not available on this server: core has no docs (coreApi.docs) and MODULE_AI_DOCS_DIR is not set.</div> : (
+      {open.docs && (!data.docs ? <div className="mff-empty">The MFF docs are not available on this server: core has no docs (coreApi.docs) and MODULE_AI_DOCS_DIR is not set.</div> : (
         <SortedTable
           coreApi={coreApi}
           rows={data.docs}
@@ -196,13 +196,13 @@ function ToolsPanel({ coreApi }) {
           rowKey={d => d.name}
           renderRow={d => (
                 <tr>
-                  <td style={{ ...S.td, fontFamily: 'monospace', fontSize: '12px' }}>{d.name}</td><td style={S.td}>{d.area}</td>
-                  <td style={S.td}>{levelOf(d.audience) === 'advanced' ? 'advanced' : 'standard (everyone)'}{!d.indexed && <div style={S.small}>not in INDEX.json: default</div>}</td><td style={{ ...S.td, ...S.muted }}>{d.summary}</td>
+                  <td style={{ fontFamily: 'monospace', fontSize: '12px' }}>{d.name}</td><td>{d.area}</td>
+                  <td>{levelOf(d.audience) === 'advanced' ? 'advanced' : 'standard (everyone)'}{!d.indexed && <div className="mff-meta">not in INDEX.json: default</div>}</td><td className="mff-muted">{d.summary}</td>
                 </tr>
           )}
         />
       ))}
-      <div style={{ ...S.heading, cursor: 'pointer' }} onClick={() => setOpen(o => ({ ...o, uses: !o.uses }))}>{open.uses ? '▾' : '▸'} Tools used in answers</div>
+      <div className="mff-box-title" style={{ cursor: 'pointer' }} onClick={() => setOpen(o => ({ ...o, uses: !o.uses }))}>{open.uses ? '▾' : '▸'} Tools used in answers</div>
       {open.uses && (data.uses.length ? (
         <SortedTable
           coreApi={coreApi}
@@ -215,18 +215,18 @@ function ToolsPanel({ coreApi }) {
           rowKey={u => u.id}
           renderRow={u => (
                 <tr>
-                  <td style={S.td}>{formatDateTime(u.at)}</td><td style={S.td}>{u.by}</td><td style={S.td}>{nameOf(u.tool)}</td>
-                  <td style={{ ...S.td, fontFamily: 'monospace', fontSize: '12px' }}>{u.target || '-'}</td>
-                  <td style={S.td}><span style={S.chip(u.ok ? S.GREEN : S.RED)}>{u.ok ? 'worked' : 'failed'}</span></td>
-                  <td style={{ ...S.td, fontFamily: 'monospace' }}>{u.answer}</td>
+                  <td>{formatDateTime(u.at)}</td><td>{u.by}</td><td>{nameOf(u.tool)}</td>
+                  <td style={{ fontFamily: 'monospace', fontSize: '12px' }}>{u.target || '-'}</td>
+                  <td><span className={S.chipClass(u.ok ? S.GREEN : S.RED)}>{u.ok ? 'worked' : 'failed'}</span></td>
+                  <td style={{ fontFamily: 'monospace' }}>{u.answer}</td>
                 </tr>
           )}
         />
-      ) : <div style={S.empty}>No tool has been used yet.</div>)}
-      <div style={{ ...S.heading, cursor: 'pointer' }} onClick={() => setLogOpen(o => !o)}>{logOpen ? '▾' : '▸'} History of changes</div>
+      ) : <div className="mff-empty">No tool has been used yet.</div>)}
+      <div className="mff-box-title" style={{ cursor: 'pointer' }} onClick={() => setLogOpen(o => !o)}>{logOpen ? '▾' : '▸'} History of changes</div>
       {logOpen && (data.log.length
-        ? data.log.map(l => <div key={l.id} style={S.small}>{formatDateTime(l.at)}: {l.by}, {l.action}, {nameOf(l.tool)}</div>)
-        : <div style={S.empty}>No changes yet.</div>)}
+        ? data.log.map(l => <div key={l.id} className="mff-meta">{formatDateTime(l.at)}: {l.by}, {l.action}, {nameOf(l.tool)}</div>)
+        : <div className="mff-empty">No changes yet.</div>)}
     </div>
   );
 }

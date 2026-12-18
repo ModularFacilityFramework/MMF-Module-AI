@@ -30,32 +30,32 @@ function ConfigPanel({ coreApi }) {
   }, [api]);
   useEffect(() => { refresh(); }, [refresh]);
 
-  if (!status) return <div style={S.loading}>Loading...</div>;
+  if (!status) return <div className="mff-loading">Loading...</div>;
   const { config } = status;
 
   return (
     <div>
       <div style={{ display: 'flex', alignItems: 'center', marginBottom: '10px' }}>
-        <div style={{ ...S.heading, margin: 0, flex: 1 }}>Configuration</div>
+        <div className="mff-box-title" style={{ margin: 0, flex: 1 }}>Configuration</div>
         <button
-          style={S.button(S.GREY, refreshing)}
+          className={S.btn(S.GREY)}
           onClick={refresh}
           disabled={refreshing}
         >
           {refreshing ? 'Checking...' : 'Check again'}
         </button>
       </div>
-      {error && <div style={S.errorBanner}>{error}</div>}
+      {error && <div className="mff-error">{error}</div>}
       {config.missing.length > 0 ? (
-        <div style={S.warningBanner}>
+        <div className="mff-warning">
           Missing settings: {config.missing.join(', ')}. They go in core's <code>App_backend/.env</code>,
           followed by a restart of the MFF backend.
         </div>
       ) : (
-        <p style={S.paragraph}>All required settings are present.</p>
+        <p className="mff-muted">All required settings are present.</p>
       )}
       {config.modelErrors.length > 0 && (
-        <div style={S.warningBanner}>Problems in MODULE_AI_MODELS: {config.modelErrors.join('; ')}</div>
+        <div className="mff-warning">Problems in MODULE_AI_MODELS: {config.modelErrors.join('; ')}</div>
       )}
 
       <SortedTable
@@ -71,20 +71,20 @@ function ConfigPanel({ coreApi }) {
         rowKey={k => k.key}
         renderRow={k => (
               <tr>
-                <td style={S.td}><code>{k.key}</code></td>
-                <td style={S.td}>{k.required ? 'required' : 'optional'}</td>
-                <td style={S.td}>
+                <td><code>{k.key}</code></td>
+                <td>{k.required ? 'required' : 'optional'}</td>
+                <td>
                   {k.set
-                    ? <span style={S.chip(S.GREEN)}>set</span>
-                    : <span style={k.required ? S.chip(S.RED) : S.chip('warning')}>{k.required ? 'missing' : 'not set (default used)'}</span>}
+                    ? <span className={S.chipClass(S.GREEN)}>set</span>
+                    : <span className={k.required ? S.chipClass(S.RED) : S.chipClass('warning')}>{k.required ? 'missing' : 'not set (default used)'}</span>}
                 </td>
               </tr>
         )}
       />
 
-      <div style={S.heading}>Models</div>
+      <div className="mff-box-title">Models</div>
       {config.models.length === 0 ? (
-        <div style={S.empty}>No models configured.</div>
+        <div className="mff-empty">No models configured.</div>
       ) : (
         <SortedTable
           coreApi={coreApi}
@@ -99,9 +99,9 @@ function ConfigPanel({ coreApi }) {
           rowKey={m => m.keyword}
           renderRow={m => (
                 <tr>
-                  <td style={S.td}><code>{m.keyword}</code></td>
-                  <td style={S.td}>{m.label}</td>
-                  <td style={S.td}>
+                  <td><code>{m.keyword}</code></td>
+                  <td>{m.label}</td>
+                  <td>
                     {m.capabilities.length
                       ? m.capabilities.map(c => CAPABILITY_TEXT[c] || c).join('; ')
                       : 'text only'}
@@ -110,7 +110,7 @@ function ConfigPanel({ coreApi }) {
           )}
         />
       )}
-      <p style={{ ...S.paragraph, marginTop: '15px', fontSize: '13px' }}>
+      <p className="mff-muted" style={{ marginTop: '15px', fontSize: '13px' }}>
         Chats and uploads will be kept in each user's server storage, in the folder <code>{config.storageSubdir}</code>.
         {config.apiKeyInUse ? ' The AI server key is in use.' : ' Set MODULE_AI_VLLM_API_KEY to the AI server key.'}
       </p>

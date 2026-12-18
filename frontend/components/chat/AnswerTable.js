@@ -1,8 +1,7 @@
 // A table in an answer, with core's two sort buttons per column. The sort is kept per user for each
-// table (ai.chat.table.<answer>.<place in the answer>). Without core's sorting it is a plain table.
+// table (ai.chat.table.<answer>.<place in the answer>).
 import React, { useContext } from 'react';
 import { TableCore, TableOwner } from './tableSort';
-import css from './chat.module.css';
 
 const textOf = n => (n.type === 'text' ? n.value : (n.children || []).map(textOf).join(''));
 const tags = (n, ...names) => ((n && n.children) || []).filter(c => c.type === 'element' && names.includes(c.tagName));
@@ -18,7 +17,7 @@ function Sorted({ coreApi, node, children, rememberAs }) {
   const table = coreApi.useSortedRows(rows, Object.fromEntries(ths.map((th, c) => [`c${c}`, r => r.cells[c]])), { rememberAs });
   const headText = tags(tags(tags(node, 'thead')[0], 'tr')[0], 'th', 'td').map(c => textOf(c).trim());
   return (
-    <table>
+    <table className="mff-table">
       <thead>
         <tr>
           {ths.map((th, c) => (
@@ -37,7 +36,7 @@ function AnswerTable({ node, children }) {
   const owner = useContext(TableOwner);
   const at = (node && node.position && node.position.start && node.position.start.offset) || 0;
     return (
-    <div className={css.tableWrap}>
+    <div className="mff-table-wrap">
       <Sorted coreApi={coreApi} node={node} rememberAs={`ai.chat.table.${owner}.${at}`}>{children}</Sorted>
     </div>
   );

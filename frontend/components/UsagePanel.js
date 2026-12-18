@@ -2,7 +2,6 @@
 // The range persists (ai.setup.usage.view); the sort is core's (ai.setup.usage.table).
 import React, { useEffect, useState } from 'react';
 import SortedTable from './SortedTable';
-import * as S from './styles';
 import { formatDate, formatDateTime } from './dates';
 
 const RANGES = [[1, 'Today and yesterday'], [7, '7 days'], [30, '30 days'], [90, '90 days'], [365, '1 year']];
@@ -38,21 +37,21 @@ function UsagePanel({ coreApi }) {
 
   return (
     <div>
-      <select style={S.field} aria-label="Period" value={view.days} onChange={e => setView(v => ({ ...v, days: Number(e.target.value) }))}>
+      <select className="mff-input" aria-label="Period" value={view.days} onChange={e => setView(v => ({ ...v, days: Number(e.target.value) }))}>
         {RANGES.map(([d, l]) => <option key={d} value={d}>{l}</option>)}
       </select>
-      {error && <div style={S.errorBanner}>{error}</div>}
-      {!data && !error && <div style={S.loading}>Loading...</div>}
+      {error && <div className="mff-error">{error}</div>}
+      {!data && !error && <div className="mff-loading">Loading...</div>}
       {data && (
         <>
-          <p style={S.paragraph}>
+          <p className="mff-muted">
             {int(total('answers'))} answers for {int(data.people)} people, {int(total('completion_tokens'))} tokens written.
             {' '}Right now: {data.now.running} running, {data.now.waiting} waiting.
             {' '}Chats and uploads use {size(data.storage.bytes)} for {int(data.storage.people)} people
             {data.storage.checkedAt ? ` (checked ${formatDateTime(data.storage.checkedAt)})` : ' (not checked yet)'}.
           </p>
           {data.server && (
-            <p style={S.paragraph}>
+            <p className="mff-muted">
               Since the model started ({formatDateTime(data.server.since)}), the AI server has written {int(data.server.written)} tokens,
               of which {int(data.server.mffWritten)} through MFF chats. The difference ({int(Math.max(0, data.server.written - data.server.mffWritten))}) is
               benchmarks, other MFF installations, and people who use the server directly.
@@ -67,9 +66,9 @@ function UsagePanel({ coreApi }) {
               columns={SORT}
               head={COLUMNS.map(([key, label]) => ({ key, label }))}
               rowKey={r => `${r.day}-${r.keyword}`}
-              renderRow={r => <tr>{COLUMNS.map(([key]) => <td key={key} style={S.td}>{cell(r, key)}</td>)}</tr>}
+              renderRow={r => <tr>{COLUMNS.map(([key]) => <td key={key} >{cell(r, key)}</td>)}</tr>}
             />
-          ) : <div style={S.empty}>Nothing in this period.</div>}
+          ) : <div className="mff-empty">Nothing in this period.</div>}
         </>
       )}
     </div>

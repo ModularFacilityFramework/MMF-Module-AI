@@ -1,10 +1,11 @@
 /* Colours, sizes and spacing follow docs/MFF-Core_module-ui-guide.md. */
 .page { display: flex; gap: 15px; height: calc(100vh - var(--ai-chat-offset, 120px)); min-height: 420px; font-size: 13px; color: var(--ink); }
+.page :global(.mff-btn.mff-btn) { margin-right: 0; }
 .sidebar { width: 240px; flex: none; display: flex; flex-direction: column; min-height: 0; border: 1px solid var(--line); border-radius: 4px; background: var(--surface-alt); }
 .sidebarClosed { flex: none; display: flex; flex-direction: column; gap: 6px; }
 .sidebarTop { display: flex; gap: 6px; padding: 10px; }
 .sidebarTop button:first-child { flex: 1; }
-.search { margin: 0 10px 8px; padding: 5px 8px; border: 1px solid var(--line); border-radius: 4px; font-size: 12px; background: var(--surface); color: var(--ink); }
+.search { margin: 0 10px 8px; }
 .list { flex: 1; min-height: 0; overflow-y: auto; padding: 0 10px 10px; }
 .groupTitle { width: 100%; text-align: left; border: none; background: none; padding: 8px 0 4px; font-size: 11px; color: var(--ink-muted); cursor: pointer; }
 .row { position: relative; display: flex; align-items: center; border-radius: 4px; }
@@ -19,7 +20,6 @@
 .rowMenu button { border: none; background: none; color: var(--ink); padding: 6px 14px; text-align: left; cursor: pointer; font-size: 12px; }
 .rowMenu button:hover { background: var(--surface-hover); }
 .rowMenu .danger { color: var(--danger); }
-.renameInput { width: 100%; box-sizing: border-box; padding: 5px 7px; border: 1px solid var(--brand); border-radius: 4px; font-size: 13px; background: var(--surface); color: var(--ink); }
 .trash { margin-top: 10px; border-top: 1px solid var(--line); }
 
 .conversation { flex: 1; min-width: 0; display: flex; flex-direction: column; min-height: 0; }
@@ -29,11 +29,6 @@
 .questionText { white-space: pre-wrap; overflow-wrap: anywhere; font-size: 14px; line-height: 1.5; }
 .answer { margin: 14px 0; max-width: 100%; }
 .messageTools { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin-top: 6px; font-size: 11px; }
-.muted { color: var(--ink-muted); font-size: 11px; }
-.linkButton { border: none; background: none; padding: 0; color: var(--brand); cursor: pointer; font-size: 11px; }
-.linkButton:disabled { color: var(--ink-muted); cursor: default; }
-.notice { margin: 6px 0; padding: 6px 10px; border: 1px solid var(--status-warn); background: color-mix(in srgb, var(--status-warn) 15%, var(--surface)); color: var(--ink); border-radius: 4px; font-size: 12px; }
-.errorNote { margin: 6px 0; padding: 6px 10px; border: 1px solid var(--danger); background: color-mix(in srgb, var(--danger) 10%, var(--surface)); color: var(--danger); border-radius: 4px; font-size: 12px; }
 .thinking { margin-bottom: 8px; border-left: 3px solid var(--line); padding-left: 10px; }
 .thinkingToggle { border: none; background: none; padding: 2px 0; color: var(--ink-muted); font-size: 12px; cursor: pointer; }
 .toolFailed { color: var(--danger); font-weight: 600; }
@@ -51,11 +46,7 @@
 .markdown pre { margin: 0; padding: 12px; overflow-x: auto; background: var(--surface-alt); border: 1px solid var(--line); border-radius: 4px; }
 .markdown pre code { background: none; padding: 0; }
 .codeBlock { position: relative; margin: 0 0 10px; }
-.codeCopy { position: absolute; top: 6px; right: 6px; border: 1px solid var(--line); border-radius: 4px; background: var(--surface); color: var(--ink); font-size: 11px; padding: 2px 8px; cursor: pointer; }
-.tableWrap { overflow-x: auto; margin-bottom: 10px; }
-.markdown table { border-collapse: collapse; }
-.markdown th, .markdown td { border: 1px solid var(--line); padding: 6px 10px; text-align: left; font-size: 13px; }
-.markdown th { background: var(--surface-alt); }
+.codeCopy { position: absolute; top: 6px; right: 6px; }
 .markdown blockquote { margin: 0 0 10px; padding-left: 12px; border-left: 3px solid var(--line); color: var(--ink-muted); }
 
 .composer { flex: none; border: 1px solid var(--line); border-radius: 4px; padding: 10px; background: var(--surface); }
@@ -66,20 +57,10 @@
 .thinkToggle { display: flex; align-items: center; gap: 4px; font-size: 12px; cursor: pointer; }
 .spacer { flex: 1; }
 .chips { display: flex; flex-wrap: wrap; gap: 6px; margin: 4px 0 8px; }
-.chip { display: inline-flex; align-items: center; gap: 5px; max-width: 100%; border: 1px solid var(--line); border-radius: 3px; background: var(--surface-alt); padding: 3px 8px; font-size: 12px; color: inherit; overflow-wrap: anywhere; text-align: left; }
-button.chip { cursor: pointer; }
 .chipRemove { border: none; background: none; cursor: pointer; color: var(--danger); font-size: 14px; padding: 0 2px; }
-.editArea { width: 480px; max-width: 100%; box-sizing: border-box; font: inherit; font-size: 14px; padding: 6px; border: 1px solid var(--line); border-radius: 4px; background: var(--surface); color: var(--ink); }
-.primary, .secondary, .stop { border: 1px solid transparent; border-radius: 4px; padding: 5px 12px; font-size: 12px; color: var(--on-chrome); cursor: pointer; }
-.primary { background: var(--brand); }
-.primary:hover:not(:disabled) { background: var(--brand-light); }
-.secondary { background: transparent; color: var(--ink); border-color: var(--line); }
-.secondary:hover:not(:disabled) { background: var(--surface-hover); }
-.stop { background: transparent; color: var(--ink); border-color: var(--line); }
-.stop:hover:not(:disabled) { background: var(--surface-hover); }
-.primary:disabled, .secondary:disabled { opacity: 0.5; cursor: default; }
+.editArea { width: 480px; max-width: 100%; box-sizing: border-box; font-size: 14px; padding: 6px; }
 .toast { position: fixed; left: 50%; bottom: 24px; transform: translateX(-50%); z-index: 50; background: var(--chrome); color: var(--on-chrome); padding: 10px 16px; border-radius: 4px; font-size: 13px; }
-.toast .linkButton { color: var(--accent); font-size: 13px; margin-left: 8px; }
+.toast :global(.mff-btn-link) { color: var(--accent); margin-left: 8px; }
 
 @media (max-width: 760px) {
   .page { flex-direction: column; height: auto; }

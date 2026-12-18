@@ -11,7 +11,6 @@ import React from 'react';
 import ChatTab from './ChatTab';
 import SetupTab from './SetupTab';
 import TrainingData from './TrainingData';
-import * as S from './styles';
 import layout from './layout.module.css';
 import useHelp from './help';
 
@@ -34,21 +33,21 @@ function Dashboard({ coreApi }) {
   // A saved tab this user can no longer see (Setup access removed) falls back
   // to Chat for display, without overwriting the saved choice.
   const shown = tabs.some(t => t.key === activeTab) ? activeTab : 'chat';
-  if (access.loading && activeTab !== 'chat') return <div style={S.loading}>Loading...</div>;
+  if (access.loading && activeTab !== 'chat') return <div className="mff-loading">Loading...</div>;
 
   return (
     <div className={layout.root}>
-      <div style={S.subTabBar}>
+      <div className="mff-tabs mff-subtabs" role="tablist">
         {tabs.map(tab => (
-          <div key={tab.key} style={S.subTab(tab.key === shown)} onClick={() => setActiveTab(tab.key)}>
+          <button type="button" role="tab" aria-selected={tab.key === shown} key={tab.key} className="mff-tab" onClick={() => setActiveTab(tab.key)}>
             {tab.label}
-          </div>
+          </button>
         ))}
         <span style={{ marginLeft: 'auto', alignSelf: 'center', padding: '0 8px' }}>
           <HelpIcon page={HELP[shown][0]} anchor={HELP[shown][1]} label={tabs.find(t => t.key === shown).label} />
         </span>
       </div>
-      <div style={S.contentPanel}>
+      <div style={{ paddingTop: '8px' }}>
         {shown === 'setup' && <SetupTab coreApi={coreApi} />}
         {shown === 'training' && <TrainingData coreApi={coreApi} />}
         {shown === 'chat' && <ChatTab coreApi={coreApi} />}

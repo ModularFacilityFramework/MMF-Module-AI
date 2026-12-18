@@ -24,9 +24,9 @@ function Log({ coreApi, version }) {
     api.get('/ai/setup/switch/log').then(r => alive && setRows(r.data.log)).catch(e => alive && setError(text(e)));
     return () => { alive = false; };
   }, [api, version]);
-  if (error) return <div style={S.errorBanner}>{error}</div>;
-  if (!rows) return <div style={S.loading}>Loading...</div>;
-  if (!rows.length) return <div style={S.empty}>No switches yet.</div>;
+  if (error) return <div className="mff-error">{error}</div>;
+  if (!rows) return <div className="mff-loading">Loading...</div>;
+  if (!rows.length) return <div className="mff-empty">No switches yet.</div>;
   return (
     <SortedTable
       coreApi={coreApi}
@@ -44,11 +44,11 @@ function Log({ coreApi, version }) {
       rowKey={r => r.id}
       renderRow={r => (
             <tr>
-              <td style={S.td}>{formatDateTime(r.startedAt)}</td>
-              <td style={S.td}>{r.from || '-'}</td>
-              <td style={S.td}>{r.to}</td>
-              <td style={S.td}>{r.source === 'outside' ? 'outside MFF' : r.by || '-'}{r.source === 'benchmark' ? ' (benchmark)' : ''}</td>
-              <td style={S.td}><span style={S.chip(STATUS[r.status] || S.GREY)}>{r.status}</span> {r.message}</td>
+              <td>{formatDateTime(r.startedAt)}</td>
+              <td>{r.from || '-'}</td>
+              <td>{r.to}</td>
+              <td>{r.source === 'outside' ? 'outside MFF' : r.by || '-'}{r.source === 'benchmark' ? ' (benchmark)' : ''}</td>
+              <td><span className={S.chipClass(STATUS[r.status] || S.GREY)}>{r.status}</span> {r.message}</td>
             </tr>
       )}
     />
@@ -92,7 +92,7 @@ function SwitchPanel({ coreApi, loaded, onFinished }) {
     return () => { alive = false; clearTimeout(timer); };
   }, [api, version, busy]);
 
-  if (!data) return error ? <div style={S.errorBanner}>{error}</div> : null;
+  if (!data) return error ? <div className="mff-error">{error}</div> : null;
   // One choice per model, or per precision of a model that has several.
   const tokens = n => `up to ${Math.round(n).toLocaleString()} tokens`;
   const choices = data.models.flatMap(m => (m.variants && m.variants.length
@@ -116,38 +116,38 @@ function SwitchPanel({ coreApi, loaded, onFinished }) {
   const start = mode => act(() => api.post('/ai/setup/switch', { keyword: chosen.keyword, variant: chosen.variant, mode }));
 
   return (
-    <div style={{ ...S.panel, padding: '14px', marginTop: '10px' }}>
-      <div style={{ ...S.heading, marginTop: 0 }}>Switch the model</div>
-      {error && <div style={S.errorBanner}>{error}</div>}
+    <div className="mff-box" style={{ padding: '14px', marginTop: '10px' }}>
+      <div className="mff-box-title" style={{ marginTop: 0 }}>Switch the model</div>
+      {error && <div className="mff-error">{error}</div>}
       {active ? (
         <div>
-          <div style={S.warningBanner}>
+          <div className="mff-warning">
             <strong>{PHASE[active.phase]}</strong> ({active.toLabel}, {active.seconds} s)
             {active.phase === 'waiting' && `: ${load.mffRunning} answers in MFF, ${outside} from outside MFF.`}
           </div>
           {active.lines.length > 0 && <coreApi.ui.LogViewer text={active.lines.join('\n')} />}
           {active.phase === 'waiting' && data.canSwitch && (
-            <button type="button" style={S.button(S.GREY, busy)} disabled={busy} onClick={() => act(() => api.post('/ai/setup/switch/cancel'))}>Cancel the switch</button>
+            <button type="button" className={S.btn(S.GREY)} disabled={busy} onClick={() => act(() => api.post('/ai/setup/switch/cancel'))}>Cancel the switch</button>
           )}
         </div>
       ) : (
         <div>
           {last && last.status && (
-            <div style={last.status === 'done' ? S.successBanner : S.warningBanner}>Last switch, to {last.toLabel}: {last.message}</div>
+            <div className={last.status === 'done' ? "mff-ok" : "mff-warning"}>Last switch, to {last.toLabel}: {last.message}</div>
           )}
-          {!data.canSwitch && <div style={S.small}>You can see this page but not switch the model. That is given with the page Switch the AI model on core's Access page.</div>}
+          {!data.canSwitch && <div className="mff-meta">You can see this page but not switch the model. That is given with the page Switch the AI model on core's Access page.</div>}
           {data.canSwitch && (
             <div>
-              <select style={{ ...S.field, marginRight: '8px' }} aria-label="Model to load" value={target} onChange={e => setTarget(e.target.value)}>
+              <select className="mff-input" style={{ marginRight: '8px' }} aria-label="Model to load" value={target} onChange={e => setTarget(e.target.value)}>
                 {others.map(c => <option key={c.value} value={c.value}>{c.label}</option>)}
               </select>
-              <button type="button" style={S.button(S.BLUE, busy || !target)} disabled={busy || !target} onClick={() => start('wait')}>
+              <button type="button" className={S.btn(S.BLUE)} disabled={busy || !target} onClick={() => start('wait')}>
                 {running || outside ? 'Switch when running answers finish' : 'Switch'}
               </button>
               {(running > 0 || outside > 0) && (
-                <button type="button" style={S.button(S.RED, busy || !target)} disabled={busy || !target} onClick={() => start('stop')}>Stop them and switch now</button>
+                <button type="button" className={S.btn(S.RED)} disabled={busy || !target} onClick={() => start('stop')}>Stop them and switch now</button>
               )}
-              <div style={S.small}>
+              <div className="mff-meta">
                 Loading {targetLabel || 'another model'} makes the AI unavailable for everyone for about 2 to 3 minutes (about 10 minutes the first time a model starts at a new length).
                 {' '}Right now: {running === 0 && outside === 0 ? 'nobody is using it.' : `${load.mffRunning} answers running and ${load.mffWaiting} waiting in MFF, ${outside} from outside MFF.`}
               </div>

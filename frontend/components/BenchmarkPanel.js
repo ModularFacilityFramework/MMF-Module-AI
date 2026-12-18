@@ -101,45 +101,45 @@ function Results({ coreApi, run, runId, view, set, canScore, reload }) {
         rowKey={m => m.keyword}
         renderRow={m => (
               <tr>
-                <td style={S.td}>{m.label}</td>
-                <td style={S.td}>{m.passed} of {m.checked}</td>
-                <td style={S.td}>{hide ? 'hidden until scored' : m.score === null ? '-' : m.score.toFixed(1)}</td>
-                <td style={S.td}>{m.speed === null ? '-' : `${m.speed.toFixed(1)} tokens/s`}</td>
-                <td style={S.td}>{sec(m.first)}</td>
-                <td style={S.td}>{m.loadSeconds === null ? 'was loaded' : `${m.loadSeconds} s`}</td>
-                <td style={S.td}>{m.gpuMemoryMiB ? `${(m.gpuMemoryMiB / 1024).toFixed(1)} GiB` : '-'}</td>
-                <td style={S.td}>{m.maxConcurrency ? m.maxConcurrency.toFixed(1) : '-'}</td>
+                <td>{m.label}</td>
+                <td>{m.passed} of {m.checked}</td>
+                <td>{hide ? 'hidden until scored' : m.score === null ? '-' : m.score.toFixed(1)}</td>
+                <td>{m.speed === null ? '-' : `${m.speed.toFixed(1)} tokens/s`}</td>
+                <td>{sec(m.first)}</td>
+                <td>{m.loadSeconds === null ? 'was loaded' : `${m.loadSeconds} s`}</td>
+                <td>{m.gpuMemoryMiB ? `${(m.gpuMemoryMiB / 1024).toFixed(1)} GiB` : '-'}</td>
+                <td>{m.maxConcurrency ? m.maxConcurrency.toFixed(1) : '-'}</td>
               </tr>
         )}
       />
-      <div style={S.heading}>Speed (higher is better)</div>
+      <div className="mff-box-title">Speed (higher is better)</div>
       <Bars rows={perModel.map(m => ({ label: m.label, value: m.speed }))} unit="tokens/s" />
       <div style={{ margin: '12px 0', fontSize: '13px' }}>
         <label style={{ marginRight: '16px' }}><input type="checkbox" checked={view.showAnswers} onChange={e => set({ showAnswers: e.target.checked })} /> Show the answers</label>
         {canScore && <label style={{ marginRight: '16px' }}><input type="checkbox" checked={view.blind} onChange={e => set({ blind: e.target.checked })} /> Hide model names until all answers are scored</label>}
-        <button type="button" style={S.button(S.GREY)} onClick={download}>Download CSV</button>
+        <button type="button" className={S.btn(S.GREY)} onClick={download}>Download CSV</button>
       </div>
-      {error && <div style={S.errorBanner}>{error}</div>}
+      {error && <div className="mff-error">{error}</div>}
       {view.showAnswers && questions.map(q => (
-        <div key={q.promptId} style={{ ...S.panel, marginBottom: '10px' }}>
+        <div key={q.promptId} className="mff-box" style={{ marginBottom: '10px' }}>
           <div style={{ fontWeight: 600, fontSize: '13px' }}>{q.title}</div>
-          <div style={{ ...S.small, whiteSpace: 'pre-wrap', maxHeight: '90px', overflow: 'auto' }}>{q.prompt}</div>
+          <div className="mff-meta" style={{ whiteSpace: 'pre-wrap', maxHeight: '90px', overflow: 'auto' }}>{q.prompt}</div>
           {mix(run.results.filter(r => r.promptId === q.promptId), q.promptId).map((r, i) => {
             const masked = hide && r.pass === null;
             return (
               <div key={r.id} style={{ borderTop: `1px solid ${S.C.line}`, marginTop: '8px', paddingTop: '8px' }}>
                 <div style={{ fontSize: '12px' }}>
                   <strong>{masked ? `Answer ${'ABCDEFGH'[i]}` : label(r.keyword)}</strong>{' '}
-                  {r.pass !== null && <span style={S.chip(r.pass ? S.GREEN : S.RED)}>{r.pass ? 'correct' : 'wrong'}</span>}
-                  {r.status !== 'done' && <span style={S.chip('warning')}>{r.status === 'length' ? 'cut off' : r.status}</span>}
-                  {!masked && r.totalMs !== null && <span style={S.small}> {sec(r.totalMs)}, {r.tokens} tokens</span>}
+                  {r.pass !== null && <span className={S.chipClass(r.pass ? S.GREEN : S.RED)}>{r.pass ? 'correct' : 'wrong'}</span>}
+                  {r.status !== 'done' && <span className={S.chipClass('warning')}>{r.status === 'length' ? 'cut off' : r.status}</span>}
+                  {!masked && r.totalMs !== null && <span className="mff-meta"> {sec(r.totalMs)}, {r.tokens} tokens</span>}
                 </div>
                 <div style={{ whiteSpace: 'pre-wrap', fontSize: '13px', maxHeight: '240px', overflow: 'auto', margin: '4px 0' }}>{r.answer || '(no answer)'}</div>
                 {canScore && r.pass === null && r.answer && (
-                  <div style={S.small}>
+                  <div className="mff-meta">
                     Score:{' '}
                     {[1, 2, 3, 4, 5].map(n => (
-                      <button key={n} type="button" aria-label={`Score ${n}`} style={S.button(r.score === n ? S.BLUE : S.GREY)} onClick={() => score(r, n)}>{n}</button>
+                      <button key={n} type="button" aria-label={`Score ${n}`} className={S.btn(r.score === n ? S.BLUE : S.GREY)} onClick={() => score(r, n)}>{n}</button>
                     ))}
                     1 = poor, 5 = excellent
                   </div>
@@ -168,27 +168,27 @@ function Prompts({ api, data, reload, usePageState }) {
       {data.prompts.map(p => (
         <div key={p.id} style={{ display: 'flex', alignItems: 'center', fontSize: '13px', borderBottom: `1px solid ${S.C.line}`, padding: '6px 0' }}>
           <input type="checkbox" aria-label={`Use ${p.title}`} disabled={!data.canEdit} checked={p.enabled} onChange={e => act(() => api.put(`/ai/setup/benchmark/prompts/${p.id}`, { ...p, enabled: e.target.checked }))} />
-          <span style={{ flex: 1, margin: '0 8px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}><strong>{p.title}</strong> <span style={S.small}>{p.prompt}</span></span>
-          <span style={{ ...S.small, marginRight: '8px' }}>{p.check ? 'checked automatically' : 'scored by hand'}</span>
-          {data.canEdit && <button type="button" style={S.button(S.GREY)} onClick={() => setDraft({ ...p, check: p.check || '' })}>Edit</button>}
-          {data.canEdit && <button type="button" style={S.button(S.RED)} onClick={() => act(() => api.delete(`/ai/setup/benchmark/prompts/${p.id}`))}>Remove</button>}
+          <span style={{ flex: 1, margin: '0 8px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}><strong>{p.title}</strong> <span className="mff-meta">{p.prompt}</span></span>
+          <span className="mff-meta" style={{ marginRight: '8px' }}>{p.check ? 'checked automatically' : 'scored by hand'}</span>
+          {data.canEdit && <button type="button" className={S.btn(S.GREY)} onClick={() => setDraft({ ...p, check: p.check || '' })}>Edit</button>}
+          {data.canEdit && <button type="button" className={S.btn(S.RED)} onClick={() => act(() => api.delete(`/ai/setup/benchmark/prompts/${p.id}`))}>Remove</button>}
         </div>
       ))}
       {data.canEdit && !draft && (
-        <button type="button" style={{ ...S.button(S.GREEN), marginTop: '10px' }} onClick={() => setDraft({ title: '', kind: 'text', prompt: '', check: '', enabled: true })}>Add a question</button>
+        <button type="button" className={S.btn(S.GREEN)} style={{ marginTop: '10px' }} onClick={() => setDraft({ title: '', kind: 'text', prompt: '', check: '', enabled: true })}>Add a question</button>
       )}
-      {error && <div style={S.errorBanner}>{error}</div>}
+      {error && <div className="mff-error">{error}</div>}
       {data.canEdit && draft && (
-        <div style={{ ...S.panel, marginTop: '10px' }}>
-          <input style={{ ...S.field, width: '260px' }} placeholder="Title" aria-label="Title" maxLength={100} value={draft.title} onChange={e => setDraft(d => ({ ...d, title: e.target.value }))} />{' '}
-          <select style={S.field} aria-label="Kind" value={draft.kind} onChange={e => setDraft(d => ({ ...d, kind: e.target.value }))}>
+        <div className="mff-box" style={{ marginTop: '10px' }}>
+          <input className="mff-input" style={{ width: '260px' }} placeholder="Title" aria-label="Title" maxLength={100} value={draft.title} onChange={e => setDraft(d => ({ ...d, title: e.target.value }))} />{' '}
+          <select className="mff-input" aria-label="Kind" value={draft.kind} onChange={e => setDraft(d => ({ ...d, kind: e.target.value }))}>
             {Object.entries(KIND).map(([k, l]) => <option key={k} value={k}>{l}</option>)}
           </select>
-          <textarea style={{ ...S.field, width: '100%', boxSizing: 'border-box', marginTop: '8px' }} rows={4} placeholder="Question" aria-label="Question" maxLength={20000} value={draft.prompt} onChange={e => setDraft(d => ({ ...d, prompt: e.target.value }))} />
-          <input style={{ ...S.field, width: '100%', boxSizing: 'border-box', marginTop: '8px' }} placeholder="Expected answer (a text or pattern that must occur; empty = scored by hand)" aria-label="Expected answer" maxLength={500} value={draft.check} onChange={e => setDraft(d => ({ ...d, check: e.target.value }))} />
+          <textarea className="mff-input" style={{ width: '100%', boxSizing: 'border-box', marginTop: '8px' }} rows={4} placeholder="Question" aria-label="Question" maxLength={20000} value={draft.prompt} onChange={e => setDraft(d => ({ ...d, prompt: e.target.value }))} />
+          <input className="mff-input" style={{ width: '100%', boxSizing: 'border-box', marginTop: '8px' }} placeholder="Expected answer (a text or pattern that must occur; empty = scored by hand)" aria-label="Expected answer" maxLength={500} value={draft.check} onChange={e => setDraft(d => ({ ...d, check: e.target.value }))} />
           <div style={{ marginTop: '8px' }}>
-            <button type="button" style={S.button(S.BLUE)} onClick={save}>Save</button>
-            <button type="button" style={S.button(S.GREY)} onClick={() => resetDraft()}>Cancel</button>
+            <button type="button" className={S.btn(S.BLUE)} onClick={save}>Save</button>
+            <button type="button" className={S.btn(S.GREY)} onClick={() => resetDraft()}>Cancel</button>
           </div>
         </div>
       )}
@@ -224,7 +224,7 @@ function BenchmarkPanel({ coreApi }) {
   }, [api, runId]);
   useEffect(() => { loadRun(); }, [loadRun, doneCount]);
 
-  if (!data) return error ? <div style={S.errorBanner}>{error}</div> : <div style={S.loading}>Loading...</div>;
+  if (!data) return error ? <div className="mff-error">{error}</div> : <div className="mff-loading">Loading...</div>;
   const chosen = (view.models || data.models.map(m => m.keyword)).filter(k => data.models.some(m => m.keyword === k));
   const busy = data.load.mffRunning + data.load.mffWaiting > 0 || data.load.vllmTotal > 0;
   const info = data.runs.find(r => r.id === runId);
@@ -240,15 +240,15 @@ function BenchmarkPanel({ coreApi }) {
 
   return (
     <div>
-      <p style={S.paragraph}>
+      <p className="mff-muted">
         Asks every model the same questions and compares speed and answers. The models are loaded one after the other, and the model
         that is loaded now is loaded again at the end. Chat questions wait until it has finished.
       </p>
-      {error && <div style={S.errorBanner}>{error}</div>}
+      {error && <div className="mff-error">{error}</div>}
       {active ? (
-        <div style={S.warningBanner}>
+        <div className="mff-warning">
           <strong>Benchmark running:</strong> {active.cancelled ? 'cancelling. ' : ''}{active.step} ({active.done} of {active.total} answers){' '}
-          {data.canRun && !active.cancelled && <button type="button" style={S.button(S.GREY)} onClick={() => api.post('/ai/setup/benchmark/cancel').catch(e => setError(text(e))).then(load)}>Cancel</button>}
+          {data.canRun && !active.cancelled && <button type="button" className={S.btn(S.GREY)} onClick={() => api.post('/ai/setup/benchmark/cancel').catch(e => setError(text(e))).then(load)}>Cancel</button>}
         </div>
       ) : data.canRun && (
         <div style={{ marginBottom: '15px', fontSize: '13px' }}>
@@ -259,26 +259,26 @@ function BenchmarkPanel({ coreApi }) {
           ))}
           <label style={{ marginRight: '14px' }}><input type="checkbox" checked={view.think} onChange={e => set({ think: e.target.checked })} /> Let models think first where it can be switched (slower)</label>
           <div style={{ marginTop: '6px' }}>
-            <button type="button" style={S.button(S.BLUE, !chosen.length)} disabled={!chosen.length} onClick={() => start('wait')}>{busy ? 'Run when running answers finish' : 'Run'}</button>
-            {busy && <button type="button" style={S.button(S.RED, !chosen.length)} disabled={!chosen.length} onClick={() => start('stop')}>Stop them and run now</button>}
-            <span style={S.small}>The chat stops answering for everyone until the benchmark has finished: several minutes. {busy ? 'The AI is being used right now.' : 'Nobody is using the AI right now.'}</span>
+            <button type="button" className={S.btn(S.BLUE)} disabled={!chosen.length} onClick={() => start('wait')}>{busy ? 'Run when running answers finish' : 'Run'}</button>
+            {busy && <button type="button" className={S.btn(S.RED)} disabled={!chosen.length} onClick={() => start('stop')}>Stop them and run now</button>}
+            <span className="mff-meta">The chat stops answering for everyone until the benchmark has finished: several minutes. {busy ? 'The AI is being used right now.' : 'Nobody is using the AI right now.'}</span>
           </div>
         </div>
       )}
 
       {data.runs.length > 0 && (
         <>
-          <div style={S.heading}>Results</div>
-          <select style={{ ...S.field, marginBottom: '10px' }} aria-label="Benchmark run" value={runId || ''} onChange={e => set({ runId: Number(e.target.value) })}>
+          <div className="mff-box-title">Results</div>
+          <select className="mff-input" style={{ marginBottom: '10px' }} aria-label="Benchmark run" value={runId || ''} onChange={e => set({ runId: Number(e.target.value) })}>
             {data.runs.map(r => <option key={r.id} value={r.id}>{formatDateTime(r.startedAt)}: {r.models.join(', ')}{r.think ? ' (thinking)' : ''}</option>)}
           </select>
-          {info && <div style={{ marginBottom: '10px' }}><span style={S.chip(STATUS[info.status] || S.GREY)}>{info.status}</span> <span style={S.small}>{info.message} {info.by && `Started by ${info.by}.`}</span></div>}
+          {info && <div style={{ marginBottom: '10px' }}><span className={S.chipClass(STATUS[info.status] || S.GREY)}>{info.status}</span> <span className="mff-meta">{info.message} {info.by && `Started by ${info.by}.`}</span></div>}
           {run && run.id === runId && !run.empty && <Results coreApi={coreApi} run={run} runId={runId} view={view} set={set} canScore={data.canRun} reload={loadRun} />}
-          {run && run.id === runId && run.empty && <div style={S.empty}>No results in this run.</div>}
+          {run && run.id === runId && run.empty && <div className="mff-empty">No results in this run.</div>}
         </>
       )}
 
-      <div style={{ ...S.heading, cursor: 'pointer' }} onClick={() => set({ promptsOpen: !view.promptsOpen })}>{view.promptsOpen ? '▾' : '▸'} Questions ({data.prompts.filter(p => p.enabled).length} in use)</div>
+      <div className="mff-box-title" style={{ cursor: 'pointer' }} onClick={() => set({ promptsOpen: !view.promptsOpen })}>{view.promptsOpen ? '▾' : '▸'} Questions ({data.prompts.filter(p => p.enabled).length} in use)</div>
       {view.promptsOpen && <Prompts api={api} data={data} reload={load} usePageState={usePageState} />}
 
       <LiveBench coreApi={coreApi} />

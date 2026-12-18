@@ -65,7 +65,7 @@ function ExamplesField({ list, readOnly, onChange }) {
   const clean = t => t.split('\n').map(x => x.trim()).filter(Boolean);
   useEffect(() => { if (clean(text).join('\n') !== list.join('\n')) setText(list.join('\n')); }, [list.join('\n')]); // eslint-disable-line react-hooks/exhaustive-deps
   return (
-    <textarea id="ai-skill-examples" style={{ ...S.field, width: '100%', boxSizing: 'border-box' }} rows={4} disabled={readOnly} placeholder="One per line, as people would ask"
+    <textarea id="ai-skill-examples" className="mff-input" style={{ width: '100%', boxSizing: 'border-box' }} rows={4} disabled={readOnly} placeholder="One per line, as people would ask"
       value={text} onChange={(e) => { setText(e.target.value); onChange(clean(e.target.value)); }} />
   );
 }
@@ -102,9 +102,9 @@ function History({ coreApi, id, readOnly, reload, onRestored }) {
   };
   return (
     <div style={{ marginTop: '12px' }} data-testid="skill-history">
-      <div style={{ ...S.heading, cursor: 'pointer' }} onClick={() => setOpen(o => !o)}>{open ? '▾' : '▸'} History (saved versions{list ? `: ${list.length}` : ''})</div>
-      {open && error && <div style={S.errorBanner}>{error}</div>}
-      {open && !list && !error && <div style={S.loading}>Loading...</div>}
+      <div className="mff-box-title" style={{ cursor: 'pointer' }} onClick={() => setOpen(o => !o)}>{open ? '▾' : '▸'} History (saved versions{list ? `: ${list.length}` : ''})</div>
+      {open && error && <div className="mff-error">{error}</div>}
+      {open && !list && !error && <div className="mff-loading">Loading...</div>}
       {open && list && (list.length ? (
         <SortedTable
           coreApi={coreApi}
@@ -117,20 +117,20 @@ function History({ coreApi, id, readOnly, reload, onRestored }) {
           rowKey={v => v.version}
           renderRow={(v, i) => (
             <tr>
-              <td style={S.td}>{v.version}{list[0] && v.version === Math.max(...list.map(x => x.version)) ? ' (current)' : ''}</td>
-              <td style={S.td}>{when(v.savedAt)}</td><td style={S.td}>{v.savedBy}</td><td style={S.td}>{v.action}</td><td style={S.td}>{v.chars}</td>
-              <td style={S.td}>
-                <button type="button" style={S.button(shown && shown.version === v.version ? S.BLUE : S.GREY)} onClick={() => setSeen(wanted === v.version ? null : { id, v: v.version })}>Show</button>{' '}
-                {!readOnly && v.version !== Math.max(...list.map(x => x.version)) && <button type="button" style={S.button(S.BLUE)} onClick={() => restore(v.version)}>Restore</button>}
+              <td>{v.version}{list[0] && v.version === Math.max(...list.map(x => x.version)) ? ' (current)' : ''}</td>
+              <td>{when(v.savedAt)}</td><td>{v.savedBy}</td><td>{v.action}</td><td>{v.chars}</td>
+              <td>
+                <button type="button" className={S.btn(shown && shown.version === v.version ? S.BLUE : S.GREY)} onClick={() => setSeen(wanted === v.version ? null : { id, v: v.version })}>Show</button>{' '}
+                {!readOnly && v.version !== Math.max(...list.map(x => x.version)) && <button type="button" className={S.btn(S.BLUE)} onClick={() => restore(v.version)}>Restore</button>}
               </td>
             </tr>
           )}
         />
-      ) : <div style={S.empty}>No saved versions yet: the first is kept when the skill is next saved.</div>)}
+      ) : <div className="mff-empty">No saved versions yet: the first is kept when the skill is next saved.</div>)}
       {open && shown && (
         <div style={{ marginTop: '8px' }} data-testid="skill-version">
-          <div style={S.small}>Version {shown.version}, saved {when(shown.savedAt)} ({shown.action}){shown.files.length ? `, with ${shown.files.map(f => f.name).join(', ')}` : ''}. Read-only.</div>
-          <pre style={{ ...S.pre, ...mono, whiteSpace: 'pre-wrap', maxHeight: '320px' }}>{shown.content}</pre>
+          <div className="mff-meta">Version {shown.version}, saved {when(shown.savedAt)} ({shown.action}){shown.files.length ? `, with ${shown.files.map(f => f.name).join(', ')}` : ''}. Read-only.</div>
+          <pre className="mff-pre" style={{ ...mono, whiteSpace: 'pre-wrap', maxHeight: '320px' }}>{shown.content}</pre>
         </div>
       )}
     </div>
@@ -208,19 +208,19 @@ function Editor({ coreApi, api, data, draft, setDraft, resetDraft, tooBig, readO
   const tags = [...new Set(data.skills.map(s => s.tag).filter(Boolean))].sort();
   const limit = shown === 'SKILL.md' ? data.max.skillChars : data.max.fileChars;
   return (
-    <div style={{ ...S.panel, padding: '14px', marginBottom: '15px' }} data-testid="skill-editor">
+    <div className="mff-box" style={{ padding: '14px', marginBottom: '15px' }} data-testid="skill-editor">
       <div style={{ fontSize: '14px', fontWeight: 600, marginBottom: '8px' }}>
         {readOnly ? 'Skill' : draft.id ? 'Edit skill' : 'New skill'}: {front.name || '(no name yet)'}
       </div>
       <div style={{ marginBottom: '8px', fontSize: '13px' }}>
         <label>
           Module tag{' '}
-          <input style={{ ...S.field, width: '140px' }} list="ai-skill-tags" aria-label="Module tag" placeholder="for example slurm" maxLength={32} disabled={readOnly} value={draft.tag} onChange={e => setDraft(d => ({ ...d, tag: e.target.value }))} />
+          <input className="mff-input" style={{ width: '140px' }} list="ai-skill-tags" aria-label="Module tag" placeholder="for example slurm" maxLength={32} disabled={readOnly} value={draft.tag} onChange={e => setDraft(d => ({ ...d, tag: e.target.value }))} />
         </label>
         <datalist id="ai-skill-tags">{tags.map(t => <option key={t} value={t} />)}</datalist>
         <label style={{ marginLeft: '14px' }}>
           Level{' '}
-          <select style={S.field} aria-label="Audience" disabled={readOnly} value={levelOf(draft.audience)} onChange={e => setDraft(d => ({ ...d, audience: e.target.value }))}>
+          <select className="mff-input" aria-label="Audience" disabled={readOnly} value={levelOf(draft.audience)} onChange={e => setDraft(d => ({ ...d, audience: e.target.value }))}>
             {Object.entries(AUDIENCE).map(([k, l]) => <option key={k} value={k}>{l}</option>)}
           </select>
         </label>
@@ -231,51 +231,51 @@ function Editor({ coreApi, api, data, draft, setDraft, resetDraft, tooBig, readO
       <div style={{ display: 'grid', gridTemplateColumns: '130px minmax(200px, 1fr)', gap: '6px', alignItems: 'start', fontSize: '13px', marginBottom: '10px' }} data-testid="skill-fields">
         <label htmlFor="ai-skill-command">Command</label>
         <span>
-          /<input id="ai-skill-command" style={{ ...S.field, ...mono, width: '160px' }} disabled={readOnly} placeholder="for example cryosparc"
+          /<input id="ai-skill-command" className="mff-input" style={{ ...mono, width: '160px' }} disabled={readOnly} placeholder="for example cryosparc"
             value={frontField(draft.content, 'command')} onChange={e => setDraft(d => ({ ...d, content: setFrontField(d.content, 'command', e.target.value.replace(/^\//, '').toLowerCase()) }))} />
-          <span style={S.small}> typed in the chat, e.g. "/cryosparc Demo_Session_1", starts this skill with its Defaults.</span>
+          <span className="mff-meta"> typed in the chat, e.g. "/cryosparc Demo_Session_1", starts this skill with its Defaults.</span>
         </span>
         <label htmlFor="ai-skill-when">When to use</label>
-        <textarea id="ai-skill-when" style={{ ...S.field, width: '100%', boxSizing: 'border-box' }} rows={2} disabled={readOnly} placeholder="In plain words: what the person wants when this skill is the right one"
+        <textarea id="ai-skill-when" className="mff-input" style={{ width: '100%', boxSizing: 'border-box' }} rows={2} disabled={readOnly} placeholder="In plain words: what the person wants when this skill is the right one"
           value={frontField(draft.content, 'when')} onChange={e => setDraft(d => ({ ...d, content: setFrontField(d.content, 'when', e.target.value) }))} />
         <label htmlFor="ai-skill-examples">Example requests</label>
         <span>
           <ExamplesField list={frontField(draft.content, 'examples')} readOnly={readOnly}
             onChange={l => setDraft(d => ({ ...d, content: setFrontField(d.content, 'examples', l) }))} />
-          <span style={S.small}>The AI sees these, with "When to use", to choose the right skill. Defaults go in the steps below, under "## Defaults".</span>
+          <span className="mff-meta">The AI sees these, with "When to use", to choose the right skill. Defaults go in the steps below, under "## Defaults".</span>
         </span>
       </div>
-      <div style={{ ...S.subTabBar, marginBottom: '0' }}>
+      <div className="mff-tabs mff-subtabs" role="tablist">
         {['SKILL.md', ...draft.files.map(f => f.name)].map(n => (
-          <div key={n} style={{ ...S.subTab(n === shown), padding: '6px 12px', ...mono }} onClick={() => setOpenFile(n)}>{n}</div>
+          <button type="button" role="tab" aria-selected={n === shown} key={n} className="mff-tab" style={mono} onClick={() => setOpenFile(n)}>{n}</button>
         ))}
         {!readOnly && draft.files.length < data.max.files && (
-          <div style={{ ...S.subTab(false), padding: '6px 12px' }} onClick={addFile}>+ Reference file</div>
+          <button type="button" role="tab" aria-selected={false} className="mff-tab" onClick={addFile}>+ Reference file</button>
         )}
       </div>
       {shown !== 'SKILL.md' && !readOnly && (
         <div style={{ margin: '8px 0', fontSize: '13px' }}>
-          File name <input style={{ ...S.field, ...mono, width: '220px' }} aria-label="File name" maxLength={100} value={shown} onChange={e => rename(e.target.value)} />{' '}
-          <button type="button" style={S.button(S.RED)} onClick={removeFile}>Remove this file</button>
+          File name <input className="mff-input" style={{ ...mono, width: '220px' }} aria-label="File name" maxLength={100} value={shown} onChange={e => rename(e.target.value)} />{' '}
+          <button type="button" className={S.btn(S.RED)} onClick={removeFile}>Remove this file</button>
         </div>
       )}
       <textarea
-        style={{ ...S.field, ...mono, width: '100%', boxSizing: 'border-box', marginTop: '8px' }}
+        className="mff-input" style={{ ...mono, width: '100%', boxSizing: 'border-box', marginTop: '8px' }}
         rows={18}
         aria-label={shown}
         readOnly={readOnly || loading}
         value={loading ? 'Loading...' : value || ''}
         onChange={e => change(e.target.value)}
       />
-      <div style={S.small}>
+      <div className="mff-meta">
         {(value || '').length} of at most {limit} characters.
         {shown === 'SKILL.md' && ' Start with the frontmatter (name: lowercase-with-hyphens, description: what it does and exactly when to use it), then short numbered steps. Put long tables or details in reference files and say in the steps when to read them.'}
       </div>
-      {tooBig && <div style={{ ...S.warningBanner, marginTop: '8px' }}>This draft is too large to be kept if you leave the page: save it first.</div>}
-      {error && <div style={S.errorBanner}>{error}</div>}
+      {tooBig && <div className="mff-warning" style={{ marginTop: '8px' }}>This draft is too large to be kept if you leave the page: save it first.</div>}
+      {error && <div className="mff-error">{error}</div>}
       <div style={{ marginTop: '10px' }}>
-        {!readOnly && <button type="button" style={S.button(S.BLUE, busy)} disabled={busy} onClick={save}>Save</button>}
-        <button type="button" style={S.button(S.GREY)} onClick={() => { resetDraft(); setOpenFile('SKILL.md'); }}>{readOnly ? 'Close' : 'Cancel'}</button>
+        {!readOnly && <button type="button" className={S.btn(S.BLUE)} disabled={busy} onClick={save}>Save</button>}
+        <button type="button" className={S.btn(S.GREY)} onClick={() => { resetDraft(); setOpenFile('SKILL.md'); }}>{readOnly ? 'Close' : 'Cancel'}</button>
       </div>
       {draft.id > 0 && <History coreApi={coreApi} id={draft.id} readOnly={readOnly} reload={reload} onRestored={() => { resetDraft(); setOpenFile('SKILL.md'); }} />}
     </div>
@@ -312,7 +312,7 @@ function SkillsPanel({ coreApi }) {
     load();
   };
 
-  if (!data) return error ? <div style={S.errorBanner}>{error}</div> : <div style={S.loading}>Loading...</div>;
+  if (!data) return error ? <div className="mff-error">{error}</div> : <div className="mff-loading">Loading...</div>;
   const tags = [...new Set(data.skills.map(s => s.tag).filter(Boolean))].sort();
   const tag = tags.includes(filter.tag) ? filter.tag : ''; // a tag nobody uses any more: show all
   const q = filter.search.trim().toLowerCase();
@@ -325,7 +325,7 @@ function SkillsPanel({ coreApi }) {
 
   return (
     <div>
-      <div style={S.infoPanel}>
+      <div className="mff-note">
         <strong>What is a skill?</strong> A skill is a short set of written instructions for one kind of task, for example how this
         facility wants a buffer recipe or a booking request written. The AI always sees the name and description of every skill
         that is on. When a question matches a description, the AI loads that skill's steps (and, if the steps say so, its reference
@@ -334,15 +334,15 @@ function SkillsPanel({ coreApi }) {
       </div>
       <Overview title="Skills" items={data.overview} coreApi={coreApi} stateKey="ai.setup.skills.overviewOpen" />
       {!data.loadedCanUse && (
-        <div style={S.warningBanner}>
+        <div className="mff-warning">
           {data.loadedModel ? `The loaded model (${data.loadedModel}) cannot use skills: it answers without them.` : 'No model is loaded.'} Skills work with: {data.capableModels.join(', ') || 'none'}.
         </div>
       )}
       {onCount > data.max.listed && (
-        <div style={S.warningBanner}>{onCount} skills are on; the AI is shown only the first {data.max.listed} (by name).</div>
+        <div className="mff-warning">{onCount} skills are on; the AI is shown only the first {data.max.listed} (by name).</div>
       )}
       {lacking.length > 0 && (
-        <div style={S.warningBanner} data-testid="skills-tools-missing">
+        <div className="mff-warning" data-testid="skills-tools-missing">
           <HelpTip tab="setup" tipKey="skill_tools_missing" anchor="skills">
             {lacking.length === 1 ? 'A skill that is on needs' : `${lacking.length} skills that are on need`} tools that are not installed or are switched off,
             so the AI cannot use them and tells people so:
@@ -351,33 +351,33 @@ function SkillsPanel({ coreApi }) {
           Install and switch them on in Setup → Tools.
         </div>
       )}
-      {error && <div style={S.errorBanner}>{error}</div>}
+      {error && <div className="mff-error">{error}</div>}
       {data.canEdit && Array.isArray(data.ready) && data.ready.some(r => !r.added || r.newer) && (
-        <div style={{ ...S.successBanner, marginBottom: '10px' }} data-testid="ready-skills">
+        <div className="mff-ok" style={{ marginBottom: '10px' }} data-testid="ready-skills">
           <b>Ready-made skills</b> that come with the module:
           {data.ready.filter(r => !r.added || r.newer).map(r => (
             <div key={r.name} style={{ marginTop: '4px' }}>
               {r.added
-                ? <button type="button" style={S.button(S.GREEN)} title="Replace this skill's text with the module's version; the current text stays in its History"
+                ? <button type="button" className={S.btn(S.GREEN)} title="Replace this skill's text with the module's version; the current text stays in its History"
                   onClick={() => act(() => api.post(`/ai/setup/skills/ready/${r.name}`))}>Update</button>
-                : <button type="button" style={S.button(S.GREEN)} onClick={() => act(() => api.post(`/ai/setup/skills/ready/${r.name}`))}>Add</button>}{' '}
-              <b>{r.name}</b>{r.added && <span style={S.small}> (its text differs from the module's version)</span>}: <span style={S.small}>{r.description}</span>
+                : <button type="button" className={S.btn(S.GREEN)} onClick={() => act(() => api.post(`/ai/setup/skills/ready/${r.name}`))}>Add</button>}{' '}
+              <b>{r.name}</b>{r.added && <span className="mff-meta"> (its text differs from the module's version)</span>}: <span className="mff-meta">{r.description}</span>
             </div>
           ))}
         </div>
       )}
       {draft && <EditorLoader coreApi={coreApi} api={api} data={data} draft={draft} setDraft={setDraft} resetDraft={resetDraft} tooBig={Boolean(bigDraft)} readOnly={!data.canEdit} reload={load} usePageState={usePageState} />}
       <div style={{ marginBottom: '12px' }}>
-        <input type="search" style={S.field} placeholder="Search skills" aria-label="Search skills" value={filter.search} onChange={e => setFilter(f => ({ ...f, search: e.target.value }))} />{' '}
-        <select style={S.field} aria-label="Module tag filter" value={tag} onChange={e => setFilter(f => ({ ...f, tag: e.target.value }))}>
+        <input type="search" className="mff-input" placeholder="Search skills" aria-label="Search skills" value={filter.search} onChange={e => setFilter(f => ({ ...f, search: e.target.value }))} />{' '}
+        <select className="mff-input" aria-label="Module tag filter" value={tag} onChange={e => setFilter(f => ({ ...f, tag: e.target.value }))}>
           <option value="">All tags</option>
           {tags.map(t => <option key={t} value={t}>{t}</option>)}
         </select>{' '}
-        <select style={S.field} aria-label="Show" value={filter.show} onChange={e => setFilter(f => ({ ...f, show: e.target.value }))}>
+        <select className="mff-input" aria-label="Show" value={filter.show} onChange={e => setFilter(f => ({ ...f, show: e.target.value }))}>
           {SHOW.map(([k, l]) => <option key={k} value={k}>{l}</option>)}
         </select>{' '}
         {data.canEdit && !draft && (
-          <button type="button" style={S.button(S.GREEN)} onClick={() => setDraft({ id: 0, content: data.template, tag: '', enabled: true, files: [] })}>New skill</button>
+          <button type="button" className={S.btn(S.GREEN)} onClick={() => setDraft({ id: 0, content: data.template, tag: '', enabled: true, files: [] })}>New skill</button>
         )}
       </div>
       {shown.length ? (
@@ -396,41 +396,41 @@ function SkillsPanel({ coreApi }) {
           rowKey={s => s.id}
           renderRow={s => (
                 <tr data-testid={`skill-${s.name}`}>
-                  <td style={{ ...S.td, ...mono }}>{s.name}{s.command && <div style={{ ...S.small, fontFamily: 'inherit' }}>/{s.command}</div>}</td>
-                  <td style={S.td}>{s.description}</td>
-                  <td style={S.td}>{s.tag || '-'}</td>
-                  <td style={S.td}>{AUDIENCE[levelOf(s.audience)]}</td>
-                  <td style={S.td}>{s.files.length || '-'}</td>
-                  <td style={S.td}>
-                    <span style={S.chip(s.enabled ? S.GREEN : S.GREY)}>{s.enabled ? 'on' : 'off'}</span>
+                  <td style={{ ...mono }}>{s.name}{s.command && <div className="mff-meta" style={{ fontFamily: 'inherit' }}>/{s.command}</div>}</td>
+                  <td>{s.description}</td>
+                  <td>{s.tag || '-'}</td>
+                  <td>{AUDIENCE[levelOf(s.audience)]}</td>
+                  <td>{s.files.length || '-'}</td>
+                  <td>
+                    <span className={S.chipClass(s.enabled ? S.GREEN : S.GREY)}>{s.enabled ? 'on' : 'off'}</span>
                     {(s.toolsMissing || []).length > 0 && (
-                      <div style={{ ...S.small, color: S.C.warn }} title={s.toolsMissing.map(t => `${t.tool}: ${t.why}`).join('\n')}>
+                      <div className="mff-meta" style={{ color: S.C.warn }} title={s.toolsMissing.map(t => `${t.tool}: ${t.why}`).join('\n')}>
                         <HelpTip tab="setup" tipKey="skill_tools_missing" anchor="skills">{s.toolsMissing.length} tool{s.toolsMissing.length === 1 ? '' : 's'} missing</HelpTip>
                       </div>
                     )}
                   </td>
-                  <td style={{ ...S.td, whiteSpace: 'nowrap' }}>
-                    {!draft && <button type="button" style={S.button(S.GREY)} onClick={() => open(s)}>{data.canEdit ? 'Edit' : 'View'}</button>}
+                  <td style={{ whiteSpace: 'nowrap' }}>
+                    {!draft && <button type="button" className={S.btn(S.GREY)} onClick={() => open(s)}>{data.canEdit ? 'Edit' : 'View'}</button>}
                     {data.canEdit && (
-                      <button type="button" style={S.button(s.enabled ? S.GREY : S.BLUE)} onClick={() => act(() => api.post(`/ai/setup/skills/${s.id}/enabled`, { enabled: !s.enabled }))}>
+                      <button type="button" className={S.btn(s.enabled ? S.GREY : S.BLUE)} onClick={() => act(() => api.post(`/ai/setup/skills/${s.id}/enabled`, { enabled: !s.enabled }))}>
                         {s.enabled ? 'Switch off' : 'Switch on'}
                       </button>
                     )}
-                    {data.canEdit && deleting !== s.id && <button type="button" style={S.button(S.RED)} onClick={() => setDeleting(s.id)}>Delete…</button>}
+                    {data.canEdit && deleting !== s.id && <button type="button" className={S.btn(S.RED)} onClick={() => setDeleting(s.id)}>Delete…</button>}
                     {data.canEdit && deleting === s.id && (
                       <>
-                        <span style={S.small}>Delete {s.name} and its files? </span>
-                        <button type="button" style={S.button(S.RED)} onClick={() => { setDeleting(null); act(() => api.delete(`/ai/setup/skills/${s.id}`)); }}>Delete</button>
-                        <button type="button" style={S.button(S.GREY)} onClick={() => setDeleting(null)}>Keep</button>
+                        <span className="mff-meta">Delete {s.name} and its files? </span>
+                        <button type="button" className={S.btn(S.RED)} onClick={() => { setDeleting(null); act(() => api.delete(`/ai/setup/skills/${s.id}`)); }}>Delete</button>
+                        <button type="button" className={S.btn(S.GREY)} onClick={() => setDeleting(null)}>Keep</button>
                       </>
                     )}
                   </td>
                 </tr>
           )}
         />
-      ) : <div style={S.empty}>{data.skills.length ? 'No skill matches.' : 'No skills yet.'}</div>}
+      ) : <div className="mff-empty">{data.skills.length ? 'No skill matches.' : 'No skills yet.'}</div>}
 
-      <div style={{ ...S.heading, cursor: 'pointer' }} onClick={() => setSections(s => ({ ...s, uses: !s.uses }))}>{sections.uses ? '▾' : '▸'} Skills loaded in answers</div>
+      <div className="mff-box-title" style={{ cursor: 'pointer' }} onClick={() => setSections(s => ({ ...s, uses: !s.uses }))}>{sections.uses ? '▾' : '▸'} Skills loaded in answers</div>
       {sections.uses && (data.uses.length ? (
         <SortedTable
           coreApi={coreApi}
@@ -442,16 +442,16 @@ function SkillsPanel({ coreApi }) {
           rowKey={u => u.id}
           renderRow={u => (
                 <tr>
-                  <td style={S.td}>{when(u.at)}</td><td style={S.td}>{u.by}</td><td style={{ ...S.td, ...mono }}>{u.skill}</td>
-                  <td style={{ ...S.td, ...mono }}>{u.file || 'SKILL.md'}</td><td style={S.td}>{u.model}</td><td style={{ ...S.td, ...mono }}>{u.answer}</td>
+                  <td>{when(u.at)}</td><td>{u.by}</td><td style={{ ...mono }}>{u.skill}</td>
+                  <td style={{ ...mono }}>{u.file || 'SKILL.md'}</td><td>{u.model}</td><td style={{ ...mono }}>{u.answer}</td>
                 </tr>
           )}
         />
-      ) : <div style={S.empty}>No skill has been loaded yet.</div>)}
-      <div style={{ ...S.heading, cursor: 'pointer' }} onClick={() => setSections(s => ({ ...s, changes: !s.changes }))}>{sections.changes ? '▾' : '▸'} History of changes</div>
+      ) : <div className="mff-empty">No skill has been loaded yet.</div>)}
+      <div className="mff-box-title" style={{ cursor: 'pointer' }} onClick={() => setSections(s => ({ ...s, changes: !s.changes }))}>{sections.changes ? '▾' : '▸'} History of changes</div>
       {sections.changes && (data.changes.length
-        ? data.changes.map(c => <div key={c.id} style={S.small}>{when(c.at)}: {c.by}, {c.action}, {c.skill}</div>)
-        : <div style={S.empty}>No changes yet.</div>)}
+        ? data.changes.map(c => <div key={c.id} className="mff-meta">{when(c.at)}: {c.by}, {c.action}, {c.skill}</div>)
+        : <div className="mff-empty">No changes yet.</div>)}
     </div>
   );
 }
@@ -474,7 +474,7 @@ function EditorLoader(props) {
     return () => { alive = false; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [draft.loading, draft.id]);
-  if (draft.loading) return error ? <div style={S.errorBanner}>{error}</div> : <div style={S.loading}>Loading...</div>;
+  if (draft.loading) return error ? <div className="mff-error">{error}</div> : <div className="mff-loading">Loading...</div>;
   return <Editor {...props} />;
 }
 

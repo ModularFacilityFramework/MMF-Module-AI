@@ -51,9 +51,9 @@ function Microphone({ coreApi, api, disabled, onText, onError }) {
     timer.current = setInterval(() => setSeconds((s) => { if (s + 1 >= MAX_RECORDING_S && r.state === 'recording') r.stop(); return s + 1; }), 1000);
   };
   const stop = () => { if (rec.current && rec.current.state === 'recording') rec.current.stop(); };
-  if (state === 'recording') return <button type="button" className={css.stop} data-testid="mic" aria-label="Stop recording" onClick={stop}>■ Stop ({seconds} s)</button>;
+  if (state === 'recording') return <button type="button" className="mff-btn" data-testid="mic" aria-label="Stop recording" onClick={stop}>■ Stop ({seconds} s)</button>;
   return (
-    <button type="button" className={css.secondary} data-testid="mic" aria-label="Speak your question" title="Speak your question: the text is written into the box for you to check" disabled={disabled || state === 'working'} onClick={start}>
+    <button type="button" className="mff-btn" data-testid="mic" aria-label="Speak your question" title="Speak your question: the text is written into the box for you to check" disabled={disabled || state === 'working'} onClick={start}>
       {state === 'working' ? 'Writing…' : '🎤 Speak'}
     </button>
   );
@@ -214,20 +214,20 @@ function Composer({ coreApi, chatId, limits, speech, level, model, think, setThi
       {(draft.files.length > 0 || uploads.length > 0) && (
         <div className={css.chips}>
           {draft.files.map(f => (
-            <span key={f.id} className={css.chip}>
-              {f.kind === 'image' ? '🖼️' : '📄'} {f.name} <span className={css.muted}>{fileSize(f.bytes || 0)}</span>
+            <span key={f.id} className="mff-chip mff-chip-outline">
+              {f.kind === 'image' ? '🖼️' : '📄'} {f.name} <span className="mff-muted">{fileSize(f.bytes || 0)}</span>
               <button type="button" className={css.chipRemove} aria-label={`Remove ${f.name}`} onClick={() => removeFile(f)}>×</button>
             </span>
           ))}
-          {uploads.map((n, i) => <span key={`${n}-${i}`} className={css.chip}>Reading {n}…</span>)}
+          {uploads.map((n, i) => <span key={`${n}-${i}`} className="mff-chip mff-chip-outline">Reading {n}…</span>)}
         </div>
       )}
       {hasImage && model && !caps.includes('vision') && (
-        <div className={css.notice}>{model.label} cannot see images. It will only be told that an image was attached.</div>
+        <div className="mff-warning">{model.label} cannot see images. It will only be told that an image was attached.</div>
       )}
       {quick.commands.length > 0 && caps.includes('tools') && (
         <div className={css.skillBar} data-testid="skill-commands">
-          <span className={css.muted}><HelpTip tab="ai" tipKey="slash" anchor="skills">Type / for a skill's shortcut</HelpTip></span>
+          <span className="mff-muted"><HelpTip tab="ai" tipKey="slash" anchor="skills">Type / for a skill's shortcut</HelpTip></span>
           <HelpIcon page="ai" anchor="skills" label="Skills" />
         </div>
       )}
@@ -235,7 +235,7 @@ function Composer({ coreApi, chatId, limits, speech, level, model, think, setThi
         <div className={css.slashList} data-testid="slash-suggestions">
           {suggestions.map(c => (
             <button key={c.command} type="button" className={css.slashItem} onClick={() => { setDraft({ text: `/${c.command} ` }); if (textArea.current) textArea.current.focus(); }}>
-              <b>/{c.command}</b> <span className={css.muted}>{c.name}: {c.description.slice(0, 110)}{c.description.length > 110 ? '…' : ''}</span>
+              <b>/{c.command}</b> <span className="mff-muted">{c.name}: {c.description.slice(0, 110)}{c.description.length > 110 ? '…' : ''}</span>
             </button>
           ))}
         </div>
@@ -264,7 +264,7 @@ function Composer({ coreApi, chatId, limits, speech, level, model, think, setThi
       />
       <div className={css.composerBar}>
         <input ref={fileInput} type="file" multiple hidden data-testid="file-input" onChange={(e) => { upload(e.target.files); e.target.value = ''; }} />
-        <button type="button" className={css.secondary} disabled={answering} onClick={() => fileInput.current.click()}>Attach files</button>
+        <button type="button" className="mff-btn" disabled={answering} onClick={() => fileInput.current.click()}>Attach files</button>
         {speech && (
           <Microphone
             coreApi={coreApi}
@@ -282,13 +282,13 @@ function Composer({ coreApi, chatId, limits, speech, level, model, think, setThi
         {caps.includes('thinking') && (
           <HelpTip tab="ai" tipKey="think_first" anchor="think-first" />
         )}
-        {caps.includes('thinking-r1') && <span className={css.muted}>This model always thinks first</span>}
+        {caps.includes('thinking-r1') && <span className="mff-muted">This model always thinks first</span>}
         <span className={css.spacer} />
-        {level && <span className={css.muted} data-testid="ai-level" title={LEVEL_HELP[level]}><HelpTip tab="ai" tipKey="level" anchor="level">{level === 'advanced' ? 'Advanced level' : 'Standard level'}</HelpTip> ·</span>}
-        <span className={css.muted}>{model ? model.label : ''}</span>
-        {answering && <button type="button" className={css.stop} onClick={onStop}>Stop</button>}
+        {level && <span className="mff-muted" data-testid="ai-level" title={LEVEL_HELP[level]}><HelpTip tab="ai" tipKey="level" anchor="level">{level === 'advanced' ? 'Advanced level' : 'Standard level'}</HelpTip> ·</span>}
+        <span className="mff-muted">{model ? model.label : ''}</span>
+        {answering && <button type="button" className="mff-btn" onClick={onStop}>Stop</button>}
         {(!answering || draft.text.trim() || draft.files.length > 0) && (
-          <button type="button" className={css.primary} disabled={!canSend} onClick={send} data-testid="send">
+          <button type="button" className="mff-btn mff-btn-primary" disabled={!canSend} onClick={send} data-testid="send">
             {sending ? 'Sending…' : answering ? 'Stop and send' : 'Send'}
           </button>
         )}

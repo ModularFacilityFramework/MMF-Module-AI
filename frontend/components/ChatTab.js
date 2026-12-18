@@ -5,7 +5,6 @@ import Sidebar from './chat/Sidebar';
 import Conversation from './chat/Conversation';
 import { draftKey } from './chat/Composer';
 import css from './chat/chat.module.css';
-import * as S from './styles';
 import useFillHeight from './fillHeight';
 
 const POLL_READY_MS = 30000;
@@ -20,9 +19,9 @@ const validOpen = v => Boolean(v) && Object.keys(OPEN_DEFAULT).every(k => typeof
 const validIds = v => Array.isArray(v) && v.every(x => typeof x === 'string');
 
 function StatusLine({ status }) {
-  if (status && status.notice) return <div style={S.warningBanner} role="status">{status.notice}</div>;
+  if (status && status.notice) return <div className="mff-warning" role="status">{status.notice}</div>;
   if (!status || status.state === 'ready') return null;
-  return <div style={S.warningBanner} role="status">{status.message || 'The AI is not available right now.'}</div>;
+  return <div className="mff-warning" role="status">{status.message || 'The AI is not available right now.'}</div>;
 }
 
 function ChatTab({ coreApi }) {
@@ -159,26 +158,26 @@ function ChatTab({ coreApi }) {
     return d || null;
   }, []);
 
-  if (error && !config) return <div style={S.errorBanner}>{error}</div>;
-  if (!config) return <div style={S.loading}>Loading...</div>;
+  if (error && !config) return <div className="mff-error">{error}</div>;
+  if (!config) return <div className="mff-loading">Loading...</div>;
   if (!config.configured) {
-    return <div style={S.warningBanner}>The AI is not set up yet. An administrator needs to finish its configuration (Setup tab).</div>;
+    return <div className="mff-warning">The AI is not set up yet. An administrator needs to finish its configuration (Setup tab).</div>;
   }
-  if (noStorage) return <div style={S.warningBanner}>{noStorage}</div>;
+  if (noStorage) return <div className="mff-warning">{noStorage}</div>;
 
   return (
     <div>
       <StatusLine status={status} />
       {error && (
-        <div className={css.errorNote} role="alert">
-          {error} <button type="button" className={css.linkButton} onClick={() => setError('')}>Dismiss</button>
+        <div className="mff-error" role="alert">
+          {error} <button type="button" className="mff-btn mff-btn-link" onClick={() => setError('')}>Dismiss</button>
         </div>
       )}
       <div className={css.page} ref={pageRef}>
         {sidebar.collapsed ? (
           <div className={css.sidebarClosed}>
-            <button type="button" className={css.secondary} title="Show the list" aria-label="Show the list of chats" onClick={() => setSidebar(s => ({ ...s, collapsed: false }))}>›</button>
-            <button type="button" className={css.primary} title="New chat" aria-label="New chat" onClick={() => setSelected(null)}>+</button>
+            <button type="button" className="mff-btn" title="Show the list" aria-label="Show the list of chats" onClick={() => setSidebar(s => ({ ...s, collapsed: false }))}>›</button>
+            <button type="button" className="mff-btn mff-btn-primary" title="New chat" aria-label="New chat" onClick={() => setSelected(null)}>+</button>
           </div>
         ) : (
           <Sidebar
@@ -220,7 +219,7 @@ function ChatTab({ coreApi }) {
       </div>
       {undo && (
         <div className={css.toast} role="status">
-          "{undo.title}" was deleted. <button type="button" className={css.linkButton} onClick={() => restore(undo)}>Undo</button>
+          "{undo.title}" was deleted. <button type="button" className="mff-btn mff-btn-link" onClick={() => restore(undo)}>Undo</button>
         </div>
       )}
     </div>

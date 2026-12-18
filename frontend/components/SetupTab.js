@@ -12,7 +12,6 @@ import SafetyPanel from './SafetyPanel';
 import LimitsPanel from './LimitsPanel';
 import UsagePanel from './UsagePanel';
 import TrainingBankPanel from './TrainingBankPanel';
-import * as S from './styles';
 import useHelp from './help';
 
 const SUBTABS = [
@@ -35,9 +34,9 @@ function SetupTab({ coreApi }) {
 
   return (
     <div>
-      <div style={{ ...S.subTabBar, marginBottom: '15px' }}>
+      <div className="mff-tabs mff-subtabs" role="tablist" style={{ marginBottom: '15px' }}>
         {SUBTABS.map(t => (
-          <div key={t.key} style={S.subTab(t.key === subtab)} onClick={() => setSubtab(t.key)}>{t.label}</div>
+          <button type="button" role="tab" aria-selected={t.key === subtab} key={t.key} className="mff-tab" onClick={() => setSubtab(t.key)}>{t.label}</button>
         ))}
         <span style={{ marginLeft: 'auto', alignSelf: 'center', padding: '0 8px' }}>
           <HelpIcon page="setup" anchor={subtab} label={SUBTABS.find(t => t.key === subtab).label} />

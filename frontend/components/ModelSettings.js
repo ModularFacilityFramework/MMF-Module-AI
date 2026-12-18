@@ -22,9 +22,9 @@ function ModelSettings({ coreApi }) {
   const load = useCallback(() => api.get('/ai/setup/model-settings').then(r => setData(r.data)).catch(e => setError(text(e))), [api]);
   useEffect(() => { load(); }, [load]);
 
-  if (!data) return error ? <div style={S.errorBanner}>{error}</div> : <div style={S.loading}>Loading...</div>;
+  if (!data) return error ? <div className="mff-error">{error}</div> : <div className="mff-loading">Loading...</div>;
   const model = data.models.find(m => m.keyword === keyword) || data.models[0];
-  if (!model) return <div style={S.empty}>No models are configured.</div>;
+  if (!model) return <div className="mff-empty">No models are configured.</div>;
   const kw = model.keyword;
   const stored = data.settings[kw] || {};
   const value = {
@@ -54,12 +54,12 @@ function ModelSettings({ coreApi }) {
 
   return (
     <div>
-      <select style={S.field} aria-label="Model settings for" value={kw} onChange={e => setKeyword(e.target.value)}>
+      <select className="mff-input" aria-label="Model settings for" value={kw} onChange={e => setKeyword(e.target.value)}>
         {data.models.map(m => <option key={m.keyword} value={m.keyword}>{m.label}</option>)}
       </select>
-      <div style={{ ...S.small, marginTop: '10px' }}>Instruction given to the model before every conversation:</div>
+      <div className="mff-meta" style={{ marginTop: '10px' }}>Instruction given to the model before every conversation:</div>
       <textarea
-        style={{ ...S.field, width: '100%', boxSizing: 'border-box' }}
+        className="mff-input" style={{ width: '100%', boxSizing: 'border-box' }}
         rows={4}
         aria-label="Instruction"
         disabled={!data.canEdit}
@@ -72,7 +72,7 @@ function ModelSettings({ coreApi }) {
           <label>{label}:{' '}
             <input
               type="number"
-              style={{ ...S.field, width: '90px' }}
+              className="mff-input" style={{ width: '90px' }}
               disabled={!data.canEdit}
               min={data.ranges[key][0]}
               max={data.ranges[key][1]}
@@ -81,16 +81,16 @@ function ModelSettings({ coreApi }) {
               onChange={e => change({ [key]: e.target.value })}
             />
           </label>{' '}
-          <span style={S.small}>{help}</span>
+          <span className="mff-meta">{help}</span>
         </div>
       ))}
-      {error && <div style={S.errorBanner}>{error}</div>}
+      {error && <div className="mff-error">{error}</div>}
       {data.canEdit && (
         <div style={{ marginTop: '10px' }}>
-          <button type="button" style={S.button(S.BLUE, !edited)} disabled={!edited} onClick={save}>Save</button>
-          {edited && <button type="button" style={S.button(S.GREY)} onClick={discard}>Discard changes</button>}
-          <button type="button" style={S.button(S.GREY)} onClick={() => put({})}>Reset to default</button>
-          {saved && <span style={S.small}>{saved}</span>}
+          <button type="button" className={S.btn(S.BLUE)} disabled={!edited} onClick={save}>Save</button>
+          {edited && <button type="button" className={S.btn(S.GREY)} onClick={discard}>Discard changes</button>}
+          <button type="button" className={S.btn(S.GREY)} onClick={() => put({})}>Reset to default</button>
+          {saved && <span className="mff-meta">{saved}</span>}
         </div>
       )}
     </div>
