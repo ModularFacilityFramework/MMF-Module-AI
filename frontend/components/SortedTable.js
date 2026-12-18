@@ -11,7 +11,7 @@
 //
 // A table longer than SEARCH_FROM rows gets a search box above it (rule 4b): it
 // filters as you type, over the text of every column, and is kept per user under
-// <rememberAs>.search. A table whose page has its own search says search={false}.
+// <rememberAs>.search (core's useSearchedRows and SearchBox). A table whose page has its own search says search={false}.
 import React from 'react';
 import { formatDateTime } from './dates';
 
@@ -28,20 +28,14 @@ function textOf(row, columns) {
 }
 
 function SortedTable({ coreApi, rows, columns, rememberAs, defaultSort = null, head, rowKey, renderRow, wrapperStyle, testId, search = true }) {
-  const [typed, setTyped] = coreApi.usePageState(`${rememberAs}.search`, '', v => typeof v === 'string');
+  const found = coreApi.useSearchedRows(rows, { rememberAs, text: r => textOf(r, columns) });
   const searchable = search && rows.length > SEARCH_FROM;
-  const q = searchable ? typed.trim().toLowerCase() : '';
-  const shown = q ? rows.filter(r => textOf(r, columns).includes(q)) : rows;
+  const shown = searchable ? found.rows : rows;
   const table = coreApi.useSortedRows(shown, columns, { rememberAs, defaultSort });
   const { SortHeader } = coreApi.ui;
   return (
     <>
-    {searchable && (
-      <div className="mff-toolbar" style={{ marginBottom: '6px' }}>
-        <input type="search" className="mff-input" placeholder="Search this table" aria-label="Search this table" value={typed} onChange={e => setTyped(e.target.value)} />
-        {q && <span className="mff-meta">{shown.length} of {rows.length}</span>}
-      </div>
-    )}
+    {searchable && <coreApi.ui.SearchBox search={found} placeholder="Search this table" />}
     <div className="mff-table-wrap" style={wrapperStyle} data-testid={testId}>
       <table className="mff-table">
         <thead>
@@ -56,7 +50,7 @@ function SortedTable({ coreApi, rows, columns, rememberAs, defaultSort = null, h
         </tbody>
       </table>
     </div>
-    {q && !shown.length && <div className="mff-empty">Nothing matches.</div>}
+    {searchable && found.searching && !shown.length && <div className="mff-empty">Nothing matches.</div>}
     </>
   );
 }

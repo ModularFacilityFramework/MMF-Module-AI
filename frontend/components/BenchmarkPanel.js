@@ -158,9 +158,9 @@ function Prompts({ coreApi, data, reload }) {
   const [draft, setDraft, resetDraft] = usePageState('ai.setup.benchmark.draft', null, validDraft);
   const [error, setError] = useState('');
   const [formError, setFormError] = useState('');
-  const [typed, setTyped] = usePageState('ai.setup.benchmark.promptSearch', '', v => typeof v === 'string');
-  const q = data.prompts.length > 8 ? typed.trim().toLowerCase() : '';
-  const shownPrompts = q ? data.prompts.filter(p => `${p.title} ${p.prompt}`.toLowerCase().includes(q)) : data.prompts;
+  const found = coreApi.useSearchedRows(data.prompts, { rememberAs: 'ai.setup.benchmark.prompts', fields: ['title', 'prompt'] });
+  const longList = data.prompts.length > 8;
+  const shownPrompts = longList ? found.rows : data.prompts;
   const act = async (fn) => {
     try { await fn(); setError(''); return true; } catch (err) { setError(text(err)); return false; } finally { reload(); }
   };
@@ -180,13 +180,9 @@ function Prompts({ coreApi, data, reload }) {
           <button type="button" className={S.btn(S.GREEN)} onClick={() => setDraft({ title: '', kind: 'text', prompt: '', check: '', enabled: true })}>Add a question</button>
         </div>
       )}
-      {data.prompts.length > 8 && (
-        <div className="mff-toolbar" style={{ marginBottom: '6px' }}>
-          <input type="search" className="mff-input" placeholder="Search the questions" aria-label="Search the questions" value={typed} onChange={e => setTyped(e.target.value)} />
-        </div>
-      )}
+      {longList && <coreApi.ui.SearchBox search={found} placeholder="Search the questions" />}
       {error && <div className="mff-error">{error}</div>}
-      {q && !shownPrompts.length && <div className="mff-empty">No question matches.</div>}
+      {longList && found.searching && !shownPrompts.length && <div className="mff-empty">No question matches.</div>}
       {shownPrompts.map(p => (
         <div key={p.id} style={{ display: 'flex', alignItems: 'center', fontSize: '13px', borderBottom: `1px solid ${S.C.line}`, padding: '6px 0' }}>
           <input type="checkbox" aria-label={`Use ${p.title}`} disabled={!data.canEdit} checked={p.enabled} onChange={e => act(() => api.put(`/ai/setup/benchmark/prompts/${p.id}`, { ...p, enabled: e.target.checked }))} />
